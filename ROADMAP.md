@@ -326,9 +326,10 @@ Must run on low-end phones and old desktops, so it is tiered:
       words): 1 line changed, correctly; the 3 wrong changes of the first
       version were fixed and added as cases
 - [ ] Grammar on conversational transcripts, and compared with other checkers
-- [~] Grammar in the C (`GTS_FORMAT_AUTO_GRAMMAR`), Java
-      (`FORMAT_AUTO_GRAMMAR`) and relay (`--grammar`) interfaces: relay covered by
-      offline tests; C and Java checks added, run pending
+- [x] Grammar in the C (`GTS_FORMAT_AUTO_GRAMMAR`), Java
+      (`FORMAT_AUTO_GRAMMAR`) and relay (`--grammar`) interfaces: all three
+      checked (C and Java in their live test programs on Linux, relay in
+      unit tests)
 - [ ] Incremental punctuation for partials without flicker
 - [x] Results committed (`docs/text-quality.md`): small model, 154 cases,
       68% exactly right, sentence ends 94% precision / 91% recall, question
@@ -409,8 +410,11 @@ Verified live on Linux with the release binary, 2026-12-04:
 - [x] Android: live in an x86_64 emulator, API 30 (run 47399749620): CLI
       from a file and from stdin, and the core live suite 15 of 15. The job
       itself was marked failed by a stale pass-count check (fixed since)
-- [ ] Android: AAR with the Java classes + `jniLibs`, sample app, live on a
-      real phone
+- [~] Android AAR and sample app (`android/`): both build here
+      (`gtscribe-release.aar` 4.4 MB with arm64-v8a, armeabi-v7a and x86_64;
+      `sample-debug.apk` 4.9 MB). Not run yet: the emulator job now installs
+      the app and runs its self-test; first run pending
+- [ ] Sample app on a real phone (microphone path)
 - [ ] C# / .NET wrapper over the C ABI — live on Windows
 
 ## 8. Web

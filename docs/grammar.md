@@ -66,5 +66,5 @@ transcripts and a comparison with other checkers are not measured yet.
 - Java: `Gtscribe.format(text, Gtscribe.FORMAT_AUTO_GRAMMAR, true)`.
 - Relay: `gtscribe-server --punctuate --grammar` (final result only).
 
-The C, Java and relay entry points compile; their checks have not been run
-yet.
+Each of these is covered by a check: C and Java in their live test
+programs, the relay in its unit tests.
