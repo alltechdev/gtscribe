@@ -297,8 +297,10 @@ Must run on low-end phones and old desktops, so it is tiered:
       beyond short sentences (prose, dialogue)
 - [ ] Use pauses between words from live partial timing as a sentence-end
       signal (not available to text-only models)
-- [ ] Punctuation test set by category (statements, questions, lists,
-      numbers, names, slang, contractions, fragments)
+- [x] Punctuation test set by category (statements, questions, lists,
+      numbers, names, slang, contractions, fragments): the 154 cases in 16
+      categories of `tests/fixtures/punctuation-cases.tsv`, results in
+      `docs/text-quality.md`
 - [ ] Capitalization of names and acronyms that the recognizer returned in
       lower case
 - [~] Large model candidate (`punctuation_fullstop_truecase_english`, Apache
@@ -317,10 +319,14 @@ Must run on low-end phones and old desktops, so it is tiered:
       (`--text-mode`), C (`gts_format`) and Java (`Gtscribe.format`);
       each verified by its live test
 - [ ] Punctuation model in Rust (sherpa-onnx CT-Transformer through its C
-      API), with the word-sequence guard
-- [ ] Punctuation test set: statements, questions, exclamations, lists,
+      API), with the word-sequence guard. Not pursued so far: sherpa-onnx is
+      C++, against the Rust-only rule; the large model candidate above uses
+      a pure-Rust ONNX runtime instead
+- [~] Punctuation test set: statements, questions, exclamations, lists,
       quotes, abbreviations (`i.e.`, `e.g.`, `Dr.`), numbers, run-ons,
-      fragments, slang, contractions; scored per mark (precision/recall)
+      fragments, slang, contractions; scored per mark (precision/recall).
+      The 154-case set covers these and is scored per mark, except
+      exclamations, quotes and abbreviations, which have no cases yet
 - [ ] Compare candidate models and pick by score, not by assumption
 - [x] Grammar correction in pure Rust (`crates/gtscribe-grammar`, no model,
       no data files): only certain fixes are applied, ambiguous ones are
