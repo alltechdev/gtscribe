@@ -136,12 +136,19 @@ impl Stats {
 }
 
 pub fn evaluate(model: &Model, test: &[Utterance]) -> Stats {
-    let mut s = Stats::default();
     let refs: Vec<Vec<&str>> = test.iter().map(|(w, _)| w.iter().map(String::as_str).collect()).collect();
     let started = std::time::Instant::now();
     let predicted: Vec<Vec<Mark>> = refs.iter().map(|r| model.predict(r)).collect();
+    let mut s = score(test, &predicted);
     s.seconds = started.elapsed().as_secs_f64();
-    for ((_, gold), pred) in test.iter().zip(&predicted) {
+    s
+}
+
+/// Compare predicted marks with the gold ones.
+#[allow(dead_code)] // not every example that includes this module uses it
+pub fn score(test: &[Utterance], predicted: &[Vec<Mark>]) -> Stats {
+    let mut s = Stats::default();
+    for ((_, gold), pred) in test.iter().zip(predicted) {
         s.utterances += 1;
         s.words += gold.len() as u64;
         s.exact += u64::from(pred == gold);

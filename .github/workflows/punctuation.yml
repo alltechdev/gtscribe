@@ -1,0 +1,62 @@
+# Score the punctuation models on the full text corpus, including sources the
+# dev machine cannot download (Tatoeba, TinyStories, C4, gutenberg.org), and
+# score the optional large model (gtscribe-punct-large) on the same
+# utterances. Text only: nothing is sent to the speech service.
+# Never runs on ordinary pushes. Start it with "Run workflow", or by
+# committing a change to .github/run-punctuation.
+name: punctuation
+on:
+  push:
+    paths:
+      - .github/run-punctuation
+  workflow_dispatch:
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            crates/gtscribe-punct-large
+      - name: Build
+        run: |
+          cargo build --release -p gtscribe-punct --examples
+          cargo build --release --manifest-path crates/gtscribe-punct-large/Cargo.toml --examples
+      - name: Text corpus (every source)
+        run: |
+          scripts/prepare-text-download.sh text
+          scripts/prepare-text-corpus.sh text corpus
+          wc -l corpus/*.test.txt
+      - name: Small model, full held-out sets
+        run: target/release/examples/eval tests/fixtures/punctuation-cases.tsv corpus/*.test.txt | tee small-full.txt
+      - name: Small model, first 2,000 utterances of each set
+        run: target/release/examples/eval tests/fixtures/punctuation-cases.tsv corpus/*.test.txt --limit 2000 | tee small-2000.txt
+      - name: Large model, same utterances
+        run: |
+          base=https://huggingface.co/1-800-BAD-CODE/punctuation_fullstop_truecase_english/resolve/main
+          curl -sSfL --retry 3 -o punct_cap_seg_en.onnx "$base/punct_cap_seg_en.onnx"
+          curl -sSfL --retry 3 -o spe_32k_lc_en.model "$base/spe_32k_lc_en.model"
+          ls -la punct_cap_seg_en.onnx spe_32k_lc_en.model
+          target/release/examples/eval tests/fixtures/punctuation-cases.tsv corpus/*.test.txt --limit 2000 --inputs pred
+          large=crates/gtscribe-punct-large/target/release/examples/punctuate
+          ls pred/*.in.txt | xargs -P 4 -I{} sh -c "$large punct_cap_seg_en.onnx spe_32k_lc_en.model < {} > \$(echo {} | sed 's/\.in\.txt$/.out.txt/')"
+          target/release/examples/eval tests/fixtures/punctuation-cases.tsv corpus/*.test.txt --limit 2000 --predictions pred | tee large-2000.txt
+      - name: Summary
+        if: always()
+        run: |
+          for f in small-full small-2000 large-2000; do
+            [ -f $f.txt ] || continue
+            echo "### $f"; echo '```'; grep -E "^(model|predictions|ALL|all held-out)|  log:|test.txt:|changed" $f.txt; echo '```'
+          done >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: punctuation-eval
+          path: |
+            small-*.txt
+            large-*.txt
+            pred/
