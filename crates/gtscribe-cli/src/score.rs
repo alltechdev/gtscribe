@@ -82,12 +82,13 @@ fn joins(c: char) -> bool {
 /// sides with `--fold`. Arabic: short-vowel marks and the lengthening
 /// stroke dropped, the forms of alef written as plain alef, final ة as ه
 /// and ى as ي (the recognizer writes "المائيه" where a reference has
-/// "المائية"). Latin and Cyrillic: an accent written as a separate
-/// character is dropped, and ё is written е.
+/// "المائية"). Hindi: the dot under a letter that marks a borrowed sound
+/// is dropped ("ज़्यादा" and "ज्यादा"). Latin and Cyrillic: an accent
+/// written as a separate character is dropped, and ё is written е.
 pub fn fold(word: &str) -> String {
     word.chars()
         .filter_map(|c| match c {
-            '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}' | '\u{0300}'..='\u{036F}' => None,
+            '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}' | '\u{0300}'..='\u{036F}' | '\u{093C}' => None,
             'أ' | 'إ' | 'آ' | 'ٱ' => Some('ا'),
             'ة' => Some('ه'),
             'ى' => Some('ي'),
@@ -100,6 +101,8 @@ pub fn fold(word: &str) -> String {
 /// How the words of a transcript are compared.
 #[derive(Default, Clone, Copy)]
 pub struct Compare {
+    /// Nothing English: see [`normalize_plain`].
+    pub plain: bool,
     /// Apply [`fold`] to every word.
     pub fold: bool,
     /// Compare characters instead of words (character error rate): for
@@ -126,6 +129,17 @@ pub fn normalize(text: &str) -> Vec<String> {
 /// As [`normalize`]; with `years`, four-digit numbers from 1100 to 2099 are
 /// read the way years are spoken ("eighteen forty eight").
 pub fn normalize_with(text: &str, years: bool) -> Vec<String> {
+    words_of(text, years, true)
+}
+
+/// As [`normalize`] without anything English: digits stay digits and no
+/// abbreviation or spelling variant is rewritten. For other languages,
+/// where "2" is not "two".
+pub fn normalize_plain(text: &str) -> Vec<String> {
+    words_of(text, false, false)
+}
+
+fn words_of(text: &str, years: bool, english: bool) -> Vec<String> {
     let lower = text.to_lowercase().replace('\u{2019}', "'").replace('-', " ");
     let chars: Vec<char> = lower.chars().collect();
     // Drop thousands separators: 1,234 -> 1234.
@@ -144,7 +158,9 @@ pub fn normalize_with(text: &str, years: bool) -> Vec<String> {
     let flush = |token: &mut String, words: &mut Vec<String>| {
         let t = token.trim_matches('\'');
         if !t.is_empty() {
-            if let Some(v) = variant(t) {
+            if !english {
+                words.push(t.to_owned());
+            } else if let Some(v) = variant(t) {
                 words.push(v.into());
             } else if t.bytes().all(|b| b.is_ascii_digit()) && t.len() <= 9 {
                 let n: u64 = t.parse().unwrap_or(0);
@@ -172,7 +188,7 @@ pub fn normalize_with(text: &str, years: bool) -> Vec<String> {
             token.push(c);
         } else {
             flush(&mut token, &mut words);
-            if c == '&' || c == '%' {
+            if english && (c == '&' || c == '%') {
                 words.push(variant(&c.to_string()).unwrap().into());
             }
         }
@@ -299,9 +315,10 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         // A written number can be read two ways; score the reading that
         // matches the reference better.
         let cmp = args.compare;
-        let r = cmp.apply(normalize(reference));
-        let plain = align(&r, &cmp.apply(normalize(text)));
-        let as_years = align(&r, &cmp.apply(normalize_with(text, true)));
+        let words = |t: &str| if cmp.plain { normalize_plain(t) } else { normalize(t) };
+        let r = cmp.apply(words(reference));
+        let plain = align(&r, &cmp.apply(words(text)));
+        let as_years = if cmp.plain { (usize::MAX / 4, 0, 0, Vec::new()) } else { align(&r, &cmp.apply(normalize_with(text, true))) };
         let (s, d, i, pairs) = if as_years.0 + as_years.1 + as_years.2 < plain.0 + plain.1 + plain.2 { as_years } else { plain };
         for p in pairs {
             *confusions.entry(p).or_default() += 1;
@@ -470,13 +487,16 @@ mod tests {
         assert_eq!(fold("مُحَمَّد"), "محمد");
         assert_eq!(fold("cafe\u{301}"), "cafe");
         assert_eq!(fold("ещё"), "еще");
+        assert_eq!(fold("ज़्यादा"), "ज्यादा");
+        assert_eq!(normalize_plain("Dr. 2 & 1767年, 1,234"), ["dr", "2", "1767年", "1234"]);
+        assert_eq!(normalize("2"), ["two"]);
         assert_eq!(fold("word"), "word");
-        let chars = Compare { fold: false, chars: true };
+        let chars = Compare { plain: false, fold: false, chars: true };
         assert_eq!(chars.apply(normalize("ab c")), ["a", "b", "c"]);
         // Word division does not count when characters are compared.
         let (s, d, i, _) = align(&chars.apply(normalize("zee spiegel")), &chars.apply(normalize("zeespiegel")));
         assert_eq!((s, d, i), (0, 0, 0));
-        let both = Compare { fold: true, chars: true };
+        let both = Compare { plain: true, fold: true, chars: true };
         assert_eq!(both.apply(normalize("ة ى")), ["ه", "ي"]);
     }
 

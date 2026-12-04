@@ -43,53 +43,63 @@ there may be more.
 ## What this does not show
 
 Accepting a locale is not the same as recognizing it well; the next section
-measures that for 16 of them.
+measures that for 20 of them.
 
 ## Accuracy with speech in that language
 
 The first 120 clips of the FLEURS dev split of each language (people
 reading Wikipedia sentences), sent at full speed with that locale, 4
-December 2026. Word error rate after the same normalization as for English
-(case and punctuation removed). Raw results:
+December 2026. Raw results:
 [evidence/fleurs-dev/](evidence/fleurs-dev/); `scripts/prepare-fleurs.sh`
 converts the audio, `gtscribe bench --locale` runs it.
 
 | Language (FLEURS) | Locale sent | Clips | Words | WER | WER, spelling folded | Character error rate | Exactly right |
 |---|---|---|---|---|---|---|---|
-| Spanish (Latin America) | es_ES | 120 | 2,827 | 4.7 % | 4.7 % | 1.8 % | 52.5 % |
-| Italian | it_IT | 119 | 2,845 | 6.2 % | 6.2 % | 2.0 % | 36.1 % |
-| Ukrainian | uk_UA | 120 | 2,303 | 6.5 % | 6.5 % | 2.5 % | 45.0 % |
-| Vietnamese | vi_VN | 120 | 3,630 | 7.0 % | 7.0 % | 4.6 % | 29.2 % |
-| Portuguese (Brazil) | pt_BR | 120 | 2,616 | 7.5 % | 7.5 % | 3.2 % | 32.5 % |
-| Indonesian | id_ID | 120 | 2,412 | 7.9 % | 7.9 % | 3.0 % | 38.3 % |
-| Russian | ru_RU | 120 | 2,143 | 7.9 % | 7.2 % | 2.5 % | 38.3 % |
-| German | de_DE | 120 | 2,310 | 8.8 % | 8.8 % | 2.3 % | 24.2 % |
-| Polish | pl_PL | 120 | 2,105 | 9.3 % | 9.3 % | 3.1 % | 30.0 % |
-| Turkish | tr_TR | 120 | 1,978 | 10.5 % | 10.2 % | 4.1 % | 40.0 % |
-| French | fr_FR | 120 | 2,934 | 14.8 % | 14.8 % | 7.1 % | 16.7 % |
-| Korean | ko_KR | 120 | 1,988 | 16.0 % | 16.0 % | 5.7 % | 17.5 % |
-| Hindi | hi_IN | 120 | 2,714 | 20.2 % | 20.2 % | 11.2 % | 10.8 % |
-| Swahili | sw_KE | 120 | 2,402 | 21.4 % | 21.4 % | 11.5 % | 15.0 % |
-| Dutch | nl_NL | 120 | 2,645 | 23.1 % | 23.1 % | 8.1 % | 5.8 % |
-| Arabic (Egypt) | ar_EG | 120 | 2,253 | 39.7 % | 10.2 % | 4.6 % | 0.0 % |
+| Spanish (Latin America) | es_ES | 120 | 2,802 | 4.7 % | 4.7 % | 1.7 % | 52.5 % |
+| Italian | it_IT | 119 | 2,786 | 6.4 % | 6.4 % | 1.8 % | 36.1 % |
+| Ukrainian | uk_UA | 120 | 2,211 | 6.7 % | 6.7 % | 2.5 % | 45.0 % |
+| Vietnamese | vi_VN | 120 | 3,602 | 7.1 % | 7.1 % | 4.6 % | 29.2 % |
+| Portuguese (Brazil) | pt_BR | 120 | 2,598 | 7.2 % | 7.2 % | 2.7 % | 32.5 % |
+| Indonesian | id_ID | 120 | 2,342 | 7.9 % | 7.9 % | 2.4 % | 38.3 % |
+| Russian | ru_RU | 120 | 2,116 | 8.2 % | 7.5 % | 2.3 % | 38.3 % |
+| German | de_DE | 120 | 2,303 | 8.8 % | 8.8 % | 2.4 % | 24.2 % |
+| Polish | pl_PL | 120 | 2,074 | 9.5 % | 9.5 % | 3.1 % | 30.0 % |
+| Turkish | tr_TR | 120 | 1,962 | 10.2 % | 10.0 % | 3.2 % | 40.0 % |
+| French | fr_FR | 120 | 2,866 | 15.2 % | 15.2 % | 7.1 % | 16.7 % |
+| Korean | ko_KR | 120 | 1,982 | 16.0 % | 16.0 % | 5.6 % | 17.5 % |
+| Hindi | hi_IN | 120 | 2,693 | 20.2 % | 19.0 % | 10.6 % | 10.8 % |
+| Swahili | sw_KE | 120 | 2,374 | 21.6 % | 21.6 % | 11.6 % | 15.0 % |
+| Dutch | nl_NL | 120 | 2,599 | 23.4 % | 23.4 % | 8.4 % | 5.8 % |
+| Arabic (Egypt) | ar_EG | 120 | 2,228 | 40.1 % | 10.3 % | 4.5 % | 0.0 % |
+
+Languages written without spaces between words, by characters only:
+
+| Language (FLEURS) | Locale sent | Clips | Characters | Character error rate |
+|---|---|---|---|---|
+| Thai | th_TH | 120 | 13,052 | 5.3 % |
+| Japanese | ja_JP | 120 | 5,922 | 6.1 % |
+| Cantonese | yue_HK | 120 | 4,345 | 10.6 % |
+| Mandarin (simplified) | cmn_Hans_CN | 120 | 4,439 | 18.0 % |
 
 English on the same kind of material (FLEURS en_us test, 647 clips) is
-9.9 %. One Italian clip failed (119 of 120).
+9.9 % by words. One Italian clip failed (119 of 120); none in the other
+nineteen languages.
 
-The three error columns, all from the same results
-(`gtscribe score`, `--fold`, `--fold --chars`):
+The error columns all come from the same results
+(`gtscribe score --plain`, with `--fold`, with `--fold --chars`):
 
-- **WER**: words, after the normalization used for English (case and
-  punctuation removed). Marks that belong to a word stay inside it: the
-  joining sign in "हिन्दी", Arabic vowel marks, accents written as separate
-  characters.
+- **WER**: words, with case and punctuation removed. `--plain` switches off
+  what the scorer does for English only (reading "2" as "two", "Dr." as
+  "doctor"). Marks that belong to a word stay inside it: the joining sign
+  in "हिन्दी", Arabic vowel marks, accents written as separate characters.
 - **Spelling folded** (`--fold`): differences in writing that are not
   differences in hearing are removed on both sides. For Arabic the
   recognizer writes ه where the references have ة, and ا for أ and إ
   ("الترعه المائيه" for "الترعة المائية"); with those treated as the same
-  letter the error rate falls from 39.7 % to 10.2 % and a third of the
+  letter the error rate falls from 40.1 % to 10.3 % and a third of the
   sentences are exactly right instead of none. Russian ё and е are one
-  letter (7.9 → 7.2 %).
+  letter (8.2 → 7.5 %), and so are Hindi letters with and without the dot
+  for borrowed sounds ("ज़्यादा", "ज्यादा": 20.2 → 19.0 %).
 - **Character error rate** (`--chars`): characters compared, spaces
   ignored. This leaves out where words are divided (Dutch and German
   compounds, Korean spacing) and counts a wrong ending as one or two
@@ -98,14 +108,17 @@ The three error columns, all from the same results
 What is still in these numbers besides hearing:
 
 - Numbers: the references spell them out ("dertiende", "treizième"), the
-  recognizer writes digits ("13", "13e"). The scorer only knows English
-  number words.
+  recognizer writes digits ("13", "13e").
 - French: endings that sound the same ("géographiques" / "géographique",
   "n'étaient" / "n'était") count as errors.
+- Chinese: words that sound the same ("它" and "他"), and the Mandarin
+  references carry names again in Latin letters in brackets
+  ("柏崎刈羽 (kashiwazaki kariwa)"), which nobody reads out: Latin letters
+  missing from the result are the most common Mandarin "error".
 - Names and foreign words, as in English.
 
-So every one of these languages is recognized, and for those at the top of
-the table about as well as English.
+So every one of these twenty languages is recognized, and for those at the
+top of the first table about as well as English.
 
 ## Punctuation and formatting
 

@@ -129,7 +129,7 @@ to place sentence ends and commas. The same modes undo capitals the recognizer p
 | Read Wikipedia sentences (FLEURS en_us, 647 clips) | 9.9 % |
 | Conversation, 16 accent groups (EdAcc, 1,373 segments) | 33.6 %, mostly fillers and repeats left out |
 | Single command words (Speech Commands, 1,022 clips) | 65 % recognized |
-| 16 other languages (FLEURS, 120 clips each) | 4.7 % (Spanish) to 10.5 % (Turkish) for eleven of them, Arabic included once spelling conventions are set aside; see [docs/languages.md](docs/languages.md) |
+| 20 other languages (FLEURS, 120 clips each) | 4.7 % (Spanish) to 10.3 % for eleven of them (Arabic with its spelling conventions set aside); by characters 5.3 % Thai, 6.1 % Japanese, 10.6 % Cantonese, 18.0 % Mandarin; see [docs/languages.md](docs/languages.md) |
 | First partial result after starting | 0.4 s median |
 | Size and memory | 2.0 to 2.8 MB per platform, 5 to 7 MB while running |
 

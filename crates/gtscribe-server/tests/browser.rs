@@ -137,6 +137,18 @@ fn write_wav(path: &std::path::Path) {
 
 #[test]
 fn live_dictation_in_chrome() {
+    dictate_in_chrome(false);
+}
+
+/// The same with the AudioWorklet taken away, as in an old browser or on a
+/// page whose security policy forbids it: capture then runs on the main
+/// thread.
+#[test]
+fn live_dictation_in_chrome_without_audio_worklet() {
+    dictate_in_chrome(true);
+}
+
+fn dictate_in_chrome(without_worklet: bool) {
     if !std::env::var("GTSCRIBE_LIVE").is_ok_and(|v| v == "1") {
         eprintln!("skipped: set GTSCRIBE_LIVE=1");
         return;
@@ -151,7 +163,7 @@ fn live_dictation_in_chrome() {
     let relay = listener.local_addr().unwrap().port();
     std::thread::spawn(move || serve(listener, Config { format: true, ..Config::default() }));
 
-    let dir = std::env::temp_dir().join(format!("gtscribe-chrome-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("gtscribe-chrome-{}-{}", std::process::id(), u8::from(without_worklet)));
     std::fs::create_dir_all(&dir).unwrap();
     let wav = dir.join("jfk.wav");
     write_wav(&wav);
@@ -204,6 +216,15 @@ fn live_dictation_in_chrome() {
     let mut page = DevTools::connect(devtools_port, &page_path);
     page.wait_for("status", "idle", Duration::from_secs(15));
 
+    page.eval(
+        "window.__fallback = 0; \
+         const make = AudioContext.prototype.createScriptProcessor; \
+         AudioContext.prototype.createScriptProcessor = function () { window.__fallback++; return make.apply(this, arguments); };",
+    );
+    if without_worklet {
+        page.eval("Object.defineProperty(AudioContext.prototype, 'audioWorklet', { get() { return undefined; } })");
+    }
+
     // Start dictation, as a user clicking the button.
     page.eval("document.getElementById('toggle').click()");
     page.wait_for("status", "listening", Duration::from_secs(20));
@@ -231,6 +252,8 @@ fn live_dictation_in_chrome() {
     let words = |s: &str| s.to_lowercase().split_whitespace().map(str::to_owned).collect::<Vec<_>>();
     assert_eq!(words(&text), words(EXPECTED));
     assert!(text.starts_with("And so"));
+    let fallbacks = page.eval("window.__fallback").as_u64();
+    assert_eq!(fallbacks, Some(u64::from(without_worklet)), "capture path");
     drop(page);
     drop(chrome);
 }

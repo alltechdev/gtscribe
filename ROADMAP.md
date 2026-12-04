@@ -318,7 +318,9 @@ reference transcripts, with every transcript retained as evidence.
       (44 %), double speed (67 %). Table in docs/accuracy.md
 - [x] LibriSpeech test-other: 2,581 clips, **14.55 % WER** (1 session failed
       on the development machine's proxy)
-- [ ] Chunk size and pacing measured against the baseline
+- [x] Chunk size measured against the baseline: 100, 50 and 20 ms chunks
+      in real time give the same words (5.35 % on 65 clips) and the same
+      number of partials (docs/performance.md)
 - [x] Locale is honoured, probed live with the same English clip: `en_US`
       exact; `en_GB` and `en_AU` differ by one word; `en_IN` drops several;
       `es_ES` returns Spanish words; `fr_FR` returns nothing; an unknown
@@ -326,17 +328,23 @@ reference transcripts, with every transcript retained as evidence.
 - [x] Which locales the service accepts, probed live with 112 codes: 103
       select their own language model, about 75 languages
       ([docs/languages.md](docs/languages.md))
-- [x] Accuracy per locale with speech in that language: 16 languages, 120
+- [x] Accuracy per locale with speech in that language: 20 languages, 120
       FLEURS dev clips each, from 4.7 % WER (Spanish) to 23 % (Dutch);
-      Arabic 10.2 % once its spelling conventions are folded (39.7 % as
-      written); table and caveats in [docs/languages.md](docs/languages.md)
+      Arabic 10.3 % once its spelling conventions are folded (40.1 % as
+      written); by characters Thai 5.3 %, Japanese 6.1 %, Cantonese 10.6 %,
+      Mandarin 18.0 %; table and caveats in
+      [docs/languages.md](docs/languages.md)
 - [x] Scoring for other scripts: marks that belong to a word stay inside it
-      (the Hindi joining sign cut words in two: 3,256 → 2,714 words);
-      `score --fold` removes spelling that is not hearing (Arabic letter
-      forms and vowel marks: 39.7 → 10.2 %; Russian ё: 7.9 → 7.2 %);
-      `score --chars` gives the character error rate (1.8 % Spanish to
-      11.5 % Swahili). All 16 languages rescored from the stored results
-      (docs/languages.md)
+      (the Hindi joining sign cut words in two); `score --plain` reads
+      nothing as English ("2" was scored as "two" in every language);
+      `--fold` removes spelling that is not hearing (Arabic letter forms and
+      vowel marks: 40.1 → 10.3 %; Russian ё: 8.2 → 7.5 %; Hindi nukta:
+      20.2 → 19.0 %); `--chars` gives the character error rate (1.7 %
+      Spanish to 11.6 % Swahili). All languages rescored from the stored
+      results (docs/languages.md)
+- [x] Languages written without spaces run and scored by characters:
+      Thai, Japanese, Cantonese, Mandarin (120 FLEURS dev clips each, no
+      failures)
 - [ ] Scoring that knows each language's number words (references spell
       numbers out, the recognizer writes digits)
 - [ ] Punctuation models for languages other than English
@@ -526,7 +534,10 @@ Measured live, reported as median and worst case over repeated runs.
       the Windows runner Google resumed all 10 connections after the first
       session; from the Android emulator 5 of 10 (the service does not
       always resume, perhaps depending on which front end answers)
-- [ ] Chunk size tuning (20/50/100 ms) measured for latency vs accuracy
+- [x] Chunk size (20/50/100 ms) measured for latency and accuracy
+      (`bench --chunk-ms`): partials are 0.12 / 0.10 / 0.09 s behind the
+      audio, the final result 0.27 / 0.27 / 0.26 s after it, WER identical.
+      Smaller chunks gain nothing; 100 ms stays
 - [x] No per-chunk allocations: `wire::audio_frame_into` frames into one
       reused buffer (same bytes as before for 14 lengths around the points
       where a length prefix grows), the connection reuses its chunk buffer
@@ -655,7 +666,13 @@ so the web path is a relay built from the same core.
       the CLI): run by hand against Google: a profile with `locale = es_ES`
       gives Spanish words, `/ws?locale=en_US` on the same relay the English
       transcript; a malformed or missing file ends with an error and exit 2
-- [ ] The same in Firefox; the fallback capture path (no AudioWorklet)
+- [x] The fallback capture path (no AudioWorklet), in real Chrome with the
+      worklet taken away: 20 live updates and the exact final text, one
+      main-thread capture node created (0 in the normal run)
+      (`live_dictation_in_chrome_without_audio_worklet`)
+- [ ] The same in Firefox. Tried here with Firefox 155: no audio server on
+      this machine, so no AudioContext ever leaves "suspended" and nothing
+      can be captured; needs a machine with one
 - [~] Discourse theme component (`discourse-gtscribe/`): mic button in the
       composer, live text at the cursor, relay URL and group settings.
       Written; not yet installed in a Discourse instance

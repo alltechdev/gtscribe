@@ -28,8 +28,21 @@ far into the audio it reaches (`Options::audio_micros`), and
 `gtscribe bench --paced --partials` records that next to the time it
 arrived. The difference is the whole delay a user sees between saying
 something and reading it: the 100 ms upload chunk, the network both ways
-and the recognizer. Smaller chunks could take a few hundredths of a second
-off that at most, so the chunk size was left alone.
+and the recognizer.
+
+Smaller upload chunks do not make it faster. The same 65 clips in real
+time with 100, 50 and 20 ms chunks (`bench --chunk-ms`):
+
+| Chunk | Partials behind the audio (median, 90 %) | Final after the audio (median, 90 %) | Partials | WER |
+|---|---|---|---|---|
+| 100 ms (default) | 0.09 s, 0.12 s | 0.26 s, 0.34 s | 1,862 | 5.35 % |
+| 50 ms | 0.10 s, 0.13 s | 0.27 s, 0.35 s | 1,833 (64 clips) | 5.35 % |
+| 20 ms | 0.12 s, 0.14 s | 0.27 s, 0.37 s | 1,862 | 5.35 % |
+
+The service sends the same partial results at the same moments whatever
+the chunk size, and the words are the same, so the chunk stays at 100 ms:
+a fifth of the writes and TLS records of 20 ms. (In the 50 ms run one clip
+failed on the development machine's proxy, a 502 on connecting.)
 
 The half second of silence after the audio is sent at once rather than at
 speaking speed. With the silence paced like the audio, the same 65 clips
