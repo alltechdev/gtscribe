@@ -142,6 +142,11 @@ const PCM: &[u8] = &[1, 0, 2, 0, 3, 0];
 fn run(up: Reply, down: Reply) -> gtscribe_core::Result<(Channel, String)> {
     let (opts, seen) = serve(up, down);
     let r = recognize(PCM, false, &opts, |_| {})?;
+    // The server threads record requests on their own schedule.
+    let waited = Instant::now();
+    while seen.lock().unwrap().requests.len() < 2 && waited.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let seen = seen.lock().unwrap();
     assert_eq!(seen.requests.len(), 2);
     let down = seen.requests.iter().find(|r| r.0 == "down").unwrap();
