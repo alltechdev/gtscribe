@@ -20,10 +20,11 @@ const PLURAL_NOUNS: &[&str] = &[
 ];
 
 /// Repeated by accident; "that that", "had had" and emphatic repeats are
-/// real English and are not listed.
+/// real English and are not listed, nor are "you" and "it", which can end
+/// one clause and start the next ("I came to you you left the door open").
 const DOUBLED: &[&str] = &[
-    "the", "a", "an", "to", "on", "in", "of", "and", "my", "she", "he", "i", "is", "it", "at", "for", "with", "we",
-    "they", "you", "or", "but", "are", "was", "be", "this", "your", "our", "from", "by", "as", "if",
+    "the", "a", "an", "to", "on", "in", "of", "and", "my", "she", "he", "i", "is", "at", "for", "with", "we",
+    "they", "or", "but", "are", "was", "be", "this", "your", "our", "from", "by", "as", "if",
 ];
 
 const HAVE_FORMS: &[&str] = &[
@@ -32,7 +33,9 @@ const HAVE_FORMS: &[&str] = &[
 ];
 /// Past forms that are fine after "have" in everyday speech, or that are
 /// usually something else.
-const NOT_AFTER_HAVE: &[&str] = &["got", "forgot", "broke", "woke", "proved", "showed"];
+const NOT_AFTER_HAVE: &[&str] = &["was", "were", "got", "forgot", "broke", "woke", "proved", "showed"];
+const RELATIVE_HEAD: &[&str] =
+    &["the", "a", "an", "my", "our", "your", "his", "her", "their", "this", "that", "these", "those", "every", "some", "any"];
 const DO_FORMS: &[&str] = &["did", "didn't", "does", "doesn't", "don't"];
 const MODALS: &[&str] = &[
     "can", "could", "should", "would", "must", "might", "will", "may", "can't", "couldn't", "shouldn't", "wouldn't",
@@ -304,7 +307,9 @@ impl<'a> Checker<'a> {
             let subject_before = self.prev_is(i, lx::SUBJECT_PRONOUNS);
             let subject_after = i == s && self.next_is(i, lx::SUBJECT_PRONOUNS);
 
-            if HAVE_FORMS.contains(&l.as_str()) {
+            // "the place he had was a good one": a clause about the noun, not a tense.
+            let relative = i >= 3 && subject_before && self.w[i - 3].any(RELATIVE_HEAD);
+            if HAVE_FORMS.contains(&l.as_str()) && !relative {
                 let from = if subject_after { i + 2 } else { i + 1 };
                 if let Some(j) = self.skip_adverbs(from, e) {
                     let word = self.w[j].lower.clone();
@@ -384,7 +389,8 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let Some(n) = self.next(i) else { continue };
-            if n.has_digit() || n.protected {
+            // An adverb after "a" means the recognizer misheard something else.
+            if n.has_digit() || n.protected || n.lower.ends_with("ly") {
                 continue;
             }
             let word = n.text;
