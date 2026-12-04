@@ -50,6 +50,9 @@ pub struct Capture {
     pub unused_fields: std::collections::BTreeSet<(u8, u32, u8)>,
     /// How many sessions were started (more than one means a retry).
     pub attempts: u32,
+    /// Why each earlier session was given up and started again (failure
+    /// class and message), oldest first.
+    pub retried_after: Vec<String>,
     /// For TLS connections: whether each one resumed an earlier TLS
     /// session (no certificate verification) or made a full handshake.
     pub down_tls_resumed: Option<bool>,
@@ -467,7 +470,9 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
                 // Starting over is safe only if the app has seen nothing yet
                 // and every byte sent so far can be sent again.
                 let replayable = !emitter.emitted() && !replay.overflowed && control.check().is_ok();
+                let note = |e: &Error| with_capture(&opts.capture, |c| c.retried_after.push(format!("{}: {e}", e.drift_class())));
                 if replayable && profile < opts.fallback_profiles.len() && profile_rejected(&e) {
+                    note(&e);
                     fallback = Some(Options { profile: opts.fallback_profiles[profile].clone(), ..opts.clone() });
                     profile += 1;
                     attempt = 0;
@@ -476,6 +481,7 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
                 if !(replayable && dropped(&e)) || attempt >= opts.retries {
                     break Err(e);
                 }
+                note(&e);
                 attempt += 1;
                 if let Err(e) = control.wait(Duration::from_millis(100 * u64::from(attempt))) {
                     break Err(e);
@@ -499,7 +505,7 @@ fn attempt_once(
     let pair = hex(&uuid_v4().map_err(Failed::Local)?);
     // Each attempt records from scratch; only the count carries over.
     with_capture(&opts.capture, |c| {
-        *c = Capture { attempts: c.attempts + 1, ..Capture::default() };
+        *c = Capture { attempts: c.attempts + 1, retried_after: std::mem::take(&mut c.retried_after), ..Capture::default() };
     });
     let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
     // Cancel and deadline always win over whatever low-level error they caused.

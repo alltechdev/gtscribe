@@ -398,7 +398,14 @@ fn bench(args: &[String]) -> ExitCode {
                 if cancel.is_cancelled() {
                     return;
                 }
-                let options = Options { timeout: Some(Duration::from_secs_f64(timeout)), cancel: cancel.clone(), retries, ..Options::default() };
+                let capture = std::sync::Arc::new(std::sync::Mutex::new(gtscribe_core::Capture::default()));
+                let options = Options {
+                    timeout: Some(Duration::from_secs_f64(timeout)),
+                    cancel: cancel.clone(),
+                    retries,
+                    capture: Some(capture.clone()),
+                    ..Options::default()
+                };
                 let start = Instant::now();
                 let mut first = None;
                 let mut partials = 0u32;
@@ -417,11 +424,16 @@ fn bench(args: &[String]) -> ExitCode {
                 if let Some(f) = first {
                     line.push_str(&format!(", \"first_partial_s\": {f:.3}"));
                 }
+                {
+                    let c = capture.lock().unwrap_or_else(|p| p.into_inner());
+                    let retried: Vec<String> = c.retried_after.iter().map(|r| json_str(r)).collect();
+                    line.push_str(&format!(", \"attempts\": {}, \"retried_after\": [{}]", c.attempts, retried.join(", ")));
+                }
                 match &result {
                     Ok(t) => line.push_str(&format!(", \"channel\": \"{}\", \"text\": {}}}", t.channel.as_str(), json_str(&t.text))),
                     Err(e) => {
                         *failures.lock().unwrap() += 1;
-                        line.push_str(&format!(", \"error\": {}}}", json_str(&e.to_string())));
+                        line.push_str(&format!(", \"class\": \"{}\", \"error\": {}}}", e.drift_class(), json_str(&e.to_string())));
                     }
                 }
                 let mut f = out.lock().unwrap();
