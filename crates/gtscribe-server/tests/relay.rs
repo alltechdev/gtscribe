@@ -215,6 +215,21 @@ fn live_punctuated_final_result() {
 }
 
 #[test]
+fn live_punctuation_uses_pauses_when_audio_arrives_as_spoken() {
+    if !live() {
+        return;
+    }
+    let port = start(Config { punctuate: true, ..Config::default() });
+    let (_, last) = run_session(port, true);
+    eprintln!("punctuated with pauses: {last}");
+    // The speaker pauses after "Americans"; from the words alone no mark
+    // goes there (see live_punctuated_final_result).
+    assert!(last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{last}");
+    assert!(last.contains("my fellow Americans, ask not"), "{last}");
+    assert!(last.contains("for your country.\"}"), "{last}");
+}
+
+#[test]
 fn live_auto_stop_finishes_without_being_asked() {
     if !live() {
         return;

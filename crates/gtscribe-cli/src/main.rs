@@ -34,6 +34,10 @@ usage:
       --stats        report peak memory and CPU time on stderr (Linux, Android)
       --auto-stop S  with '-': stop by itself once speech is followed by S
                      seconds of quiet, instead of waiting for end of input
+      --trailing-silence S
+                     seconds of silence sent after the last audio (default
+                     0.5: a word right before the end is otherwise often
+                     lost; 0 sends none)
       --locale L     recognition locale (default en_US)
       --profile F    file of key = value lines overriding what is sent to the
                      service: locale, client, os, device, model, application,
@@ -47,6 +51,7 @@ usage:
       text or error (with its class), timings, attempts and why each retry
       happened. scripts/bench-summary.sh summarizes a results file.
       --retries N    automatic retries per clip (default 2)
+      --trailing-silence S   as for transcribe
       --partials     also record every partial result and when it arrived
                      (seconds since the clip started, like the other times;
                      audio_start_s is when its first audio was sent)
@@ -198,6 +203,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut profiles = vec![wire::Profile::default()];
     let mut locale = None;
     let mut auto_stop = None;
+    let mut trailing = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -206,6 +212,10 @@ fn transcribe(args: &[String]) -> ExitCode {
             "--times" => times = true,
             "--identifier" => identifier = true,
             "--stats" => stats = true,
+            "--trailing-silence" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
+                Some(s) if s.is_finite() && (0.0..=30.0).contains(&s) => trailing = Some(Duration::from_secs_f64(s)),
+                _ => return usage_error("--trailing-silence needs seconds (0 to 30)"),
+            },
             "--auto-stop" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
                 Some(s) if s.is_finite() && s >= 0.2 => auto_stop = Some(Duration::from_secs_f64(s)),
                 _ => return usage_error("--auto-stop needs seconds (0.2 or more)"),
@@ -251,7 +261,10 @@ fn transcribe(args: &[String]) -> ExitCode {
         profiles.iter_mut().for_each(|p| p.locale = l.clone());
     }
     let profile = profiles.remove(0);
-    let options = Options { timeout, cancel: cancel.clone(), profile, fallback_profiles: profiles, ..Options::default() };
+    let mut options = Options { timeout, cancel: cancel.clone(), profile, fallback_profiles: profiles, ..Options::default() };
+    if let Some(t) = trailing {
+        options.trailing_silence = t;
+    }
     let start = Instant::now();
     // In auto mode partials get punctuation that settles instead of
     // flickering (gtscribe_auto::LivePunctuator).
@@ -387,6 +400,7 @@ fn bench(args: &[String]) -> ExitCode {
     use std::sync::{Arc, Mutex};
     let (mut pos, mut jobs, mut paced, mut timeout) = (Vec::new(), 4usize, false, 120.0f64);
     let mut retries = 2u32;
+    let mut trailing = Options::default().trailing_silence;
     let mut keep_partials = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -396,6 +410,10 @@ fn bench(args: &[String]) -> ExitCode {
             "--retries" => match it.next().and_then(|v| v.parse().ok()) {
                 Some(n) => retries = n,
                 None => return usage_error("--retries needs a number"),
+            },
+            "--trailing-silence" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
+                Some(s) if s.is_finite() && (0.0..=30.0).contains(&s) => trailing = Duration::from_secs_f64(s),
+                _ => return usage_error("--trailing-silence needs seconds (0 to 30)"),
             },
             "--jobs" => match it.next().and_then(|v| v.parse().ok()) {
                 Some(n) if n >= 1 => jobs = n,
@@ -451,6 +469,7 @@ fn bench(args: &[String]) -> ExitCode {
                     timeout: Some(Duration::from_secs_f64(timeout)),
                     cancel: cancel.clone(),
                     retries,
+                    trailing_silence: trailing,
                     capture: Some(capture.clone()),
                     ..Options::default()
                 };

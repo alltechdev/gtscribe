@@ -209,9 +209,15 @@ speed (from stdin, or a file with `--paced`), for partials and the final
 text. Live on JFK (platforms run 47425011889) it gives "And so my fellow
 Americans, ask not, what your country can do for you? Ask what you can do
 for your country.", where text alone gave "And so my fellow Americans ask
-not. What your country can do for you? …". Not wired in yet: the relay and the C and Java bindings punctuate
-from text alone until they run a `PauseDetector` on their audio and call
-`LivePunctuator::pause`.
+not. What your country can do for you? …".
+
+The relay does the same for `--punctuate` whenever audio arrives as it is
+spoken (it ignores pauses when a client uploads faster than 1.5 times real
+time), and gave the same text live on JFK
+(`live_punctuation_uses_pauses_when_audio_arrives_as_spoken`). In C and
+Java, pass the captured audio to `gts_live_audio` /
+`Gtscribe.LivePunctuation.audio` next to the session write; the Android
+sample app does.
 
 ## Capitals
 

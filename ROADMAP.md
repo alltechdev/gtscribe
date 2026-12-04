@@ -351,14 +351,17 @@ Must run on low-end phones and old desktops, so it is tiered:
 - [ ] Compare candidate models and pick by score, not by assumption
 - [x] Grammar correction in pure Rust (`crates/gtscribe-grammar`, no model,
       no data files): only certain fixes are applied, ambiguous ones are
-      left alone. 291/291 rows of `tests/fixtures/grammar-cases.tsv` (157
-      fixed, 119 correct and 15 ambiguous sentences unchanged); see
+      left alone. 296/296 rows of `tests/fixtures/grammar-cases.tsv` (159
+      fixed, 122 correct and 15 ambiguous sentences unchanged); see
       `docs/grammar.md`
 - [x] `--grammar` in the CLI and `auto_format_corrected` in `gtscribe-auto`
 - [x] Grammar on unseen text: 2,620 real LibriSpeech transcripts (52,400
       words): 1 line changed, correctly; the 3 wrong changes of the first
       version were fixed and added as cases
-- [ ] Grammar on conversational transcripts, and compared with other checkers
+- [x] Grammar on conversational transcripts: 1,373 EdAcc transcripts
+      (16,864 words), 58 lines changed, none wrongly in English (3 wrong
+      "a" to "an" changes at speech restarts found and fixed first)
+- [ ] Grammar compared with other checkers
 - [x] Grammar in the C (`GTS_FORMAT_AUTO_GRAMMAR`), Java
       (`FORMAT_AUTO_GRAMMAR`) and relay (`--grammar`) interfaces: all three
       checked (C and Java in their live test programs on Linux, relay in

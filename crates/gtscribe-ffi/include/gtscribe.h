@@ -128,7 +128,8 @@ char *gts_format(const char *text, int mode, int sentence_start);
  * (English). Give it every partial, then the final text; one utterance at a
  * time. A mark is shown once four words follow it and is not taken back
  * while the recognizer keeps the words around it. Words are never changed.
- * Calls on one gts_live must not overlap; use one per session. */
+ * gts_live_partial and gts_live_finish calls on one gts_live must not
+ * overlap; use one per session. */
 typedef struct gts_live gts_live;
 
 gts_live *gts_live_new(void);
@@ -136,6 +137,13 @@ gts_live *gts_live_new(void);
 /* Text to show for this partial result. Returns a new string (release with
  * gts_string_free), or NULL if an argument is NULL or `text` is not UTF-8. */
 char *gts_live_partial(gts_live *live, const char *text);
+
+/* Optional: the audio as it is captured (the same PCM that goes to the
+ * session), so that pauses in the speech help place sentence ends and
+ * commas. Only for audio sent as it is spoken, not for a recording sent
+ * faster. May be called from the audio thread while another thread calls
+ * gts_live_partial. NULL arguments are ignored. */
+void gts_live_audio(gts_live *live, const uint8_t *pcm, size_t len);
 
 /* Text to show for the final result (as GTS_FORMAT_AUTO); `live` is then
  * ready for the next utterance. Same return rules as gts_live_partial. */

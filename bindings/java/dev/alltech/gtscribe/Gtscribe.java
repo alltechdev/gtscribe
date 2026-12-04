@@ -123,6 +123,16 @@ public final class Gtscribe {
             return nativeLivePartial(handle, text);
         }
 
+        /**
+         * Optional: the audio as it is captured (the same PCM that goes to the
+         * session), so that pauses in the speech help place sentence ends and
+         * commas. Only for audio sent as it is spoken. May be called from the
+         * audio thread.
+         */
+        public synchronized void audio(byte[] pcm, int offset, int length) throws GtscribeException {
+            nativeLiveAudio(handle, pcm, offset, length);
+        }
+
         /** Text to show for the final result (as FORMAT_AUTO); then ready for the next utterance. */
         public synchronized String finish(String text) throws GtscribeException {
             return nativeLiveFinish(handle, text);
@@ -224,6 +234,8 @@ public final class Gtscribe {
     private static native String nativeVersion();
 
     private static native long nativeLiveNew();
+
+    private static native void nativeLiveAudio(long handle, byte[] pcm, int offset, int length) throws GtscribeException;
 
     private static native String nativeLivePartial(long handle, String text) throws GtscribeException;
 

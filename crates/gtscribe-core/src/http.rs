@@ -365,6 +365,15 @@ impl Conn {
         n
     }
 
+    /// Wait until there is something to read (or the peer closed). After a
+    /// timeout nothing is lost and the call can be made again.
+    pub fn wait_for_data(&mut self) -> io::Result<()> {
+        if self.pos < self.buf.len() {
+            return Ok(());
+        }
+        self.fill().map(|_| ())
+    }
+
     fn read_line(&mut self) -> io::Result<Option<String>> {
         loop {
             if let Some(i) = self.buf[self.pos..].iter().position(|&b| b == b'\n') {

@@ -39,6 +39,9 @@ enum Act {
     /// Behave as the first action while the counter is above zero
     /// (decrementing it), then as the second.
     First(Arc<std::sync::atomic::AtomicUsize>, Box<Act>, Box<Act>),
+    /// After the request has been read, send each piece after waiting the
+    /// given number of milliseconds.
+    Timed(Vec<(u64, Vec<u8>)>),
 }
 
 #[derive(Default)]
@@ -131,6 +134,16 @@ fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, 
                 let body = chunked_body(&mut r);
                 log.lock().unwrap().ups.push(body);
             }
+            if let Act::Timed(pieces) = act {
+                let w = r.get_mut();
+                for (wait, bytes) in pieces {
+                    std::thread::sleep(Duration::from_millis(wait));
+                    if w.write_all(&bytes).and_then(|()| w.flush()).is_err() {
+                        break;
+                    }
+                }
+                return;
+            }
             let bytes = match act {
                 Act::Raw(b) => b,
                 Act::Reply(status, body) => {
@@ -192,6 +205,7 @@ fn plain(port: u16) -> Options {
         endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
         proxy: Proxy::Direct,
         retries: 0,
+        trailing_silence: Duration::ZERO,
         ..Options::default()
     }
 }
@@ -389,6 +403,7 @@ fn tls_opts(port: u16, host: &str, roots: Vec<Vec<u8>>) -> Options {
         endpoint: Endpoint { host: host.into(), port, tls: true, extra_roots: roots },
         proxy: Proxy::Direct,
         retries: 0,
+        trailing_silence: Duration::ZERO,
         ..Options::default()
     }
 }
@@ -1015,4 +1030,107 @@ fn server_error_at_the_end_is_recovered_by_replaying_the_audio() {
     o.retries = 3;
     assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Http { route: "up", status: 400 })));
     assert_eq!(attempts(&log, 1), 1);
+}
+
+#[test]
+fn trailing_silence_follows_the_last_audio() {
+    let silence = vec![0u8; 16_000];
+    for len in [5000usize, 3200, 2] {
+        let (mut o, log) = serve(empty(), hello());
+        o.trailing_silence = Duration::from_millis(500);
+        let data = sample(len);
+        recognize(&data[..], false, &o, |_| {}).unwrap();
+        let sent = upload_pcm(&log.lock().unwrap().ups[0]);
+        let audio = len / 2 * 2;
+        assert_eq!(sent.len(), audio + silence.len());
+        assert_eq!(&sent[..audio], &data[..audio]);
+        assert_eq!(&sent[audio..], &silence[..]);
+    }
+    // A session, by default: half a second.
+    let (mut o, log) = serve(empty(), hello());
+    o.trailing_silence = Options::default().trailing_silence;
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    s.write(&[7, 8]).unwrap();
+    s.finish().unwrap();
+    let sent = upload_pcm(&log.lock().unwrap().ups[0]);
+    assert_eq!((sent.len(), &sent[..2]), (2 + 16_000, &[7u8, 8][..]));
+    assert!(sent[2..].iter().all(|&b| b == 0));
+}
+
+#[test]
+fn no_trailing_silence_without_audio() {
+    let (mut o, log) = serve(empty(), hello());
+    o.trailing_silence = Duration::from_secs(1);
+    recognize(&[][..], false, &o, |_| {}).unwrap();
+    assert!(upload_pcm(&log.lock().unwrap().ups[0]).is_empty());
+}
+
+#[test]
+fn trailing_silence_is_replayed_once_after_a_dropped_start() {
+    let (up, _) = flaky(1, empty());
+    let (down, _) = flaky(1, hello());
+    let (mut o, log) = serve(up, down);
+    o.retries = 2;
+    o.trailing_silence = Duration::from_millis(250);
+    let data = sample(10_000);
+    assert_eq!(recognize(&data[..], false, &o, |_| {}).unwrap().text, "hello");
+    assert_eq!(attempts(&log, 2), 2);
+    let log = log.lock().unwrap();
+    let sent = upload_pcm(&log.ups[0]);
+    assert_eq!(sent.len(), data.len() + 8000);
+    assert_eq!(&sent[..data.len()], &data[..]);
+    assert!(sent[data.len()..].iter().all(|&b| b == 0));
+}
+
+fn chunk(data: &[u8]) -> Vec<u8> {
+    let mut out = format!("{:x}\r\n", data.len()).into_bytes();
+    out.extend_from_slice(data);
+    out.extend_from_slice(b"\r\n");
+    out
+}
+
+/// /down sends a partial every 100 ms for `partials` rounds and then the
+/// final result; /up answers `up_after` ms after the upload.
+fn slow_service(partials: usize, up_after: u64) -> (Options, Arc<Mutex<Log>>) {
+    let mut down = vec![(0, b"HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec())];
+    for i in 0..partials {
+        let text = format!("word{i}");
+        let partial = frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, text.as_bytes())))))).unwrap();
+        down.push((100, chunk(&partial)));
+    }
+    let mut last = chunk(&fin("done"));
+    last.extend_from_slice(b"0\r\n\r\n");
+    down.push((100, last));
+    let up = Act::Timed(vec![(up_after, b"HTTP/1.1 200 X\r\nContent-Length: 0\r\n\r\n".to_vec())]);
+    let (mut o, log) = serve(up, Act::Timed(down));
+    o.read_timeout = Duration::from_millis(300);
+    (o, log)
+}
+
+#[test]
+fn answer_on_up_may_take_longer_than_the_read_timeout_while_results_arrive() {
+    // A long recording sent faster than it was spoken: the service is still
+    // working through it, and says so on /down, long after the upload ended.
+    let (o, _log) = slow_service(12, 1300);
+    let mut partials = 0;
+    let r = recognize(&sample(3200)[..], false, &o, |_| partials += 1).unwrap();
+    assert_eq!((r.text.as_str(), partials), ("done", 13));
+}
+
+#[test]
+fn silence_on_both_connections_still_times_out() {
+    // Results stop after 200 ms and /up never answers in time: the read
+    // timeout applies again once /down has been quiet for that long.
+    let (o, _log) = slow_service(1, 5000);
+    let started = Instant::now();
+    let mut o = o;
+    o.completion_timeout = Duration::from_millis(300);
+    let r = recognize(&sample(3200)[..], false, &o, |_| {});
+    // The final result did arrive on /down; what matters is that the wait
+    // on /up ended by itself well before its answer.
+    assert!(started.elapsed() < Duration::from_millis(2500), "{:?}", started.elapsed());
+    match r {
+        Ok(t) => assert_eq!(t.text, "done"),
+        Err(e) => assert!(matches!(e, Error::Timeout(_)), "{e:?}"),
+    }
 }

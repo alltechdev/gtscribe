@@ -61,13 +61,18 @@ const SILENT_H: &[&str] = &["hour", "hours", "hourly", "honest", "honestly", "ho
 const EITHER_ARTICLE: &[&str] = &["historic", "historical", "hotel", "herb", "herbal", "homage"];
 /// After "a" these are not nouns, so "a" is a letter or a label.
 const NOT_AFTER_ARTICLE: &[&str] = &[
-    "or", "and", "is", "are", "was", "of", "in", "on", "at", "if", "as", "it", "its", "i", "a", "an", "up", "us",
-    "our", "off", "out", "over", "under", "about", "after", "all", "also", "am", "any", "e", "o", "u",
+    "a", "about", "above", "across", "after", "again", "against", "all", "along", "already", "also", "although",
+    "always", "am", "among", "an", "and", "any", "anybody", "anyone", "anything", "anyway", "are", "aren't", "around",
+    "as", "at", "e", "each", "either", "else", "every", "everybody", "everyone", "everything", "everywhere", "except",
+    "i", "i'd", "i'll", "i'm", "i've", "if", "in", "into", "is", "isn't", "it", "it'd", "it'll", "it's", "its", "itself",
+    "o", "of", "off", "oh", "ok", "okay", "on", "onto", "or", "our", "ours", "out", "over", "u", "uh", "um", "under",
+    "unless", "until", "up", "upon", "us", "usually", "was",
 ];
 /// "option a", "plan a": a label, not an article.
 const LABEL_BEFORE: &[&str] =
     &["option", "plan", "vitamin", "grade", "type", "class", "section", "part", "point", "step", "exhibit", "group"];
-const VOWEL_LETTER_NAMES: &[&str] = &["A", "E", "F", "H", "I", "L", "M", "N", "O", "R", "S", "X"];
+/// Not "I": after "a" it is nearly always the speaker starting over ("had a I mean").
+const VOWEL_LETTER_NAMES: &[&str] = &["A", "E", "F", "H", "L", "M", "N", "O", "R", "S", "X"];
 
 const ITS_IS: &[&str] = &[
     "a", "an", "the", "not", "been", "going", "gonna", "really", "so", "very", "too", "just", "also", "always",
@@ -397,7 +402,9 @@ impl<'a> Checker<'a> {
             let lower = n.lower.as_str();
             let letters = word.chars().count();
             let all_caps = word.chars().all(|c| c.is_ascii_uppercase());
-            let vowel_sound = if letters == 1 && all_caps {
+            let vowel_sound = if word == "I" {
+                None
+            } else if letters == 1 && all_caps {
                 Some(VOWEL_LETTER_NAMES.contains(&word))
             } else if all_caps || NOT_AFTER_ARTICLE.contains(&lower) || EITHER_ARTICLE.contains(&lower) {
                 None
@@ -421,16 +428,19 @@ impl<'a> Checker<'a> {
     }
 
     fn doubled(&mut self) {
-        let mut i = 1;
-        while i < self.w.len() {
-            if self.w[i].gap == Gap::Space && self.w[i].lower == self.w[i - 1].lower
-                && (self.w[i].text == self.w[i - 1].text || self.w[i].text == self.w[i].lower)
-                && self.w[i].any(DOUBLED) {
-                let keep = self.w[i - 1].text.to_string();
-                self.add(i - 1, i, &keep, "doubled-word", Category::Repetition);
-                i += 1;
+        let same = |a: &Word, b: &Word| b.gap == Gap::Space && b.lower == a.lower && (b.text == a.text || b.text == b.lower);
+        let mut i = 0;
+        while i + 1 < self.w.len() {
+            // The whole run: "in in in" becomes "in".
+            let mut j = i;
+            while j + 1 < self.w.len() && same(&self.w[j], &self.w[j + 1]) {
+                j += 1;
             }
-            i += 1;
+            if j > i && self.w[i].any(DOUBLED) {
+                let keep = self.w[i].text.to_string();
+                self.add(i, j, &keep, "doubled-word", Category::Repetition);
+            }
+            i = j + 1;
         }
     }
 

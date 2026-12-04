@@ -240,6 +240,26 @@ int main(int argc, char **argv) {
     CHECK(shown && strcmp(shown, "What time is it? I think we should leave now.") == 0, "live punctuation final");
     gts_string_free(shown);
     CHECK(gts_live_partial(live, NULL) == NULL && gts_live_partial(NULL, "x") == NULL, "live punctuation NULL");
+    /* A pause in the audio after "americans" puts a comma there. */
+    static int16_t speech[16000];
+    static uint8_t quiet[19200];
+    for (size_t i = 0; i < sizeof speech / sizeof *speech; i++) speech[i] = (i / 20) % 2 ? 8000 : -8000;
+    gts_string_free(gts_live_partial(live, "and so my fellow americans"));
+    gts_live_audio(live, (const uint8_t *)speech, sizeof speech);
+    gts_live_audio(live, quiet, sizeof quiet);
+    gts_live_audio(live, (const uint8_t *)speech, 6400);
+    shown = gts_live_finish(live, "and so my fellow americans ask not what your country can do for you ask what you can do for your country");
+    CHECK(shown && (strstr(shown, "Americans, ask not") || strstr(shown, "Americans. Ask not")),
+          "live punctuation puts a mark at a pause in the audio");
+    if (shown) printf("     %s\n", shown);
+    gts_string_free(shown);
+    /* The same words without the audio: no mark there. */
+    gts_string_free(gts_live_partial(live, "and so my fellow americans"));
+    shown = gts_live_finish(live, "and so my fellow americans ask not what your country can do for you ask what you can do for your country");
+    CHECK(shown && strstr(shown, "Americans ask not"), "no mark there without the pause");
+    gts_string_free(shown);
+    gts_live_audio(NULL, quiet, sizeof quiet);
+    gts_live_audio(live, NULL, 4);
     gts_live_free(live);
     gts_live_free(NULL);
   }

@@ -221,6 +221,8 @@ public class MainActivity extends Activity {
                 }
                 if (n > 0) {
                     s.write(buf, 0, n);
+                    // Pauses in the speech help place sentence ends and commas.
+                    live.audio(buf, 0, n);
                 }
             }
             rec.stop();

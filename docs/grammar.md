@@ -29,13 +29,13 @@ plausible fix ("she go yesterday": goes or went) is reported by
 
 ## Measured
 
-`tests/fixtures/grammar-cases.tsv`, 291 rows, run by
+`tests/fixtures/grammar-cases.tsv`, 296 rows, run by
 `cargo test -p gtscribe-grammar`:
 
 | Rows | Result |
 |---|---|
-| 157 with an error | 157 fixed exactly as expected |
-| 119 correct sentences | 119 unchanged |
+| 159 with an error | 159 fixed exactly as expected |
+| 122 correct sentences | 122 unchanged |
 | 15 ambiguous sentences | 15 unchanged |
 
 A second pass over its own output changes nothing.
@@ -53,8 +53,24 @@ run through `cargo run --release -p gtscribe-grammar --example scan`:
 | After fixing those three | 1 ("did he gave" → "did he give") | 0 |
 
 The three wrong changes are now rows in the case file. That corpus is read
-books, so it has few of the slips the rules target; conversational
-transcripts and a comparison with other checkers are not measured yet.
+books, so it has few of the slips the rules target.
+
+Conversation: the 1,373 transcripts Google returned for the EdAcc test set
+(two people talking, many accents, 16,864 words; see docs/accuracy.md):
+
+| Run | Lines changed | Wrong changes |
+|---|---|---|
+| Rules as they were | 61 | 3 ("had a I mean" → "an I", "as a it's" → "an it's", "a always" → "an always") |
+| After fixing those | 58 | 0 in English; 1 on a Spanish word ("like a esta" → "an esta") |
+
+Those 58 lines hold 61 changes: 56 are a word said twice or more ("the
+the", "I I", "in in in"), the commonest slip in real speech; the others
+are "is a awesome" (twice), "did you ever tried", "they was able" and the
+Spanish word. "a" before a word that
+cannot follow an article is now left alone, since in speech it is nearly
+always the speaker starting over.
+
+Not measured: a comparison with other grammar checkers.
 
 ## Use
 

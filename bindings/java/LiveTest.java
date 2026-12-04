@@ -163,9 +163,28 @@ public class LiveTest {
             check("What time is it? I think we should leave now.".equals(live.finish(String.join(" ", words))),
                     "live punctuation final");
             check(codeOf(() -> live.partial(null)) == GtscribeException.ARGUMENT, "live punctuation null");
+            // A pause in the audio after "americans" puts a comma there.
+            byte[] speech = new byte[32000];
+            for (int i = 0; i < speech.length; i += 2) {
+                short v = (short) ((i / 40) % 2 == 0 ? -8000 : 8000);
+                speech[i] = (byte) v;
+                speech[i + 1] = (byte) (v >> 8);
+            }
+            live.partial("and so my fellow americans");
+            live.audio(speech, 0, speech.length);
+            live.audio(new byte[19200], 0, 19200);
+            live.audio(speech, 0, 6400);
+            String paused = live.finish("and so my fellow americans ask not what your country can do for you ask what you can do for your country");
+            check(paused.contains("Americans, ask not") || paused.contains("Americans. Ask not"),
+                    "live punctuation puts a mark at a pause in the audio (" + paused + ")");
+            live.partial("and so my fellow americans");
+            check(live.finish("and so my fellow americans ask not what your country can do for you ask what you can do for your country").contains("Americans ask not"),
+                    "no mark there without the pause");
+            check(codeOf(() -> live.audio(null, 0, 4)) == GtscribeException.ARGUMENT, "live audio null");
             live.close();
             live.close();
             check(codeOf(() -> live.partial("x")) == GtscribeException.ARGUMENT, "live punctuation after close");
+            check(codeOf(() -> live.audio(new byte[4], 0, 4)) == GtscribeException.ARGUMENT, "live audio after close");
         }
         check(codeOf(() -> Gtscribe.format("x", 99, true)) == GtscribeException.ARGUMENT, "format bad mode");
 

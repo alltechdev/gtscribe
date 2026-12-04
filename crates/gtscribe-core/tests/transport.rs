@@ -128,6 +128,7 @@ fn serve(up: Reply, down: Reply) -> (Options, Arc<Mutex<Seen>>) {
         endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
         proxy: Proxy::Direct,
         retries: 0,
+        trailing_silence: std::time::Duration::ZERO,
         ..Options::default()
     };
     (opts, seen)
@@ -231,6 +232,7 @@ fn connection_refused_is_startup_failure() {
         endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
         proxy: Proxy::Direct,
         retries: 0,
+        trailing_silence: std::time::Duration::ZERO,
         ..Options::default()
     };
     let e = recognize(PCM, false, &opts, |_| {}).unwrap_err();

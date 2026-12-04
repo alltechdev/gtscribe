@@ -334,7 +334,43 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFormat<'l>(
 
 #[no_mangle]
 pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveNew<'l>(_: JNIEnv<'l>, _: JClass<'l>) -> jlong {
-    Box::into_raw(Box::new(Mutex::new(gtscribe_auto::LivePunctuator::new()))) as jlong
+    Box::into_raw(Box::new(Live {
+        punctuator: Mutex::new(gtscribe_auto::LivePunctuator::new()),
+        detector: Mutex::new(gtscribe_core::PauseDetector::new()),
+    })) as jlong
+}
+
+/// The punctuator and, for pauses, a detector fed the session's audio.
+struct Live {
+    punctuator: Mutex<gtscribe_auto::LivePunctuator>,
+    detector: Mutex<gtscribe_core::PauseDetector>,
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveAudio<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+    pcm: JByteArray<'l>,
+    offset: jint,
+    length: jint,
+) {
+    run(&mut env, (), |env| {
+        if handle == 0 {
+            return Err(Failure::Argument("punctuator is closed".into()));
+        }
+        let data = bytes(env, &pcm, offset, length)?;
+        // The Java class never passes a freed handle.
+        let live = unsafe { &*(handle as *const Live) };
+        let pauses = live.detector.lock().unwrap_or_else(|p| p.into_inner()).push(&data);
+        if !pauses.is_empty() {
+            let mut p = live.punctuator.lock().unwrap_or_else(|p| p.into_inner());
+            for pause in pauses {
+                p.pause(pause.length.as_secs_f32());
+            }
+        }
+        Ok(())
+    })
 }
 
 fn live_text(env: &mut JNIEnv, handle: jlong, text: &JString, finish: bool) -> jstring {
@@ -347,9 +383,14 @@ fn live_text(env: &mut JNIEnv, handle: jlong, text: &JString, finish: bool) -> j
         }
         let raw: String = env.get_string(text)?.into();
         // The Java class synchronizes and never passes a freed handle.
-        let live = unsafe { &*(handle as *const Mutex<gtscribe_auto::LivePunctuator>) };
-        let mut p = live.lock().unwrap_or_else(|p| p.into_inner());
-        let out = if finish { p.finish(&raw) } else { p.partial(&raw) };
+        let live = unsafe { &*(handle as *const Live) };
+        let mut p = live.punctuator.lock().unwrap_or_else(|p| p.into_inner());
+        let out = if finish {
+            *live.detector.lock().unwrap_or_else(|p| p.into_inner()) = gtscribe_core::PauseDetector::new();
+            p.finish(&raw)
+        } else {
+            p.partial(&raw)
+        };
         Ok(env.new_string(out)?.into_raw())
     })
 }
@@ -377,6 +418,6 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveFinish<'l>(
 #[no_mangle]
 pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveFree<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) {
     if handle != 0 {
-        drop(unsafe { Box::from_raw(handle as *mut Mutex<gtscribe_auto::LivePunctuator>) });
+        drop(unsafe { Box::from_raw(handle as *mut Live) });
     }
 }

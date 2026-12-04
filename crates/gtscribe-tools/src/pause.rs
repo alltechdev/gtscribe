@@ -258,7 +258,7 @@ pub fn clips(args: &[String]) -> Result<(), String> {
             .collect();
         let mut after = vec![0.0_f64; recognized.len()];
         for (s, e) in pauses(levels) {
-            let Some(words) = partials.iter().filter(|(t, _)| *t <= e + lag).next_back().map(|(_, w)| w).filter(|w| !w.is_empty())
+            let Some(words) = partials.iter().rfind(|(t, _)| *t <= e + lag).map(|(_, w)| w).filter(|w| !w.is_empty())
             else {
                 lost += 1;
                 continue;

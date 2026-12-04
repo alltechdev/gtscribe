@@ -88,11 +88,38 @@ struct Tee<'a, R> {
     inner: R,
     capture: &'a Shared,
     down: bool,
+    /// Told about every byte that arrives, as a sign the session is alive.
+    heard: Option<&'a Heard>,
+}
+
+/// When `/down` last delivered anything.
+struct Heard {
+    since: Instant,
+    last_ms: std::sync::atomic::AtomicU64,
+}
+
+impl Heard {
+    fn new() -> Self {
+        Heard { since: Instant::now(), last_ms: std::sync::atomic::AtomicU64::new(u64::MAX) }
+    }
+
+    fn now(&self) {
+        self.last_ms.store(self.since.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Did anything arrive within the last `window`?
+    fn within(&self, window: Duration) -> bool {
+        let last = self.last_ms.load(std::sync::atomic::Ordering::Relaxed);
+        last != u64::MAX && (self.since.elapsed().as_millis() as u64).saturating_sub(last) < window.as_millis() as u64
+    }
 }
 
 impl<R: Read> Read for Tee<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
+        if let (Some(heard), true) = (self.heard, n > 0) {
+            heard.now();
+        }
         with_capture(self.capture, |c| Capture::push(if self.down { &mut c.down_response } else { &mut c.up_response }, &buf[..n]));
         Ok(n)
     }
@@ -129,6 +156,11 @@ pub struct Options {
     /// before the session is considered lost and restarted (default 5 s;
     /// it normally answers within half a second).
     pub down_ready_timeout: Duration,
+    /// Silence sent after the last audio, before the end marker. The
+    /// recognizer drops a short utterance when the audio stops right after
+    /// the last word; see docs/accuracy.md for the measurements behind the
+    /// default. Nothing is added when no audio was sent. Zero disables.
+    pub trailing_silence: Duration,
     /// When set, the raw exchange is recorded here (see [`Capture`]).
     pub capture: Option<std::sync::Arc<std::sync::Mutex<Capture>>>,
     /// Configuration values and request paths (locale, client metadata...).
@@ -153,6 +185,7 @@ impl Default for Options {
             completion_timeout: Duration::from_secs(22),
             retries: 2,
             down_ready_timeout: Duration::from_secs(5),
+            trailing_silence: Duration::from_millis(500),
             capture: None,
             profile: wire::Profile::default(),
             fallback_profiles: Vec::new(),
@@ -184,6 +217,43 @@ pub fn new_request_id() -> Result<String> {
 trait PcmSource {
     /// Next nonempty, even-length chunk of at most `CHUNK_BYTES`; `None` at EOF.
     fn next_chunk(&mut self, control: &Control) -> Result<Option<Vec<u8>>>;
+}
+
+/// Adds silence after the last audio of `inner` ([`Options::trailing_silence`]).
+struct Padded<'a> {
+    inner: &'a mut dyn PcmSource,
+    /// Bytes of silence still to send once `inner` has ended.
+    left: usize,
+    heard: bool,
+    ended: bool,
+}
+
+impl<'a> Padded<'a> {
+    fn new(inner: &'a mut dyn PcmSource, silence: Duration) -> Self {
+        let samples = (silence.as_secs_f64() * 16_000.0).round() as usize;
+        Padded { inner, left: samples.min(16_000 * 30) * 2, heard: false, ended: false }
+    }
+}
+
+impl PcmSource for Padded<'_> {
+    fn next_chunk(&mut self, control: &Control) -> Result<Option<Vec<u8>>> {
+        if !self.ended {
+            match self.inner.next_chunk(control)? {
+                Some(chunk) => {
+                    self.heard = true;
+                    return Ok(Some(chunk));
+                }
+                None => self.ended = true,
+            }
+        }
+        if !self.heard || self.left == 0 {
+            return Ok(None);
+        }
+        control.check()?;
+        let n = self.left.min(CHUNK_BYTES);
+        self.left -= n;
+        Ok(Some(vec![0; n]))
+    }
 }
 
 struct ReaderSource<R>(R);
@@ -344,6 +414,7 @@ fn download(
     pair: &str,
     sent: mpsc::Sender<()>,
     state: &std::sync::atomic::AtomicU8,
+    heard: &Heard,
 ) -> Result<String> {
     let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
     let mut conn = Conn::open(&opts.endpoint, &opts.proxy, control, &t)?;
@@ -358,7 +429,7 @@ fn download(
         return Err(Error::Http { route: "down", status: head.status });
     }
     state.store(DOWN_READY, std::sync::atomic::Ordering::SeqCst);
-    decode(&mut Tee { inner: conn.body(&head), capture: &opts.capture, down: true }, &opts.capture, emitter)
+    decode(&mut Tee { inner: conn.body(&head), capture: &opts.capture, down: true, heard: Some(heard) }, &opts.capture, emitter)
 }
 
 /// `replayed` bytes are audio being re-sent after a retry: they go out at
@@ -457,6 +528,7 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
     let control = Control::new(opts.cancel.clone(), opts.timeout);
     control.check()?;
     let emitter = Emitter::new(control.clone(), on_partial);
+    let source: &mut dyn PcmSource = &mut Padded::new(source, opts.trailing_silence);
     let mut replay = Replay::default();
     let mut attempt = 0;
     let mut profile = 0;
@@ -527,6 +599,8 @@ fn attempt_once(
 
     let down_state = std::sync::atomic::AtomicU8::new(DOWN_PENDING);
     let down_state = &down_state;
+    let heard = Heard::new();
+    let heard = &heard;
 
     std::thread::scope(|scope| {
         let (sent_tx, sent_rx) = mpsc::channel::<()>();
@@ -534,7 +608,7 @@ fn attempt_once(
         {
             let pair = pair.as_str();
             scope.spawn(move || {
-                let r = download(opts, control, emitter, pair, sent_tx, down_state);
+                let r = download(opts, control, emitter, pair, sent_tx, down_state, heard);
                 if let Err(e) = &r {
                     // An HTTP error on /down still lets the result arrive on
                     // /up; a dropped connection does not.
@@ -602,8 +676,25 @@ fn attempt_once(
             let mut source_failed = false;
             let mut tracked = Tracked { inner: source, failed: &mut source_failed };
             let uploaded = upload(&mut conn, &mut tracked, paced, replayed, control, opts, &session_lost);
+            // The answer on /up comes only once the service has worked through
+            // all the audio. For a long recording sent faster than it was
+            // spoken that takes longer than the read timeout, while results
+            // keep arriving on /down: as long as they do, keep waiting.
+            let still_working = |e: &io::Error| {
+                matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
+                    && heard.within(opts.read_timeout)
+                    && control.check().is_ok()
+            };
             let head = match uploaded {
-                Ok(()) => conn.read_head().map_err(up)?,
+                Ok(()) => {
+                    loop {
+                        match conn.wait_for_data() {
+                            Err(e) if still_working(&e) => {}
+                            r => break r.map_err(|e| up(e.into()))?,
+                        }
+                    }
+                    conn.read_head().map_err(up)?
+                }
                 Err(e) if source_failed => return Err(Failed::Local(e)),
                 // The server may have answered early (for example 4xx) and
                 // closed; prefer reporting its status over the write error.
@@ -622,12 +713,13 @@ fn attempt_once(
             let n = loop {
                 match body.read(&mut first_byte) {
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) if still_working(&e) => {}
                     r => break r.map_err(|e| up(e.into()))?,
                 }
             };
             if n == 1 {
                 with_capture(&opts.capture, |c| Capture::push(&mut c.up_response, &first_byte));
-                let mut src = io::Cursor::new(first_byte).chain(Tee { inner: body, capture: &opts.capture, down: false });
+                let mut src = io::Cursor::new(first_byte).chain(Tee { inner: body, capture: &opts.capture, down: false, heard: None });
                 let text = decode(&mut src, &opts.capture, emitter).map_err(up)?;
                 control.check().map_err(Failed::Local)?;
                 return Ok(Transcript { text, channel: Channel::Up, profile: 0 });

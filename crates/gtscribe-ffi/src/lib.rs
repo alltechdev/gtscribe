@@ -377,6 +377,8 @@ fn auto_punctuate(raw: &str) -> String {
 pub struct GtsLive {
     #[cfg(feature = "punctuation")]
     inner: Mutex<gtscribe_auto::LivePunctuator>,
+    #[cfg(feature = "punctuation")]
+    detector: Mutex<gtscribe_core::PauseDetector>,
 }
 
 #[no_mangle]
@@ -384,7 +386,33 @@ pub extern "C" fn gts_live_new() -> *mut GtsLive {
     Box::into_raw(Box::new(GtsLive {
         #[cfg(feature = "punctuation")]
         inner: Mutex::new(gtscribe_auto::LivePunctuator::new()),
+        #[cfg(feature = "punctuation")]
+        detector: Mutex::new(gtscribe_core::PauseDetector::new()),
     }))
+}
+
+/// Audio as it is captured, for pauses; see `gtscribe.h`.
+///
+/// # Safety
+/// `live` from [`gts_live_new`] (or NULL); `pcm` valid for `len` bytes or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn gts_live_audio(live: *mut GtsLive, pcm: *const u8, len: usize) {
+    let (Some(live), false) = (live.as_ref(), pcm.is_null()) else { return };
+    let data = std::slice::from_raw_parts(pcm, len);
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(feature = "punctuation")]
+        {
+            let pauses = live.detector.lock().unwrap_or_else(|p| p.into_inner()).push(data);
+            if !pauses.is_empty() {
+                let mut p = live.inner.lock().unwrap_or_else(|p| p.into_inner());
+                for pause in pauses {
+                    p.pause(pause.length.as_secs_f32());
+                }
+            }
+        }
+        #[cfg(not(feature = "punctuation"))]
+        let _ = (live, data);
+    }));
 }
 
 unsafe fn live_text(live: *mut GtsLive, text: *const c_char, finish: bool) -> *mut c_char {
@@ -395,6 +423,7 @@ unsafe fn live_text(live: *mut GtsLive, text: *const c_char, finish: bool) -> *m
         {
             let mut p = live.inner.lock().unwrap_or_else(|p| p.into_inner());
             if finish {
+                *live.detector.lock().unwrap_or_else(|p| p.into_inner()) = gtscribe_core::PauseDetector::new();
                 p.finish(raw)
             } else {
                 p.partial(raw)
