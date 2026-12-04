@@ -2,95 +2,279 @@
 
 Goal: one Rust implementation of the Google paired `/down` + `/up` speech
 protocol that runs on Windows, macOS, Linux, Android and iOS, with native
-bindings for each platform.
+bindings for each platform, fast live transcription, and local automatic
+punctuation and grammar.
 
-**Rule for this checklist:** an item is ticked only after it has been run for
-real. For anything that talks to Google, that means a live transcription of
-the public JFK fixture returning the expected text, on that platform. Each
-ticked item says where it was verified. Compiling is not verification.
+## Rules for this file
 
-Status key: `[x]` verified live · `[~]` built, not yet verified live ·
+- An item is ticked only after it has been **run for real** and passed.
+  Anything that talks to Google is ticked only after a live run on that
+  platform. Compiling is not verification.
+- Every ticked item names the test (or command) and where it ran.
+- This file is updated in the same commit as the work it describes.
+- Recognition accuracy is produced by Google's servers. This project
+  measures it and removes every client-side cause of error; it cannot make
+  the server's recognition perfect. Numbers are reported as measured.
+
+Status key: `[x]` verified by a real run · `[~]` written, not yet verified ·
 `[ ]` not started
 
-## 1. Core protocol (`gvoi-core`)
+Test locations: `W` = `crates/gtscribe-core/tests/wire.rs`,
+`T` = `tests/transport.rs` (real sockets, local fake server),
+`L` = `tests/live.rs` (live against Google, `GTSCRIBE_LIVE=1`).
+All runs so far: Linux x86_64, 2026-12-04.
 
-- [x] Upload encoding: preamble, 225-byte header, audio frames, end marker,
-      byte-identical to `tests/fixtures/wire-vectors.json`
-      (offline; `cargo test`, Linux, 2026-12-04)
-- [x] Response decoding: framing, protobuf, committed segments, partial
-      drafts, completion/rejection status, all limits from `docs/protocol.md`
-      (offline; 21 tests, Linux, 2026-12-04)
-- [x] Decode the saved JFK response fixture offline (43 partials + expected
-      final; `cargo test`, Linux, 2026-12-04)
-- [x] HTTP/1.1 over rustls: `/down` empty POST, chunked `/up` upload,
-      response body decoding, no redirects (live against Google, Linux,
-      2026-12-04)
-- [x] HTTPS proxy via `HTTPS_PROXY` CONNECT (live: the Linux test machine
-      reaches Google only through a proxy, 2026-12-04)
-- [~] Direct connection without a proxy (not yet run live anywhere)
-- [~] Proxy basic auth (written; no authenticated proxy to test against yet)
-- [~] Result channel selection: `/down` route observed live; `/up` route and
-      failure cases need the local fake-server tests
-- [~] Cancellation (immediate socket shutdown) and overall deadline
-- [~] Push-style streaming session (write PCM chunks, finish, cancel)
-- [x] Live JFK transcription, Linux x86_64 (paced, 23 partials, exact
-      expected final on `/down`, 11.6 s; `examples/live.rs`, 2026-12-04)
+## 1. Core protocol (`gtscribe-core`)
 
-## 2. CLI (`gvoi`)
+- [x] Upload encoding byte-identical to recovered vectors (W)
+- [x] Response decoding with all limits from `docs/protocol.md` (W)
+- [x] HTTP/1.1 over rustls, chunked upload, no redirects (L)
+- [x] HTTPS proxy via `HTTPS_PROXY` CONNECT (L: the Linux test machine only
+      reaches Google through a proxy)
+- [~] Direct connection without a proxy (needs a machine with direct access:
+      CI runners)
+- [x] Result channel selection (T; `/down` route also observed live)
+- [x] Cancellation and overall deadline (T and L)
+- [x] Push-style `StreamingSession` (T and L)
+- [x] Live JFK transcription (L: 6/6 live tests)
+
+## 2. Edge-case matrix
+
+Every row must end up `[x]`. Rows are added whenever a new case is found.
+
+### Encoding (upload)
+
+| | Case | Test |
+|---|---|---|
+| [x] | Header is exactly the 225 recovered bytes | W `header_matches_recovered_vector_exactly` |
+| [x] | Preamble + `000000e1` prefix | W same |
+| [x] | Audio frame bytes for `0080ff7f`; end frame bytes | W `audio_and_end_frames_match_vectors` |
+| [x] | Full 3,200-byte chunk gives a 3,215-byte frame | W same |
+| [x] | Empty or odd-length chunk rejected | W `bad_audio_chunks_rejected` |
+| [x] | Payload over 4 MiB rejected | W `frame_size_limits` |
+| [x] | PCM conserved for sizes 0, 2, 100, 3198, 3200, 3202, 70000 | T `pcm_conserved_for_reader_of_any_size` |
+| [x] | Total PCM with odd byte count rejected | T `odd_pcm_rejected` |
+| [ ] | Reader returning 1 byte at a time (odd short reads) still conserves PCM | |
+| [ ] | Pair is 32 lowercase hex, UUID v4 bits set, unique per session; request ID is a different dashed v4 | |
+| [x] | Both requests carry exact headers; `/down` has `Content-Length: 0`; `/up` is chunked | T `run` helper assertions |
+| [x] | `/up` body starts with preamble, ends with end frame | T same |
+| [ ] | `/down` request is sent before `/up` connects | |
+
+### Decoding (responses)
+
+| | Case | Test |
+|---|---|---|
+| [x] | Real captured response: 43 partials + expected final | W `real_captured_response` |
+| [x] | Network delivering 1 byte per read | W `one_byte_network_reads` |
+| [x] | Every possible truncation rejected | W `every_truncation_rejected` |
+| [x] | Varint boundaries and 1,000 random values | W `varint_roundtrip_boundaries_and_random` |
+| [x] | Varint overflow / truncation | W `varint_overflow_and_truncation` |
+| [x] | Wire types 0/1/2/5; unknown fields skipped | W `field_types_and_unknown_fields` |
+| [x] | Invalid field number, group wire type, bad length, >16,384 fields | W `invalid_field_number_type_length_count` |
+| [x] | Frame length over 4 MiB / `0xffffffff` | W `frame_size_limits` |
+| [x] | 4,096 empty frames allowed, counter resets, 4,097 rejected | W `empty_frames_and_flood_guard_reset` |
+| [x] | Status 2 and 3 fail; unknown status continues | W `rejected_and_unknown_statuses` |
+| [x] | Unicode (accented, RTL, emoji) preserved; invalid UTF-8 rejected | W `unicode_and_invalid_utf8` |
+| [x] | Partials replace, finals append | W `partials_replace_and_finals_append` |
+| [x] | Only the first alternative is used | W `first_final_alternative_only` |
+| [x] | Partial tokens concatenated without invented separators | W `partial_tokens_concatenated` |
+| [x] | Raw text, punctuation, case, newlines untouched | W `raw_text_preserved` |
+| [x] | Whitespace-only final; partial-only completion gives empty text | W `whitespace_final_and_partial_only_completion` |
+| [x] | 5,000 random malformed payloads never panic | W `random_malformed_payloads_never_panic` |
+| [x] | Error from the partial callback path aborts decoding | W `callback_error_aborts_decoding` |
+| [ ] | Wire types 3, 4, 6, 7 each rejected explicitly | |
+| [ ] | Field 1 with wire type 2 is not mistaken for a status | |
+| [ ] | Several events and several recognitions in one frame | |
+| [ ] | Structured fuzzing (mutated real fixture, 100k cases) never panics | |
+
+### HTTP and TLS
+
+| | Case | Test |
+|---|---|---|
+| [x] | Chunked response split at awkward boundaries | T (server splits every 7 bytes) |
+| [x] | `Content-Length` response bodies | T `download_route_with_content_length_bodies` |
+| [x] | Non-200 on `/up` (403, 500) and redirect 302 not followed | T `upload_http_errors_and_redirect_rejected` |
+| [x] | Non-200 on `/down` with empty `/up` | T `download_failure_when_upload_empty` |
+| [x] | Server closes mid-body: incomplete, not success | T `incomplete_download_response` |
+| [x] | Connection refused | T `connection_refused_is_startup_failure` |
+| [x] | Silent server: read timeout | T `read_timeout_when_server_is_silent` |
+| [ ] | Body delimited by connection close (no length, not chunked) | |
+| [ ] | `100 Continue` interim response skipped | |
+| [ ] | Malformed status line / garbage instead of HTTP | |
+| [ ] | Lower-case header names; chunk extensions | |
+| [ ] | Server answers early and closes while audio is still uploading | |
+| [ ] | DNS failure | |
+| [ ] | Untrusted certificate rejected (local TLS server, self-signed) | |
+| [ ] | Wrong-hostname certificate rejected | |
+| [ ] | TLS 1.2-only and TLS 1.3 servers both work | |
+
+### Proxy
+
+| | Case | Test |
+|---|---|---|
+| [x] | CONNECT tunnel to Google works | L (all live tests run through one) |
+| [ ] | Proxy refuses CONNECT (403/407): clear error | |
+| [ ] | Basic auth header sent when URL has credentials | |
+| [ ] | Malformed proxy URL rejected | |
+| [ ] | Proxy that never answers: timeout | |
+| [ ] | `Proxy::Direct` ignores the environment | |
+
+### Result channel
+
+| | Case | Test |
+|---|---|---|
+| [x] | Empty `/up`, result on `/down` | T `download_route` |
+| [x] | Result on `/up` although `/down` failed (504) | T `upload_route_even_when_download_failed` |
+| [x] | Result on `/up` while `/down` hangs | T `upload_route_wins_while_download_hangs` |
+| [x] | Malformed non-empty `/up` is an error, never replaced by `/down` | T `malformed_upload_response_is_not_replaced_by_download` |
+| [x] | Rejected status on `/down` | T `rejected_status_on_download` |
+| [ ] | Results on both channels are never merged | |
+
+### Cancellation, deadline, callbacks
+
+| | Case | Test |
+|---|---|---|
+| [x] | Cancelled before start: no request sent | T `cancelled_before_start` |
+| [x] | Cancel while both sockets block (two variants) | T `cancel_interrupts_blocked_network_reads` |
+| [x] | Deadline while sockets block | T `deadline_interrupts_blocked_network_reads` |
+| [x] | Deadline during paced upload | T `deadline_interrupts_paced_upload` |
+| [x] | Pacing takes real audio duration | T `paced_upload_takes_audio_duration` |
+| [x] | Consecutive duplicate partials suppressed, order kept | T `partials_deduplicated_and_ordered` |
+| [x] | Live cancel mid-stream returns within 0.5 s, no late callbacks | L `live_cancel_mid_stream` |
+| [x] | Live deadline (3 s on 11 s audio) | L `live_deadline` |
+| [ ] | Zero timeout rejected | |
+| [ ] | Cancel during paced wait (not only deadline) | |
+| [ ] | Callback that panics does not hang or poison the session | |
+| [ ] | No threads or sockets left behind after 200 sessions (leak check) | |
+
+### Streaming session
+
+| | Case | Test |
+|---|---|---|
+| [x] | Odd-sized writes that split samples: PCM conserved | T `streaming_session_conserves_pcm_across_odd_writes` |
+| [x] | Cancel; half-sample at finish; server rejection reported at finish | T `streaming_session_cancel_and_errors` |
+| [x] | Live real-time 50 ms writes | L `live_streaming_session_realtime` |
+| [ ] | Queue full: `try_write` reports false, `write` applies back-pressure | |
+| [ ] | Dropped without finish: session cancelled, nothing leaks | |
+| [ ] | Finish with no audio at all | |
+| [ ] | Write after the session ended returns the real error | |
+
+### Live behaviour against Google
+
+| | Case | Test |
+|---|---|---|
+| [x] | Paced file, exact transcript, partials | L `live_paced_file` (11.5 s, 24 partials) |
+| [x] | Unpaced file | L `live_unpaced_file` (2.5 s) |
+| [x] | Two seconds of digital silence completes with empty text | L `live_silence_completes_with_empty_text` |
+| [ ] | No audio at all (header + end marker only) | |
+| [ ] | Very short audio (100 ms, 300 ms) | |
+| [ ] | Audio longer than 30 s and longer than 60 s on the continuous path | |
+| [ ] | Long silence in the middle of speech | |
+| [ ] | Several sessions in parallel | |
+| [ ] | Many sessions back to back (rate limiting behaviour) | |
+| [ ] | Slow network (throttled upload) | |
+| [ ] | Connection dropped mid-session | |
+
+## 3. Speech corpus and accuracy measurement
+
+Recognition quality is measured, per category, as word error rate against
+reference transcripts, with every transcript retained as evidence.
+
+- [ ] Corpus assembled from public, licensed recordings with reference text,
+      covering as many variables as possible:
+  - speakers: many voices, male/female, age range
+  - accents: US, UK, Australian, Indian, non-native English
+  - speed: slow, normal, fast
+  - length: single words, short commands, sentences, paragraphs, minutes
+  - content: conversation, read prose, numbers, dates, times, money,
+    addresses, emails/URLs, names, acronyms, technical terms, questions,
+    contractions, slang and informal speech, filler words, spelled letters
+  - audio conditions: clean, quiet, loud/clipped, background noise, music,
+    reverb, phone-quality (8 kHz upsampled), compressed (MP3/Opus artifacts)
+  - variations generated from each clip: gain levels, noise mixes at several
+    SNRs, speed changes
+- [ ] `gtscribe bench` runs the corpus live and writes per-clip transcripts,
+      WER by category, and a summary table
+- [ ] Baseline report committed (`docs/accuracy.md`)
+- [ ] Client-side improvements measured against the baseline (level
+      normalization, chunk size, pacing) and kept only when they help
+- [ ] Other locales (`en_GB` and non-English) probed and reported
+
+## 4. Automatic punctuation and grammar
+
+Local, after recognition. Target: lowest measured error on the corpus, with
+recognized words never changed by punctuation.
+
+- [ ] Port the deterministic formatter (capitalization, spoken commands,
+      protected spans: emails, URLs, code, decimals) with the 26 retained cases
+- [ ] Punctuation model in Rust (sherpa-onnx CT-Transformer through its C
+      API), with the word-sequence guard
+- [ ] Punctuation test set: statements, questions, exclamations, lists,
+      quotes, abbreviations (`i.e.`, `e.g.`, `Dr.`), numbers, run-ons,
+      fragments, slang, contractions; scored per mark (precision/recall)
+- [ ] Compare candidate models and pick by score, not by assumption
+- [ ] Grammar correction: evaluate options that run on every platform
+      (LanguageTool is Java and desktop-only) and score on a grammar test set
+- [ ] Incremental punctuation for partials without flicker
+- [ ] Results committed (`docs/text-quality.md`)
+
+## 5. Speed
+
+Measured live, reported as median and worst case over repeated runs.
+
+- [ ] Benchmark harness: connection setup time, time to first partial, lag
+      of each partial behind the audio, delay from end of audio to final
+- [ ] Baseline numbers committed (`docs/performance.md`)
+- [ ] Open both connections in parallel where the protocol allows
+- [ ] Pre-connect (warm TCP+TLS before the user starts speaking)
+- [ ] TLS session resumption between sessions
+- [ ] Chunk size tuning (20/50/100 ms) measured for latency vs accuracy
+- [ ] Zero-copy framing and no per-chunk allocations
+- [ ] CPU and memory per session measured; binary size per platform
+- [ ] End-of-speech detection so the final arrives without waiting for a
+      manual stop
+
+## 6. CLI (`gtscribe`)
 
 - [ ] `decode`, `build-request`, `transcribe` (file, stdin, `--paced`,
       `--timeout`), JSON output, exit codes 0 / 1 / 130
-- [ ] Live JFK transcription via CLI, Linux
-- [ ] Live JFK transcription via CLI, macOS
-- [ ] Live JFK transcription via CLI, Windows
+- [ ] Live via CLI on Linux, macOS, Windows
 
-## 3. Bindings
+## 7. Bindings
 
-- [ ] C ABI + header — live test on Linux, macOS, Windows
-- [ ] Python (UniFFI) — live test on Linux, macOS, Windows
-- [ ] Kotlin/JVM (UniFFI) — live test on desktop JVM
-- [ ] Kotlin/Android (UniFFI + JNA) — live test in Android emulator
-- [ ] Swift (UniFFI) — live test on macOS
-- [ ] Swift/iOS (XCFramework) — live test in iOS simulator
+- [ ] C ABI + header — live on Linux, macOS, Windows
+- [ ] Python (UniFFI) — live on Linux, macOS, Windows
+- [ ] Kotlin/JVM (UniFFI) — live on desktop JVM
+- [ ] Kotlin/Android (UniFFI + JNA) — live in Android emulator
+- [ ] Swift (UniFFI) — live on macOS
+- [ ] Swift/iOS (XCFramework) — live in iOS simulator
 
-## 4. CI
+## 8. CI
 
-- [ ] `scripts/ci-local.sh`: every check that can run on this Linux machine
-      (offline tests, live tests, bindings, cross-builds), run before each push
-- [ ] GitHub Actions, used sparingly (private-repo minutes): only for what
-      cannot run locally — macOS, iOS simulator, Windows, Android emulator
+- [ ] `scripts/ci-local.sh`: everything that can run on the Linux machine,
+      run before each push
+- [ ] GitHub Actions, used sparingly: only what cannot run locally (macOS,
+      iOS simulator, Windows, Android emulator)
 
-## 5. Handling changes to the undocumented API
+## 9. Handling changes to the undocumented API
 
-Google can change or remove these endpoints without notice. The plan is to
-detect that quickly, capture enough evidence to fix it, and make most fixes
-shippable without a new binary.
+Google can change or remove these endpoints without notice. Detect it
+quickly, capture evidence, and make most fixes shippable as data.
 
-- [ ] Drift classification in the core: every failure is reported as one of
-      `http-status`, `framing`, `protobuf`, `rejected-status`, `no-completion`,
-      `empty-transcript-for-known-audio`, `tls/network` (not API drift)
-- [ ] Evidence capture: optional recording of the raw `/up` request and both
-      raw response bodies for a session, so a failing exchange can be replayed
-      offline through `gvoi decode`
-- [ ] Unknown-field telemetry: the decoder counts response fields it does not
-      understand, so a new/renamed field is visible before it breaks anything
-- [ ] Request profile file: header field values (client metadata, locale,
-      settings integers, endpoint paths) loadable from JSON at runtime, with
-      the recovered revision12 values as the built-in default; bindings expose
-      the same override so apps can ship a fix as data
-- [ ] `gvoi canary`: transcribes the bundled JFK fixture live, compares with
-      the expected text, exits non-zero with the classification and writes an
-      evidence bundle
-- [ ] Scheduled canary (GitHub Actions cron, a few seconds per run): on
-      failure, opens or updates one GitHub issue with the classification and
-      attaches the evidence bundle; closes it automatically when green again
-- [ ] Fallback profiles: canary tries each known profile in order and reports
-      which ones still work, so the fix is often "switch default profile"
-- [ ] Runbook in `docs/api-drift.md`: how to re-derive fields from a newer APK
-      and add a profile + regression fixture
+- [ ] Failure classification: `http-status`, `framing`, `protobuf`,
+      `rejected-status`, `no-completion`, `wrong-transcript-for-known-audio`,
+      `network` (not API drift)
+- [ ] Evidence capture: raw `/up` request and both raw response bodies,
+      replayable offline through `gtscribe decode`
+- [ ] Unknown-field counting in the decoder
+- [ ] Request profile file (field values and paths as JSON; recovered
+      revision12 values built in as default); bindings expose the override
+- [ ] `gtscribe canary`: live known-audio check with classification + evidence
+- [ ] Scheduled canary that opens/updates/closes one GitHub issue
+- [ ] Fallback profiles tried in order
+- [ ] Runbook `docs/api-drift.md`
 
-## 6. Later
+## 10. Later
 
 - [ ] Microphone capture helper (optional `cpal` feature)
-- [ ] Optional local punctuation (sherpa-onnx C API)
 - [ ] Packaging: crates.io, Maven/AAR, Swift Package, PyPI wheels

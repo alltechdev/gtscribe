@@ -1,5 +1,5 @@
 [package]
-name = "gvoi-core"
+name = "gtscribe-core"
 description = "Client for Google's paired /down + /up voice-search speech endpoints"
 version.workspace = true
 edition.workspace = true

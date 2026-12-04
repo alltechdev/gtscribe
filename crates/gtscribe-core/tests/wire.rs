@@ -1,7 +1,7 @@
 //! Offline protocol tests, ported from the Python reference suite.
 
-use gvoi_core::wire::*;
-use gvoi_core::Error;
+use gtscribe_core::wire::*;
+use gtscribe_core::Error;
 use std::io::{self, Read};
 
 const EXPECTED: &str =
@@ -56,11 +56,11 @@ fn event(fin: Option<&[u8]>, partial: Option<&str>, status: Option<u64>) -> Vec<
     frame(&message).unwrap()
 }
 
-fn decode(data: &[u8]) -> gvoi_core::Result<String> {
+fn decode(data: &[u8]) -> gtscribe_core::Result<String> {
     read_results(&mut io::Cursor::new(data), &mut |_| Ok(()))
 }
 
-fn decode_partials(data: &[u8]) -> (gvoi_core::Result<String>, Vec<String>) {
+fn decode_partials(data: &[u8]) -> (gtscribe_core::Result<String>, Vec<String>) {
     let mut partials = Vec::new();
     let r = read_results(&mut io::Cursor::new(data), &mut |t| {
         partials.push(t.to_owned());

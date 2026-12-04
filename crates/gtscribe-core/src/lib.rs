@@ -5,7 +5,7 @@
 //!
 //! ```no_run
 //! let pcm = std::fs::File::open("recording.pcm")?;
-//! let result = gvoi_core::recognize(pcm, true, &gvoi_core::Options::default(), |text| {
+//! let result = gtscribe_core::recognize(pcm, true, &gtscribe_core::Options::default(), |text| {
 //!     eprintln!("partial: {text}");
 //! })?;
 //! println!("{}", result.text);

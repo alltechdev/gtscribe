@@ -362,7 +362,7 @@ impl StreamingSession {
         let (tx, rx) = mpsc::sync_channel(QUEUE_CHUNKS);
         let cancel = options.cancel.clone();
         let worker = std::thread::Builder::new()
-            .name("gvoi-session".into())
+            .name("gtscribe-session".into())
             .spawn(move || {
                 let mut src = ChannelSource { rx, pending: Vec::new(), closed: false };
                 run(&mut src, false, &options, Box::new(on_partial))

@@ -70,7 +70,7 @@ impl Control {
         self.check()?;
         let me = self.clone();
         std::thread::Builder::new()
-            .name("gvoi-watchdog".into())
+            .name("gtscribe-watchdog".into())
             .spawn(move || loop {
                 std::thread::sleep(POLL);
                 if me.0.state.lock().unwrap().finished || me.check().is_err() {
@@ -111,12 +111,19 @@ impl Control {
 
     /// Replace a low-level error with the cancel/deadline error that caused it.
     pub fn fix(&self, e: Error) -> Error {
-        match self.0.state.lock().unwrap().abort {
-            Some(a) => a.error(),
-            None => match self.check() {
-                Err(c) if !self.is_finished() => c,
-                _ => e,
-            },
+        let (abort, finished) = {
+            let st = self.0.state.lock().unwrap();
+            (st.abort, st.finished)
+        };
+        if let Some(a) = abort {
+            return a.error();
+        }
+        if finished {
+            return e;
+        }
+        match self.check() {
+            Err(c) => c,
+            Ok(()) => e,
         }
     }
 
