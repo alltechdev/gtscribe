@@ -14,6 +14,7 @@ crate-type = ["cdylib", "staticlib"]
 [dependencies]
 gtscribe-core = { path = "../gtscribe-core" }
 gtscribe-text = { path = "../gtscribe-text" }
+gtscribe-grammar = { path = "../gtscribe-grammar" }
 gtscribe-auto = { path = "../gtscribe-auto", optional = true }
 
 [features]

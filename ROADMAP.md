@@ -326,7 +326,9 @@ Must run on low-end phones and old desktops, so it is tiered:
       words): 1 line changed, correctly; the 3 wrong changes of the first
       version were fixed and added as cases
 - [ ] Grammar on conversational transcripts, and compared with other checkers
-- [ ] Grammar in the C, Java and browser APIs
+- [~] Grammar in the C (`GTS_FORMAT_AUTO_GRAMMAR`), Java
+      (`FORMAT_AUTO_GRAMMAR`) and relay (`--grammar`) interfaces: written and
+      compiling; C and Java checks added but not run yet, relay has no test
 - [ ] Incremental punctuation for partials without flicker
 - [ ] Results committed (`docs/text-quality.md`)
 
@@ -438,7 +440,9 @@ so the web path is a relay built from the same core.
 - [~] GitHub Actions `platforms.yml` (runs when `.github/run-platforms`
       changes): Linux (`ci-local.sh --live`), Windows (offline + live
       core/CLI/C/Java) and the Android emulator (live CLI + live test
-      binary). First run failed on a broken tree; second run in progress.
+      binary). First run failed on a broken tree (Windows
+      and Android only); second run started, result not recorded yet. The
+      Linux job was added after it and has not run.
 
 ## 10. Handling changes to the undocumented API
 

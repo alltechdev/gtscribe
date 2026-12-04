@@ -92,6 +92,7 @@ void gts_session_free(gts_session *session);
 #define GTS_FORMAT_SENTENCES 0 /* capitalize sentence starts and "I" */
 #define GTS_FORMAT_COMMANDS 1  /* also turn spoken "comma", "new line"... into symbols */
 #define GTS_FORMAT_AUTO 2      /* add punctuation automatically (English) */
+#define GTS_FORMAT_AUTO_GRAMMAR 3 /* GTS_FORMAT_AUTO, then certain grammar fixes; can change words */
 
 /* Format recognized text. Cheap enough to call on every partial with
  * GTS_FORMAT_SENTENCES; use GTS_FORMAT_AUTO on the final text.

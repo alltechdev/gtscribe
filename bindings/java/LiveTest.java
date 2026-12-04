@@ -108,6 +108,8 @@ public class LiveTest {
         check("Hello, world.".equals(Gtscribe.format("hello comma world period", Gtscribe.FORMAT_COMMANDS, true)), "format commands");
         check("What time is it? I think we should leave now.".equals(
                 Gtscribe.format("what time is it i think we should leave now", Gtscribe.FORMAT_AUTO, true)), "automatic punctuation");
+        check("They were late and I have gone home.".equals(
+                Gtscribe.format("they was late and i have went home", Gtscribe.FORMAT_AUTO_GRAMMAR, true)), "grammar correction");
         check("Ünïcode 🙂 ok".equals(Gtscribe.format("ünïcode 🙂 ok", Gtscribe.FORMAT_SENTENCES, true)), "format keeps non-ASCII text");
         check(codeOf(() -> Gtscribe.format(null, 0, true)) == GtscribeException.ARGUMENT, "format null");
         check(codeOf(() -> Gtscribe.format("x", 99, true)) == GtscribeException.ARGUMENT, "format bad mode");

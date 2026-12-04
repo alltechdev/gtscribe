@@ -36,9 +36,11 @@ public final class Gtscribe {
     public static final int FORMAT_COMMANDS = 1;
     /** Add punctuation automatically (English). Use on the final text. */
     public static final int FORMAT_AUTO = 2;
+    /** FORMAT_AUTO, then certain grammar fixes ("they was" becomes "they were"). Can change words. */
+    public static final int FORMAT_AUTO_GRAMMAR = 3;
 
     /**
-     * Format recognized text. No mode changes which words were recognized.
+     * Format recognized text. Only FORMAT_AUTO_GRAMMAR changes which words were recognized.
      *
      * @param mode one of the FORMAT_ constants
      * @param sentenceStart whether the text begins a sentence

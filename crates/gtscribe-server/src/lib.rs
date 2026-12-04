@@ -41,6 +41,9 @@ pub struct Config {
     /// Add punctuation to the final result automatically (implies `format`
     /// for partial results).
     pub punctuate: bool,
+    /// Apply certain grammar fixes to the final result ("they was" becomes
+    /// "they were"). Can change words.
+    pub grammar: bool,
     /// Finish a session by itself once speech is followed by this many
     /// seconds of quiet (0 disables; the page then has to send `finish`).
     pub auto_stop_seconds: f64,
@@ -57,6 +60,7 @@ impl Default for Config {
             idle_seconds: 30,
             format: false,
             punctuate: false,
+            grammar: false,
             auto_stop_seconds: 0.0,
             upstream: Options::default(),
         }
@@ -81,12 +85,16 @@ fn json_str(s: &str) -> String {
     out
 }
 
-fn record(kind: &str, raw: &str, format: bool, punctuate: bool) -> String {
-    if format || punctuate {
-        let text = if punctuate && kind == "final" {
-            gtscribe_auto::auto_format(raw)
-        } else {
+fn record(kind: &str, raw: &str, format: bool, punctuate: bool, grammar: bool) -> String {
+    if format || punctuate || grammar {
+        let text = if kind != "final" || !(punctuate || grammar) {
             gtscribe_text::format(raw, gtscribe_text::Format::default())
+        } else if !grammar {
+            gtscribe_auto::auto_format(raw)
+        } else if punctuate {
+            gtscribe_auto::auto_format_corrected(raw)
+        } else {
+            gtscribe_grammar::correct(&gtscribe_text::format(raw, gtscribe_text::Format::default())).0
         };
         format!("{{\"type\":\"{kind}\",\"raw_text\":{},\"text\":{}}}", json_str(raw), json_str(&text))
     } else {
@@ -186,10 +194,10 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     upstream.cancel = gtscribe_core::CancelToken::new();
     let limit = Duration::from_secs(config.max_seconds.max(1));
     upstream.timeout = Some(upstream.timeout.map_or(limit, |t| t.min(limit)));
-    let (format, punctuate) = (config.format, config.punctuate);
+    let (format, punctuate, grammar) = (config.format, config.punctuate, config.grammar);
     let on_partial = {
         let send = send.clone();
-        move |text: &str| send(record("partial", text, format, punctuate))
+        move |text: &str| send(record("partial", text, format, punctuate, grammar))
     };
     let mut session = match StreamingSession::start(upstream, on_partial) {
         Ok(s) => s,
@@ -236,7 +244,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         }
     };
     match outcome {
-        Ok(text) => send(record("final", &text, format, punctuate)),
+        Ok(text) => send(record("final", &text, format, punctuate, grammar)),
         Err(message) => send(format!("{{\"type\":\"error\",\"message\":{}}}", json_str(&message))),
     }
     let mut w = writer.lock().unwrap_or_else(|p| p.into_inner());

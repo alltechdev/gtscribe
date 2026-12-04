@@ -1,7 +1,8 @@
 # gtscribe
 
 Fast speech-to-text through Google's paired voice-search endpoints. Pure Rust,
-live partial results, automatic punctuation, no API key or account. Small
+live partial results, automatic punctuation and grammar fixes, no API key or
+account. Small
 enough for low-end phones (about 2 MB, 5 MB of memory). Plugs into Android,
 Linux, Windows and the web through a C library, JNI, a WebSocket relay, or
 the command line.
@@ -24,6 +25,7 @@ ffmpeg -i in.wav -ar 16000 -ac 1 -f s16le in.pcm
 ```bash
 cargo build --release
 target/release/gtscribe transcribe in.pcm --text-mode auto     # with punctuation
+target/release/gtscribe transcribe in.pcm --text-mode auto --grammar   # and grammar fixes
 arecord -f S16_LE -r 16000 -c 1 -t raw | target/release/gtscribe transcribe -
 ```
 
@@ -60,6 +62,8 @@ gtscribe-server --listen 127.0.0.1:8787 --allow-origin https://your.site
 
 Each partial **replaces** the previous one. `HTTPS_PROXY` is honoured.
 Other languages: `--locale es_ES` (CLI) or the `locale` option.
+Punctuation and grammar fixes are English only: format mode 3 in C and Java,
+`--punctuate --grammar` on the relay.
 
 ## Test
 
@@ -71,6 +75,9 @@ scripts/ci-local.sh --live   # also live against Google (sends tests/fixtures/pu
 ## More
 
 - [docs/accuracy.md](docs/accuracy.md) — measured word error rates
+- [docs/grammar.md](docs/grammar.md) — what the grammar fixes change and never change
+- [docs/languages.md](docs/languages.md) — supported locales
+- [docs/reliability.md](docs/reliability.md) — failures seen live and how they are handled
 - [docs/performance.md](docs/performance.md) — latency, size, memory
 - [docs/api-history.md](docs/api-history.md) and [docs/api-drift.md](docs/api-drift.md) — how stable the service has been and what happens if it changes
 - [docs/protocol.md](docs/protocol.md) — the wire protocol

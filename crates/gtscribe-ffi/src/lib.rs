@@ -330,6 +330,7 @@ pub unsafe extern "C" fn gts_string_free(s: *mut c_char) {
 const FORMAT_SENTENCES: c_int = 0;
 const FORMAT_COMMANDS: c_int = 1;
 const FORMAT_AUTO: c_int = 2;
+const FORMAT_AUTO_GRAMMAR: c_int = 3;
 
 #[cfg(feature = "punctuation")]
 fn auto_punctuate(raw: &str) -> String {
@@ -353,6 +354,7 @@ pub unsafe extern "C" fn gts_format(text: *const c_char, mode: c_int, sentence_s
     let Ok(raw) = CStr::from_ptr(text).to_str() else { return std::ptr::null_mut() };
     let formatted = catch_unwind(|| match mode {
         FORMAT_AUTO => auto_punctuate(raw),
+        FORMAT_AUTO_GRAMMAR => gtscribe_grammar::correct(&auto_punctuate(raw)).0,
         FORMAT_COMMANDS | FORMAT_SENTENCES => gtscribe_text::format(
             raw,
             gtscribe_text::Format { commands: mode == FORMAT_COMMANDS, identifier: false, sentence_start: sentence_start != 0 },

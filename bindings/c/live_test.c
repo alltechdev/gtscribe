@@ -149,6 +149,9 @@ int main(int argc, char **argv) {
   fmt = gts_format("what time is it i think we should leave now", GTS_FORMAT_AUTO, 1);
   CHECK(fmt && strcmp(fmt, "What time is it? I think we should leave now.") == 0, "automatic punctuation");
   gts_string_free(fmt);
+  fmt = gts_format("they was late and i have went home", GTS_FORMAT_AUTO_GRAMMAR, 1);
+  CHECK(fmt && strcmp(fmt, "They were late and I have gone home.") == 0, "grammar correction");
+  gts_string_free(fmt);
   CHECK(gts_format(NULL, GTS_FORMAT_AUTO, 1) == NULL, "format NULL");
 
   free(pcm);
