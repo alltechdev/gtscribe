@@ -28,7 +28,7 @@ const WORKLET = `
 export class MicrophoneError extends Error {}
 export class RelayError extends Error {}
 
-export async function startDictation({ url, onPartial }) {
+export async function startDictation({ url, onPartial, locale }) {
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -39,6 +39,10 @@ export async function startDictation({ url, onPartial }) {
   }
 
   const stopTracks = () => stream.getTracks().forEach((track) => track.stop());
+  // The language spoken, when it is not the relay's default.
+  if (locale) {
+    url += (url.includes("?") ? "&" : "?") + "locale=" + encodeURIComponent(locale);
+  }
   const socket = new WebSocket(url);
   socket.binaryType = "arraybuffer";
   try {
