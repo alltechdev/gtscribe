@@ -147,6 +147,7 @@ version = "0.1.0"
 dependencies = [
  "ctrlc",
  "gtscribe-core",
+ "gtscribe-text",
  "serde_json",
 ]
 

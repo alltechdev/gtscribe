@@ -23,6 +23,9 @@ usage:
       --timeout      overall deadline in seconds
       --no-partials  print only the final record
       --times        add elapsed seconds to every record
+      --text-mode M  raw (default), sentences (capitalize), or commands
+                     (also turn spoken words like comma or new line into symbols)
+      --identifier   never rewrite the text (codes, identifiers)
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS]
       Transcribe many PCM files live and record text and timings.
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
@@ -50,10 +53,27 @@ fn json_str(s: &str) -> String {
     out
 }
 
-fn partial_line(text: &str, t: Option<f64>) -> String {
+/// How recognized text is rewritten before printing.
+#[derive(Clone, Copy, PartialEq)]
+enum TextMode {
+    Raw,
+    Sentences,
+    Commands,
+}
+
+/// The `"text": ...` part of a record; adds `raw_text` when formatting is on.
+fn text_fields(raw: &str, mode: TextMode, identifier: bool) -> String {
+    if mode == TextMode::Raw {
+        return format!("\"text\": {}", json_str(raw));
+    }
+    let options = gtscribe_text::Format { commands: mode == TextMode::Commands, identifier, sentence_start: true };
+    format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&gtscribe_text::format(raw, options)))
+}
+
+fn partial_line(fields: &str, t: Option<f64>) -> String {
     match t {
-        Some(t) => format!("{{\"type\": \"partial\", \"t\": {t:.3}, \"text\": {}}}", json_str(text)),
-        None => format!("{{\"type\": \"partial\", \"text\": {}}}", json_str(text)),
+        Some(t) => format!("{{\"type\": \"partial\", \"t\": {t:.3}, {fields}}}"),
+        None => format!("{{\"type\": \"partial\", {fields}}}"),
     }
 }
 
@@ -78,7 +98,7 @@ fn decode(path: &str) -> ExitCode {
         Err(e) => return fail(&Error::Io(e)),
     };
     let r = wire::read_results(&mut file, &mut |t| {
-        eprintln!("{}", partial_line(t, None));
+        eprintln!("{}", partial_line(&text_fields(t, TextMode::Raw, false), None));
         Ok(())
     });
     match r {
@@ -113,12 +133,20 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut path = None;
     let (mut paced, mut partials, mut times) = (false, true, false);
     let mut timeout = None;
+    let (mut mode, mut identifier) = (TextMode::Raw, false);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--paced" => paced = true,
             "--no-partials" => partials = false,
             "--times" => times = true,
+            "--identifier" => identifier = true,
+            "--text-mode" => match it.next().map(String::as_str) {
+                Some("raw") => mode = TextMode::Raw,
+                Some("sentences") => mode = TextMode::Sentences,
+                Some("commands") => mode = TextMode::Commands,
+                _ => return usage_error("--text-mode needs raw, sentences or commands"),
+            },
             "--timeout" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
                 Some(s) if s.is_finite() && s > 0.0 => timeout = Some(Duration::from_secs_f64(s)),
                 _ => return usage_error("--timeout needs a positive number of seconds"),
@@ -141,7 +169,7 @@ fn transcribe(args: &[String]) -> ExitCode {
         if partials {
             let t = times.then(|| start.elapsed().as_secs_f64());
             let mut err = io::stderr().lock();
-            let _ = writeln!(err, "{}", partial_line(text, t));
+            let _ = writeln!(err, "{}", partial_line(&text_fields(text, mode, identifier), t));
         }
     };
 
@@ -208,9 +236,9 @@ fn transcribe(args: &[String]) -> ExitCode {
         Ok(t) => {
             let time = if times { format!("\"t\": {:.3}, ", start.elapsed().as_secs_f64()) } else { String::new() };
             println!(
-                "{{\"type\": \"final\", {time}\"channel\": \"{}\", \"text\": {}}}",
+                "{{\"type\": \"final\", {time}\"channel\": \"{}\", {}}}",
                 t.channel.as_str(),
-                json_str(&t.text)
+                text_fields(&t.text, mode, identifier)
             );
             ExitCode::SUCCESS
         }
