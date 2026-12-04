@@ -99,6 +99,20 @@ use it. Given the audio as it is spoken, it also uses pauses in the speech
 to place sentence ends and commas. The same modes undo capitals the recognizer puts inside sentences
 ("a cold Lucid indifference").
 
+## Measured
+
+| | |
+|---|---|
+| Read audiobooks (LibriSpeech test-clean, 2,620 clips) | 6.4 % word error rate |
+| Read Wikipedia sentences (FLEURS en_us, 647 clips) | 9.9 % |
+| Conversation, 16 accent groups (EdAcc, 1,373 segments) | 33.6 %, mostly fillers and repeats left out |
+| Single command words (Speech Commands, 1,022 clips) | 65 % recognized |
+| First partial result after starting | 0.4 s median |
+| Size and memory | about 2 MB, 5 MB |
+
+Recognition is Google's; these numbers measure it. Details and raw results:
+[docs/accuracy.md](docs/accuracy.md), [docs/performance.md](docs/performance.md).
+
 ## Test
 
 ```bash
