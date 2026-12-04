@@ -202,7 +202,7 @@ ended with HTTP 500 on `/up`. A user would have lost everything they said.
 | [x] | `/down` dropped: restart at once; HTTP error on `/down`: carry on, result arrives on `/up` | E `dropped_down_restarts_at_once_but_an_http_error_on_down_does_not` |
 | [x] | Server error (5xx) at the end with nothing delivered: replay the kept audio; 4xx and `retries: 0` unchanged | E `server_error_at_the_end_is_recovered_by_replaying_the_audio` |
 | [x] | A healthy session is not restarted | E `silent_down_is_tolerated_within_the_limit_and_after_results` |
-| [ ] | Live: eight seconds of leading silence does not trigger a restart | L `live_long_leading_silence_does_not_trigger_a_restart` (running) |
+| [x] | Live: eight seconds of leading silence does not trigger a restart | L `live_long_leading_silence_does_not_trigger_a_restart` |
 | [ ] | Live: real-time run of a few hundred clips under load, zero lost sessions | |
 | [ ] | Session that stalls after partials were delivered (seen once: no final within the read timeout). Cannot be replayed safely; decide what the app should be told | |
 
@@ -345,8 +345,12 @@ Measured live, reported as median and worst case over repeated runs.
       real speech ends, never during the recording, never on silence or
       steady noise alone, works over background hiss (5 tests on the real
       fixture)
-- [ ] End-of-speech detector wired into the CLI, relay and bindings as an
-      option, and tried live
+- [x] End-of-speech detection in the streaming session
+      (`detect_end_of_speech`), verified live: a microphone left running
+      after the 11 s recording is noticed at 12.15 s and the final text
+      arrives at 12.29 s (L `live_end_of_speech_detection_stops_the_session`)
+- [~] `--auto-stop` in the CLI (written, live check running); not yet in
+      the relay, C or Java interfaces
 
 ## 6. CLI (`gtscribe`)
 
@@ -401,7 +405,8 @@ so the web path is a relay built from the same core.
       403, session limit 503 and slot release. **Live through a real
       WebSocket client:** real-time session (24 partials, exact final), three
       parallel clients with formatting, client disconnect releases the
-      upstream session (`crates/gtscribe-server/tests/relay.rs`)
+      upstream session, punctuated final result with `--punctuate`
+      (`crates/gtscribe-server/tests/relay.rs`)
 - [x] Browser client `gtscribe.js` and the test page, **verified in real
       Chrome**: Chrome's microphone plays the JFK recording, the page captures
       and resamples it in an AudioWorklet, streams to the relay, and shows 19
