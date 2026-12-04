@@ -431,3 +431,28 @@ fn punctuated_partials_settle_instead_of_flickering() {
     assert_eq!(partials.last().unwrap()["text"], "What time is it? I think we should leave now");
     assert_eq!(partials.last().unwrap()["raw_text"], words.join(" "));
 }
+
+#[test]
+fn final_record_carries_the_confidence_when_the_service_gives_one() {
+    // A reading with a confidence (field 2, a 32-bit float).
+    let mut reading = blob(1, b"hello there");
+    gtscribe_core::wire::put_varint(&mut reading, (2 << 3) | 5);
+    reading.extend_from_slice(&0.75f32.to_le_bytes());
+    let mut message = blob(1_253_625, &blob(1, &blob(3, &blob(3, &reading))));
+    gtscribe_core::wire::put_integer(&mut message, 1, 1);
+    let event = gtscribe_core::wire::frame(&message).unwrap();
+    for (punctuate, expected) in [
+        (false, "{\"type\":\"final\",\"text\":\"hello there\",\"confidence\":0.750}"),
+        (true, "{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there.\",\"confidence\":0.750}"),
+    ] {
+        let port = start(Config { upstream: scripted_upstream(event.clone(), true), punctuate, ..Config::default() });
+        let mut c = upgrade(port, None).unwrap();
+        ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
+        ws::write_text(&mut c, "finish", true).unwrap();
+        let mut last = String::new();
+        while let ws::Message::Text(t) = ws::read_message(&mut c, false).unwrap() {
+            last = t;
+        }
+        assert_eq!(last, expected);
+    }
+}

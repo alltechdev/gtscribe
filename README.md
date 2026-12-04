@@ -90,6 +90,13 @@ argument (Java). Profiles after a `---` line are fallbacks, tried in order
 when the service rejects the one before; see
 [docs/api-drift.md](docs/api-drift.md).
 
+A result also says how sure the service is and what else it considered:
+`Transcript::segments` in Rust gives each stretch of speech with its place
+in the audio, a confidence from 0 to 1 and the other readings;
+`Transcript::confidence()` sums it up. The CLI prints `confidence` in the
+final record and the segments with `--details`; the relay's final record
+has `confidence`. Not in the C, Java and .NET interfaces yet.
+
 Punctuation and grammar fixes are English only: format mode 2 (punctuation)
 or 3 (and grammar) in C and Java, `--text-mode auto [--grammar]` in the CLI,
 `--punctuate [--grammar]` on the relay. Partial results get punctuation that

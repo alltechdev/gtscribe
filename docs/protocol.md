@@ -229,7 +229,8 @@ response[1253625]  repeated recognition envelopes
 
 Trim each committed segment and append nonempty segments with one space.
 Do not append every alternative. Do not append partial drafts to the committed
-text. Unknown timestamps/confidence/other extensions are ignored.
+text. The times, confidence and other readings are optional extras (see
+"Other fields seen in responses" below); a response without them is complete.
 
 ### Partial transcript drafts
 
@@ -246,6 +247,41 @@ contain spaces. Trim the assembled draft. A display hypothesis is the committed
 prefix, followed by one separating space if needed, followed by this event's
 draft. Replace the previous hypothesis with it. A revised partial can be shorter
 or differently capitalized. Events may repeat an unchanged hypothesis.
+
+### Other fields seen in responses (December 2026)
+
+Not needed to get the text. Observed in live captures; roles are inferred
+from the values. gtscribe reads the segment times, confidence and other
+readings (`Transcript::segments`) and ignores the rest.
+
+```text
+response[1253625]
+  [1] event
+    [1]           0, or 1 on the event that commits the last segment
+    [3] committed segment
+      [1] [2]     start and end of the segment in the audio, microseconds
+      [3] reading (the first is the one used)
+        [1]       text
+        [2]       float32 confidence, 0 to 1
+        [12]      the same text as word pieces ("▁and ▁so ▁my ▁f ell ow")
+        [18] [19] [20]  float32 costs (20 = 18 + 19)
+    [4] partial block
+      [1] token
+        [1]       text
+        [2]       float64 stability: 0.9 for the settled part, 0.01 for the
+                  newest words, which may still change
+      [2] [3]     start and end of the draft so far, microseconds
+      [14]        readings of the draft, as in a committed segment
+    [10]          counters
+    [20]          once, after the last segment: a short label (seen:
+                  "gmm-mercator"); not in every session
+  [2]             speech detected: start and end of the first sound, microseconds
+```
+
+A segment is closed where the speaker pauses, so the gap between one
+segment's end and the next one's start is the length of that pause. For the
+JFK recording: 0.17–2.69 s "and so my fellow Americans" (0.94), 3.15–4.89 s
+"ask not" (0.92), 5.30–10.94 s the rest (0.97).
 
 ### Completion and error status
 

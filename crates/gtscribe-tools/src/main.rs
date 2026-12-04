@@ -3,6 +3,7 @@
 //!   gtscribe-tools case-words lower|upper <min count> <min share> <text files...>
 //!   gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>
 //!   gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds]
+//!   gtscribe-tools segment-clips <results.jsonl> <references.jsonl>
 //!   gtscribe-tools score-formatting <references.jsonl> <formatted.tsv> [more formatted.tsv ...]
 
 mod align;
@@ -20,6 +21,9 @@ const USAGE: &str = "usage:
   gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds]
       Words, the silence after each and the reference mark after each, for
       the punctuation crate's `pauses` example.
+  gtscribe-tools segment-clips <results.jsonl> <references.jsonl>
+      The same lines from the pauses the service reports between segments
+      (`gtscribe bench --segments`).
   gtscribe-tools score-formatting <references.jsonl> <formatted.tsv> [more formatted.tsv ...]
       Capitals and punctuation of formatted transcripts against references.";
 
@@ -30,6 +34,7 @@ fn main() {
         Some("case-words") => case_words::run(rest),
         Some("pause-data") => pause::prepare(rest),
         Some("pause-clips") => pause::clips(rest),
+        Some("segment-clips") => pause::segment_clips(rest),
         Some("score-formatting") => score_formatting::run(rest),
         _ => Err(USAGE.to_string()),
     };

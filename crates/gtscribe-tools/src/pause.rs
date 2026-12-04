@@ -343,3 +343,60 @@ mod tests {
         assert_eq!(sample(&words("a b c"), 3), words("a b c"));
     }
 }
+
+/// `segment-clips`: the same lines as `pause-clips`, with the pauses the
+/// service itself reports: the gap between one segment of a result and the
+/// next (`gtscribe bench --segments`), on the last word of the earlier
+/// segment. Unlike pauses heard in the audio these are there at any
+/// sending speed, and need no partial timing.
+///
+/// References are LibriSpeech-PC manifest lines (`audio_filepath`, `text`).
+pub fn segment_clips(args: &[String]) -> Result<(), String> {
+    let [results, references] = args else {
+        return Err("usage: gtscribe-tools segment-clips <results.jsonl> <references.jsonl>".into());
+    };
+    let mut refs: HashMap<String, String> = HashMap::new();
+    for line in crate::read(references)?.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let rec = Json::parse(line).map_err(|e| format!("{references}: {e}"))?;
+        if let (Some(audio), Some(text)) = (rec.get("audio_filepath").and_then(Json::str), rec.get("text").and_then(Json::str)) {
+            refs.insert(crate::stem(audio).to_string(), text.to_string());
+        }
+    }
+    let (mut used, mut skipped, mut gaps) = (0, 0, 0);
+    let mut out = std::io::stdout().lock();
+    for line in crate::read(results)?.lines().filter(|l| !l.trim().is_empty()) {
+        let rec = Json::parse(line).map_err(|e| format!("{results}: {e}"))?;
+        let id = rec.get("id").and_then(Json::str).unwrap_or("");
+        let (Some(segments), Some(reference)) = (rec.get("segments").and_then(Json::arr), refs.get(id)) else {
+            skipped += 1;
+            continue;
+        };
+        let (mut recognized, mut after): (Vec<String>, Vec<f64>) = (Vec::new(), Vec::new());
+        for (i, segment) in segments.iter().enumerate() {
+            let words = bare_words(segment.get("text").and_then(Json::str).unwrap_or(""));
+            if words.is_empty() {
+                continue;
+            }
+            after.extend(std::iter::repeat_n(0.0, words.len()));
+            recognized.extend(words);
+            let end = segment.get("end_s").and_then(Json::num);
+            let next = segments.get(i + 1).and_then(|n| n.get("start_s")).and_then(Json::num);
+            if let (Some(end), Some(next), Some(last)) = (end, next, after.last_mut()) {
+                *last = (next - end).max(0.0);
+                gaps += 1;
+            }
+        }
+        if recognized.is_empty() {
+            skipped += 1;
+            continue;
+        }
+        let (ref_words, ref_marks) = labelled(reference);
+        let gold = gold_marks(&recognized, &ref_words, &ref_marks);
+        let pauses: Vec<String> = after.iter().map(|p| format!("{p:.2}")).collect();
+        let marks: Vec<String> = gold.iter().map(char::to_string).collect();
+        writeln!(out, "{id}\t{}\t{}\t{}", recognized.join(" "), pauses.join(" "), marks.join(" ")).map_err(|e| e.to_string())?;
+        used += 1;
+    }
+    eprintln!("{used} clips, {skipped} skipped, {gaps} gaps between segments");
+    Ok(())
+}

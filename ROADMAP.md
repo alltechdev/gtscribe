@@ -54,6 +54,21 @@ using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
 - [x] Live JFK transcription (L: the live suite, 15 tests, passed on Linux,
       Windows and the Android emulator; 17 of 17 with the TLS resumption
       and pre-connect reports on Windows and the emulator, run 47409778147)
+- [x] Segments of a result (`Transcript::segments`): where each is in the
+      audio, the service's confidence and its other readings; `pauses()`
+      and `confidence()` derived from them (W
+      `segments_carry_times_confidence_and_other_readings` on the recorded
+      JFK response, `segment_extras_are_optional_and_never_an_error`,
+      `pauses_and_confidence_come_from_the_segments`; the recording's 3
+      segments are 0.17–2.69 s, 3.15–4.89 s and 5.30–10.94 s; live: CLI
+      `transcribe --details` on JFK gives the 3 segments and confidence
+      0.957). CLI `confidence` and `--details`,
+      `bench --segments`, relay final record `confidence` (relay test
+      `final_record_carries_the_confidence_when_the_service_gives_one`),
+      browser client `onFinal`
+- [ ] Segments and confidence in the C, Java and .NET interfaces
+- [ ] Stability of partial results (the service marks the settled part of
+      each draft) passed on to applications
 
 ## 2. Edge-case matrix
 

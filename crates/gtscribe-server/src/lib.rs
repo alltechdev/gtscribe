@@ -282,11 +282,11 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
                 }
                 // The speaker stopped: deliver the final result unasked.
                 if session.speech_ended() {
-                    break session.finish().map(|t| t.text).map_err(|e| e.to_string());
+                    break session.finish().map_err(|e| e.to_string());
                 }
             }
             Ok(ws::Message::Text(t)) if t.trim() == "finish" => {
-                break session.finish().map(|t| t.text).map_err(|e| e.to_string());
+                break session.finish().map_err(|e| e.to_string());
             }
             // "cancel", a close frame, a dropped socket or an idle timeout.
             _ => {
@@ -295,13 +295,22 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
             }
         }
     };
-    match outcome {
-        Ok(raw) if punctuate => {
-            let text = live.lock().unwrap_or_else(|p| p.into_inner()).finish(&raw);
-            let text = if grammar { gtscribe_grammar::correct(&text).0 } else { text };
-            send(format!("{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}", json_str(&raw), json_str(&text)))
+    // The final record also carries the service's confidence, when it gave one.
+    let with_confidence = |mut record: String, t: &gtscribe_core::Transcript| {
+        if let Some(c) = t.confidence() {
+            record.pop();
+            record.push_str(&format!(",\"confidence\":{c:.3}}}"));
         }
-        Ok(text) => send(record("final", &text, format, punctuate, grammar)),
+        record
+    };
+    match outcome {
+        Ok(t) if punctuate => {
+            let text = live.lock().unwrap_or_else(|p| p.into_inner()).finish(&t.text);
+            let text = if grammar { gtscribe_grammar::correct(&text).0 } else { text };
+            let record = format!("{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}", json_str(&t.text), json_str(&text));
+            send(with_confidence(record, &t))
+        }
+        Ok(t) => send(with_confidence(record("final", &t.text, format, punctuate, grammar), &t)),
         Err(message) => {
             let partial = shown.lock().unwrap_or_else(|p| p.into_inner()).take();
             send(error_record(&message, partial.as_deref()))

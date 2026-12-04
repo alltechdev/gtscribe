@@ -3,6 +3,9 @@
 //   const session = await Gtscribe.start({
 //     url: "wss://forum.example/gtscribe/ws",
 //     onPartial: (text) => { box.value = text; },   // replaces the draft
+//     onFinal: (record) => { ... },                 // optional: the whole final
+//                                                   // record (text, raw_text,
+//                                                   // confidence from 0 to 1)
 //   });
 //   const text = await session.finish();            // or session.cancel()
 //
@@ -99,7 +102,11 @@
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data);
       if (message.type === "partial") onPartial(message.text, message);
-      else if (message.type === "final") { stopCapture(); settle.resolve(message.text); }
+      else if (message.type === "final") {
+        stopCapture();
+        if (options.onFinal) options.onFinal(message);
+        settle.resolve(message.text);
+      }
       else if (message.type === "error") {
         const error = new Error(message.message);
         if (typeof message.partial === "string") error.partial = message.partial;
