@@ -278,24 +278,25 @@ Must run on low-end phones and old desktops, so it is tiered:
 - **Optional:** a large transformer model for capable devices and for the
   relay server, loaded only when the application asks for it.
 
-- [x] Small punctuation model (`gtscribe-punct`), trained by a Rust trainer
-      on 2.0 M public sentences (Tatoeba): three linear classifiers (sentence
-      end, question, comma), **0.79 MB**, about **0.5 microseconds per
-      word**, no dependencies. On 40,724 held-out utterances of one to four
-      run-together sentences (786,000 words):
-
-      | Mark | Precision | Recall | F1 |
-      |---|---|---|---|
-      | period | 87.3 % | 83.9 % | 85.6 % |
-      | question mark | 71.4 % | 74.2 % | 72.8 % |
-      | comma | 48.9 % | 43.6 % | 46.1 % |
-      | sentence end, either mark | 88.3 % | 85.7 % | |
-
+- [x] Small punctuation model (`gtscribe-punct`), trained by a Rust trainer:
+      three linear classifiers (sentence end, question, comma), **0.79 MB**,
+      about **2 microseconds per word**, no dependencies. First trained on
+      2.0 M Tatoeba sentences (on Tatoeba-style held-out text: period F1
+      85.6 %, question 72.8 %, comma 46.1 %), which turned out not to carry
+      over to dialogue and other text (comma F1 23 %, sentence end 72 %).
       Words are never changed (3,000 random inputs). Wired into the CLI as
-      `--text-mode auto` and verified live: the JFK clip comes back as two
-      correctly split sentences, with two commas too many
-- [ ] Commas: raise precision (currently adds too many); more training text
-      beyond short sentences (prose, dialogue)
+      `--text-mode auto` and verified live
+- [x] Retrained on conversational and read-aloud text (Schema-Guided
+      Dialogue, Taskmaster, Topical-Chat, Common Voice sentences), starting
+      from the Tatoeba weights (`--init`): better on both test sets. Category
+      set 68 → 73 % exact, comma recall 27 → 47 % at precision 60 → 72 %;
+      41,524 held-out utterances 23.5 → 36.5 % exact, comma F1 23 → 40 %,
+      sentence end F1 72 → 82 %, question F1 59 → 74 %. Partials still never
+      retract a mark; marks shown in partials that the final result
+      contradicts went from 10 to 13 % (LibriSpeech). Details and the
+      variants tried in [docs/text-quality.md](docs/text-quality.md)
+- [~] Commas: precision now 72 % (category set) and 63 % (held-out), recall
+      still low (47 % and 30 %); lists mostly get none (1 of 11)
 - [ ] Use pauses between words from live partial timing as a sentence-end
       signal (not available to text-only models)
 - [x] Punctuation test set by category (statements, questions, lists,

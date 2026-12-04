@@ -10,12 +10,32 @@ numbers such as `3.50`, `3,000` and `6:00` do not count as punctuation.
 
 ## Measured
 
-Category test set, `tests/fixtures/punctuation-cases.tsv`, 154 utterances.
-Each is lower-cased and stripped of punctuation, then punctuated again.
+Two test sets. Each utterance is lower-cased and stripped of punctuation,
+then punctuated again and compared with the original.
+
+- The category set, `tests/fixtures/punctuation-cases.tsv`: 154 hand-written
+  dictation-style utterances in 16 categories.
+- Held-out text: 41,524 utterances (1.02 million words) of one to four
+  consecutive lines from the end of each training source (task-oriented
+  dialogue, casual chat, sentences written to be read aloud, novels); never
+  trained on.
 
 ```bash
-cargo run --release -p gtscribe-punct --example eval -- tests/fixtures/punctuation-cases.tsv
+cargo run --release -p gtscribe-punct --example eval -- tests/fixtures/punctuation-cases.tsv corpus/*.test.txt
 ```
+
+| | Shipped before 4 Dec 2026 | Now |
+|---|---|---|
+| Category set: exactly right | 68 % | **73 %** |
+| Category set: sentence ends right | 80 % | **81 %** |
+| Category set: comma precision / recall | 60 % / 27 % | **72 % / 47 %** |
+| Category set: question mark precision / recall | 93 % / 83 % | 89 % / **88 %** |
+| Held-out: exactly right | 23.5 % | **36.5 %** |
+| Held-out: sentence end F1 | 72.3 % | **82.0 %** |
+| Held-out: question mark F1 | 58.6 % | **74.3 %** |
+| Held-out: comma F1 | 23.0 % | **40.1 %** |
+
+Category set, current model:
 
 | Category | Cases | Exactly right | Sentence ends right |
 |---|---|---|---|
@@ -23,38 +43,77 @@ cargo run --release -p gtscribe-punct --example eval -- tests/fixtures/punctuati
 | numbers | 10 | 100% | 100% |
 | command | 8 | 100% | 100% |
 | dates | 6 | 100% | 100% |
-| names | 8 | 88% | 100% |
-| statement | 15 | 80% | 80% |
-| fragment | 12 | 75% | 75% |
+| names | 8 | 100% | 100% |
+| fragment | 12 | 83% | 83% |
+| contractions | 10 | 80% | 90% |
 | mixed | 12 | 75% | 75% |
-| email | 7 | 71% | 86% |
-| contractions | 10 | 70% | 80% |
-| comma | 12 | 67% | 67% |
+| statement | 15 | 73% | 73% |
+| comma | 12 | 67% | 75% |
 | notes | 6 | 67% | 67% |
+| slang | 12 | 58% | 67% |
+| email | 7 | 57% | 57% |
 | runon | 5 | 40% | 40% |
-| slang | 12 | 25% | 42% |
-| list | 11 | 0% | 100% |
-| long | 5 | 0% | 40% |
-| **All** | **154** | **68%** | **80%** |
+| long | 5 | 20% | 20% |
+| list | 11 | 9% | 100% |
+| **All** | **154** | **73%** | **81%** |
 
-Per mark, over all cases:
+Held-out text by source, current model (F1):
 
-| Mark | Precision | Recall |
-|---|---|---|
-| Sentence end | 94% | 91% |
-| Question mark | 93% | 83% |
-| Comma | 60% | 27% |
+| Source | Exactly right | Sentence end | Question | Comma |
+|---|---|---|---|---|
+| Schema-Guided Dialogue | 53.0 % | 90.2 % | 83.6 % | 60.7 % |
+| Taskmaster | 38.6 % | 82.3 % | 71.0 % | 44.3 % |
+| Common Voice sentences | 29.3 % | 79.7 % | 23.5 % | 38.3 % |
+| Topical-Chat | 26.5 % | 80.2 % | 70.1 % | 30.9 % |
+| Gutenberg novels | 6.3 % | 43.9 % | 30.5 % | 6.0 % |
 
 ## Where it is weak
 
-- Commas: it places few, and lists get none (0 of 11 lists exact).
-- Long dictation (several sentences in one utterance) and run-ons: one
-  wrong boundary makes the whole utterance wrong.
-- Slang and casual speech.
+- Commas: still few (recall 30 % on held-out text, 47 % on the category
+  set), and lists mostly get none (1 of 11 exact).
+- Long dictation and run-ons: one wrong boundary makes the whole utterance
+  wrong (1 of 5 long cases exact).
+- Literary prose (Gutenberg): long sentences with semicolons and dialogue.
+- Rhetorical structures: the JFK clip comes out as "And so my fellow
+  Americans ask not. What your country can do for you? Ask what you can do
+  for your country." (the previous model put a question mark after "for
+  you" as well).
 
 This is not good enough to call finished. The larger model in
 `crates/gtscribe-punct-large` exists to close this gap; it has not been
 evaluated yet.
+
+## Training
+
+The first model was trained on 2.0 million Tatoeba sentences (short
+everyday sentences). The current one starts from its weights and continues
+on conversational and read-aloud text, two passes at a low learning rate,
+so what it learned from Tatoeba (not reachable from the current training
+machine) is kept as a starting point:
+
+| Source | Licence | Weight | Training utterances |
+|---|---|---|---|
+| Schema-Guided Dialogue | CC BY-SA 4.0 | 1 | 168,546 |
+| Taskmaster-1 and -2 | CC BY 4.0 | 1 | 213,304 |
+| Topical-Chat | CDLA-Sharing 1.0 | 1 | 100,654 |
+| Common Voice sentence collection | CC0 | 0.5 | 392,694 |
+
+Gutenberg novels were tried as well and left out: with them the category
+set and the held-out dialogue both scored lower. Training from zero on the
+same text, without the Tatoeba start, did better on held-out text (35.2 %
+exact) but worse on the category set (64 %).
+
+```bash
+scripts/prepare-text-download.sh text        # sources whose host is unreachable are skipped
+scripts/prepare-text-corpus.sh text corpus
+cargo run --release -p gtscribe-punct --example train -- \
+  corpus/sgd:1,corpus/taskmaster:1,corpus/topical:1,corpus/commonvoice:0.5 en.bin \
+  --init crates/gtscribe-punct/model/en.bin --epochs 2 --lr 0.1
+```
+
+`--init` continues from an existing model; `examples/merge.rs` blends two
+models instead (tried, worse than continuing); `examples/punctuate.rs`
+punctuates lines from standard input.
 
 ## Partial results
 
@@ -76,15 +135,17 @@ there, unchanged and not last, in the next partial, without that mark.
 
 | Sequences | Partials | Retractions, every partial punctuated | Retractions, live |
 |---|---|---|---|
-| JFK, real partials | 43 | 21 | 0 |
-| LibriSpeech, one utterance each (2,620) | 52,400 | 50,970 | 0 |
-| LibriSpeech, four utterances in a row (655) | 52,400 | 54,819 | 0 |
-| Punctuation cases, several sentences (46) | 587 | 554 | 2 |
+| JFK, real partials | 43 | 26 | 0 |
+| LibriSpeech, one utterance each (2,620) | 52,400 | 51,181 | 0 |
+| LibriSpeech, four utterances in a row (655) | 52,400 | 55,330 | 0 |
+| Punctuation cases, several sentences (46) | 587 | 546 | 0 |
 
 The cost is that marks appear a few words late. Of the marks shown in the
-last partial, 10 % (LibriSpeech), 12 % (four in a row) and 0 % (cases)
-differ in the final result, which sees the whole utterance. Holding two,
-three, five or six words was also measured (`-- 2 3 4 5 6`): fewer words
+last partial, 13 % (LibriSpeech), 15 % (four in a row) and 4 % (cases)
+differ in the final result, which sees the whole utterance (10 %, 12 % and
+0 % with the previous model, which placed fewer commas). Holding two,
+three, five or six words was also measured with the previous model
+(`-- 2 3 4 5 6`): fewer words
 gave more such disagreements (13 % with two), more words gave more
 retractions on long dictation and no better marks.
 
