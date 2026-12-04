@@ -179,8 +179,9 @@ delivered to the app.
 | [x] | Never retried for HTTP errors or bad audio; deadline wins over endless drops | E `no_retry_for_http_errors_bad_audio_or_cancel` |
 | [x] | Streaming session replays already-written audio | E `streaming_session_replays_audio_after_a_dropped_start` |
 | [x] | Paced upload resumes pacing after the replayed part | E `paced_retry_resumes_pacing_after_the_replayed_audio` |
-| [ ] | Live: failure rate over a few hundred fast clips with retry on vs off | |
+| [~] | Live: failure rate on fast clips, retry off vs on | Earlier runs with retry off: 24 of 366 sessions dropped (6.6 %). Same clips side by side: off 4 of 94 dropped, on 0 of 91 dropped (partial run; needs a full pass) |
 | [ ] | Live: do paced (real-time) sessions ever see this drop? | |
+| [ ] | Is the drop caused by the dev machine's outbound proxy or by Google? Compare on a direct connection (CI runner) | |
 
 ### Live behaviour against Google
 
@@ -218,6 +219,13 @@ reference transcripts, with every transcript retained as evidence.
     SNRs, speed changes
 - [ ] `gtscribe bench` runs the corpus live and writes per-clip transcripts,
       WER by category, and a summary table
+- [~] First partial baseline (LibriSpeech test-clean, read audiobooks, 344
+      clips, 9 of 40 speakers, 0.8 h, sent at full speed): **5.9 % WER**
+      after normalization; 6.0 % for 5–15 s clips, 7.5 % under 5 s, 5.3 % over
+      15 s. Most differences are homophones and period spellings in old
+      literary text (`in`/`and`, `their`/`they're`, `wholly`/`holy`,
+      proper names). Full 2,620-clip run, paced comparison, and the other
+      corpus categories still to do.
 - [ ] Baseline report committed (`docs/accuracy.md`)
 - [ ] Client-side improvements measured against the baseline (level
       normalization, chunk size, pacing) and kept only when they help
@@ -310,8 +318,10 @@ so the web path is a relay built from the same core.
 
 ## 9. CI
 
-- [~] `scripts/ci-local.sh [--live]`: everything that can run on the Linux
-      machine (written; first full run pending)
+- [x] `scripts/ci-local.sh`: offline part passes (tests, release build, CLI,
+      header as C99 and C++, C test builds shared + static)
+- [~] `scripts/ci-local.sh --live`: each live step has passed on its own;
+      not yet run end to end through the script
 - [~] GitHub Actions `platforms.yml`, manual trigger only, for what cannot
       run locally: Windows (offline + live core/CLI/Python/C) and the Android
       emulator (live CLI + live test binary). Written, never run yet.
