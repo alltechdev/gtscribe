@@ -63,6 +63,62 @@ fn variant(word: &str) -> Option<&'static str> {
 }
 
 /// Lower-case word list with punctuation removed and digits spelled out.
+/// Marks and joiners that belong to the word they stand in although they
+/// are not letters: accents written as separate characters, the vowel and
+/// joining signs of Arabic, Hebrew, Thai and the Indic scripts (the virama
+/// in "हिन्दी" would otherwise cut the word in two).
+fn joins(c: char) -> bool {
+    matches!(c as u32,
+        0x0300..=0x036F | 0x0483..=0x0489 | 0x0591..=0x05BD | 0x05BF | 0x05C1..=0x05C2 | 0x05C4..=0x05C5 | 0x05C7
+        | 0x0610..=0x061A | 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06DC | 0x06DF..=0x06E4 | 0x06E7..=0x06E8
+        | 0x06EA..=0x06ED | 0x0E31 | 0x0E34..=0x0E3A | 0x0E47..=0x0E4E | 0x0EB1 | 0x0EB4..=0x0EBC
+        | 0x0EC8..=0x0ECD | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x200C..=0x200D | 0x20D0..=0x20FF
+        | 0xFE20..=0xFE2F)
+        // Indic blocks: everything but the danda marks, which end sentences.
+        || matches!(c as u32, 0x0900..=0x0DFF | 0x1000..=0x109F | 0x1780..=0x17D3) && !matches!(c as u32, 0x0964 | 0x0965 | 0x0970 | 0x104A..=0x104F)
+}
+
+/// Spelling differences that are not recognition errors, removed on both
+/// sides with `--fold`. Arabic: short-vowel marks and the lengthening
+/// stroke dropped, the forms of alef written as plain alef, final ة as ه
+/// and ى as ي (the recognizer writes "المائيه" where a reference has
+/// "المائية"). Latin and Cyrillic: an accent written as a separate
+/// character is dropped, and ё is written е.
+pub fn fold(word: &str) -> String {
+    word.chars()
+        .filter_map(|c| match c {
+            '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}' | '\u{0300}'..='\u{036F}' => None,
+            'أ' | 'إ' | 'آ' | 'ٱ' => Some('ا'),
+            'ة' => Some('ه'),
+            'ى' => Some('ي'),
+            'ё' => Some('е'),
+            c => Some(c),
+        })
+        .collect()
+}
+
+/// How the words of a transcript are compared.
+#[derive(Default, Clone, Copy)]
+pub struct Compare {
+    /// Apply [`fold`] to every word.
+    pub fold: bool,
+    /// Compare characters instead of words (character error rate): for
+    /// languages written without spaces, and to leave out differences in
+    /// where words are divided.
+    pub chars: bool,
+}
+
+impl Compare {
+    pub fn apply(&self, words: Vec<String>) -> Vec<String> {
+        let words: Vec<String> = if self.fold { words.iter().map(|w| fold(w)).filter(|w| !w.is_empty()).collect() } else { words };
+        if self.chars {
+            words.iter().flat_map(|w| w.chars()).map(String::from).collect()
+        } else {
+            words
+        }
+    }
+}
+
 pub fn normalize(text: &str) -> Vec<String> {
     normalize_with(text, false)
 }
@@ -112,7 +168,7 @@ pub fn normalize_with(text: &str, years: bool) -> Vec<String> {
         token.clear();
     };
     for c in clean.chars() {
-        if c.is_alphanumeric() || c == '\'' {
+        if c.is_alphanumeric() || c == '\'' || joins(c) {
             token.push(c);
         } else {
             flush(&mut token, &mut words);
@@ -188,6 +244,7 @@ pub struct ScoreArgs {
     pub by: Option<String>,
     pub worst: usize,
     pub confusions: usize,
+    pub compare: Compare,
 }
 
 fn median(v: &mut [f64]) -> f64 {
@@ -241,9 +298,10 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         let text = v["text"].as_str().unwrap_or("");
         // A written number can be read two ways; score the reading that
         // matches the reference better.
-        let r = normalize(reference);
-        let plain = align(&r, &normalize(text));
-        let as_years = align(&r, &normalize_with(text, true));
+        let cmp = args.compare;
+        let r = cmp.apply(normalize(reference));
+        let plain = align(&r, &cmp.apply(normalize(text)));
+        let as_years = align(&r, &cmp.apply(normalize_with(text, true)));
         let (s, d, i, pairs) = if as_years.0 + as_years.1 + as_years.2 < plain.0 + plain.1 + plain.2 { as_years } else { plain };
         for p in pairs {
             *confusions.entry(p).or_default() += 1;
@@ -311,7 +369,7 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "{:<12} {:>6} {:>8} {:>7} {:>6} {:>6} {:>6} {:>7}", "group", "clips", "words", "WER%", "sub", "del", "ins", "exact%");
+    let _ = writeln!(out, "{:<12} {:>6} {:>8} {:>7} {:>6} {:>6} {:>6} {:>7}", "group", "clips", if args.compare.chars { "chars" } else { "words" }, if args.compare.chars { "CER%" } else { "WER%" }, "sub", "del", "ins", "exact%");
     let mut names: Vec<&String> = groups.keys().collect();
     names.sort_by_key(|n| (n.as_str() == "all", n.to_string()));
     for name in names {
@@ -395,6 +453,31 @@ mod tests {
         assert_eq!(normalize_with("in 1848 and 1900 and 1905 and 2005", true).join(" "),
             "in eighteen forty eight and nineteen hundred and nineteen oh five and two thousand five");
         assert_eq!(n(""), "");
+    }
+
+    #[test]
+    fn marks_stay_inside_words() {
+        assert_eq!(normalize("हिन्दी में क्या है।"), ["हिन्दी", "में", "क्या", "है"]);
+        assert_eq!(normalize("مُحَمَّد، قال"), ["مُحَمَّد", "قال"]);
+        assert_eq!(normalize("cafe\u{301} noir"), ["cafe\u{301}", "noir"]);
+        assert_eq!(normalize("ภาษาไทย ดีมาก"), ["ภาษาไทย", "ดีมาก"]);
+    }
+
+    #[test]
+    fn folding_and_characters() {
+        assert_eq!(fold("المائية"), fold("المائيه"));
+        assert_eq!(fold("إلى"), "الي");
+        assert_eq!(fold("مُحَمَّد"), "محمد");
+        assert_eq!(fold("cafe\u{301}"), "cafe");
+        assert_eq!(fold("ещё"), "еще");
+        assert_eq!(fold("word"), "word");
+        let chars = Compare { fold: false, chars: true };
+        assert_eq!(chars.apply(normalize("ab c")), ["a", "b", "c"]);
+        // Word division does not count when characters are compared.
+        let (s, d, i, _) = align(&chars.apply(normalize("zee spiegel")), &chars.apply(normalize("zeespiegel")));
+        assert_eq!((s, d, i), (0, 0, 0));
+        let both = Compare { fold: true, chars: true };
+        assert_eq!(both.apply(normalize("ة ى")), ["ه", "ي"]);
     }
 
     #[test]

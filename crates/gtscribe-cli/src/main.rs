@@ -76,7 +76,12 @@ usage:
       fields not in it are reported as new_fields.
       Exit: 0 ok, 3 the service appears to have changed, 4 network problem.
   gtscribe score <manifest.tsv> <results.jsonl> [--by speaker|length|tag|confidence] [--worst N] [--confusions N]
+                 [--fold] [--chars]
       Word error rate of bench results against the manifest's third column.
+      --fold   leave out spelling differences that are not hearing errors
+               (Arabic letter forms and vowel marks, separate accents)
+      --chars  character error rate: for languages written without spaces,
+               and to leave out where words are divided
 ";
 
 fn json_str(s: &str) -> String {
@@ -713,12 +718,14 @@ fn main() -> ExitCode {
         Some("bench") => bench(&args[1..]),
         Some("canary") => canary(&args[1..]),
         Some("score") => {
-            let mut a = score::ScoreArgs { manifest: String::new(), results: String::new(), by: None, worst: 0, confusions: 0 };
+            let mut a = score::ScoreArgs { manifest: String::new(), results: String::new(), by: None, worst: 0, confusions: 0, compare: score::Compare::default() };
             let mut pos = Vec::new();
             let mut it = args[1..].iter();
             while let Some(arg) = it.next() {
                 match arg.as_str() {
                     "--by" => a.by = it.next().cloned(),
+                    "--fold" => a.compare.fold = true,
+                    "--chars" => a.compare.chars = true,
                     "--worst" => a.worst = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
                     "--confusions" => a.confusions = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
                     s if s.starts_with("--") => return usage_error(&format!("unknown option {s}")),

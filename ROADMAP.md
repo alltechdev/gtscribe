@@ -327,11 +327,18 @@ reference transcripts, with every transcript retained as evidence.
       select their own language model, about 75 languages
       ([docs/languages.md](docs/languages.md))
 - [x] Accuracy per locale with speech in that language: 16 languages, 120
-      FLEURS dev clips each, from 4.7 % WER (Spanish) to 23 % (Dutch) and
-      40 % (Arabic, mostly spelling conventions the English scorer counts
-      as errors); table and caveats in [docs/languages.md](docs/languages.md)
-- [ ] Scoring that knows each language's numbers and spelling variants;
-      languages written without spaces (character error rate)
+      FLEURS dev clips each, from 4.7 % WER (Spanish) to 23 % (Dutch);
+      Arabic 10.2 % once its spelling conventions are folded (39.7 % as
+      written); table and caveats in [docs/languages.md](docs/languages.md)
+- [x] Scoring for other scripts: marks that belong to a word stay inside it
+      (the Hindi joining sign cut words in two: 3,256 → 2,714 words);
+      `score --fold` removes spelling that is not hearing (Arabic letter
+      forms and vowel marks: 39.7 → 10.2 %; Russian ё: 7.9 → 7.2 %);
+      `score --chars` gives the character error rate (1.8 % Spanish to
+      11.5 % Swahili). All 16 languages rescored from the stored results
+      (docs/languages.md)
+- [ ] Scoring that knows each language's number words (references spell
+      numbers out, the recognizer writes digits)
 - [ ] Punctuation models for languages other than English
 
 ## 4. Automatic punctuation and grammar
