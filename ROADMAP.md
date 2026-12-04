@@ -38,8 +38,8 @@ All runs so far: Linux x86_64, 2026-12-04.
 - [x] HTTP/1.1 over rustls, chunked upload, no redirects (L)
 - [x] HTTPS proxy via `HTTPS_PROXY` CONNECT (L: the Linux test machine only
       reaches Google through a proxy)
-- [~] Direct connection without a proxy (needs a machine with direct access:
-      CI runners)
+- [x] Direct connection without a proxy (canary on a GitHub Linux runner:
+      exact transcript, 24 partials, one attempt, 11.1 s)
 - [x] Result channel selection (T). Both routes observed live: normally the
       result arrives on `/down`; when the `/down` request fails (tried with a
       wrong path) Google returns the whole result on `/up`, and the client
@@ -455,9 +455,10 @@ quickly, capture evidence, and make most fixes shippable as data.
 - [x] Locale exposed in the C and Java interfaces (verified live with
       `en_GB` and `en_AU`)
 - [ ] Full profile override (client values, paths) in the C and Java interfaces
-- [~] Scheduled canary workflow (`canary.yml`, daily, about two runner
-      minutes) that opens/updates/closes one GitHub issue and attaches the
-      evidence. Written; first scheduled run not yet observed
+- [x] Canary workflow (`canary.yml`, daily, about two runner minutes): first
+      run on GitHub healthy, no new response fields
+- [~] Its issue handling (open, update, close, attach evidence) has not been
+      exercised, since nothing has failed yet
 - [ ] Fallback profiles tried in order
 - [x] Runbook [docs/api-drift.md](docs/api-drift.md)
 - [~] History of past changes: [docs/api-history.md](docs/api-history.md).
