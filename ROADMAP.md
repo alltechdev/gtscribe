@@ -549,7 +549,12 @@ so the web path is a relay built from the same core.
       first live request failed to look up the host right after the
       emulator booted (fixed twice over: the job now waits for the
       emulator's network, and a session whose connection cannot be made
-      at all is retried after a pause)
+      at all is retried after a pause). Run 47414843494: Linux and Android
+      passed in full (on the emulator live core 17 of 17, every TLS
+      connection resumed, sample app self-test in 2,414 ms); Windows stopped
+      at the new connect-retry test, because Windows itself retries a
+      refused local connect for about two seconds (the test now allows
+      for it; a unit test covers the retry on every platform)
 
 ## 10. Handling changes to the undocumented API
 
