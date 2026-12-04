@@ -286,10 +286,11 @@ Measured live, reported as median and worst case over repeated runs.
 - [ ] TLS session resumption between sessions
 - [ ] Chunk size tuning (20/50/100 ms) measured for latency vs accuracy
 - [ ] Zero-copy framing and no per-chunk allocations
-- [~] Binary sizes measured (1.3–2.6 MB). CPU and memory per session:
-      `--stats` added to the CLI, numbers pending
-- [ ] Low-end device budgets met (see docs/performance.md): 3 MB library,
-      10 MB peak memory, 4 threads, under 2 % of a slow core
+- [x] Footprint measured live on x86-64: 4.8 MB peak memory for the whole
+      CLI process, 30 ms of CPU for an 11 s real-time session, 3 threads,
+      binaries 1.3–2.6 MB
+- [~] Low-end device budgets (docs/performance.md): met on x86-64; to be
+      confirmed on a low-end ARM phone
 - [ ] End-of-speech detection so the final arrives without waiting for a
       manual stop
 

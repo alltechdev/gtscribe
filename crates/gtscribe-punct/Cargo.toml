@@ -1,0 +1,8 @@
+[package]
+name = "gtscribe-punct"
+description = "Small, dependency-free automatic punctuation for recognized speech"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true

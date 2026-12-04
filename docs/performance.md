@@ -31,9 +31,20 @@ cut the time to first partial by about a quarter.
 
 Most of that is the TLS implementation and the bundled root certificates.
 
-## Budgets (requirements, not yet all measured)
+## Memory and CPU
 
-The library must run on low-end phones and old desktops.
+Measured with `gtscribe transcribe --stats` (Linux x86-64, whole process
+including the command-line program itself):
+
+| Session | Peak memory | CPU time | Threads |
+|---|---|---|---|
+| 11 s clip at full speed (2.4 s) | 4.8 MB | 10 ms | 3 |
+| 11 s clip in real time | 4.8 MB | 30 ms (0.3 % of one core) | 3 |
+
+## Budgets
+
+The library must run on low-end phones and old desktops. Measured values
+above are within every budget on x86-64; ARM devices still to be measured.
 
 | | Budget |
 |---|---|
