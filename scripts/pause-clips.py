@@ -5,7 +5,8 @@ reference mark after each word.
 
 usage: pause-clips.py <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds] > clips.tsv
 
-A pause is a run of quiet 20 ms frames between stretches of speech. It is
+A pause is a run of quiet 20 ms frames between stretches of speech, as
+gtscribe_core::PauseDetector finds it in live audio. It is
 given to the last word of the last partial result that arrived before the
 pause ended plus `lag` (default 0), which is what a live client knows at
 that moment. Words are lined up with the reference text to read the mark
@@ -41,24 +42,19 @@ def labelled(text):
 
 
 def pauses(rms):
-    """(start, end) in seconds of every quiet run between speech."""
-    if not rms:
-        return []
-    floor = max(sorted(rms)[len(rms) // 10], 20)
-    loud = [v > max(3 * floor, 160) for v in rms]
-    out, i, n = [], 0, len(loud)
-    first = next((k for k in range(n) if loud[k]), n)
-    last = max((k for k in range(n) if loud[k]), default=-1)
-    i = first
-    while i <= last:
-        if loud[i]:
-            i += 1
-            continue
-        j = i
-        while j <= last and not loud[j]:
-            j += 1
-        out.append((i * FRAME_S, j * FRAME_S))
-        i = j
+    """(start, end) in seconds of every quiet run between speech, found as
+    gtscribe_core::PauseDetector finds them."""
+    out, noise, heard, quiet_from = [], 160.0, False, None
+    for i, v in enumerate(rms):
+        if v > max(noise * 3.0, 160.0):
+            if heard and quiet_from is not None:
+                out.append((quiet_from * FRAME_S, i * FRAME_S))
+            quiet_from = None
+            heard = True
+        else:
+            noise += (max(v, 1.0) - noise) * 0.05
+            if quiet_from is None:
+                quiet_from = i
     return out
 
 

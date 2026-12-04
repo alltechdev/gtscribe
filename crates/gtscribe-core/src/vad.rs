@@ -1,10 +1,13 @@
-//! End-of-speech detection from audio level alone.
+//! End-of-speech and pause detection from audio level alone.
 //!
 //! Dictation usually ends when the speaker stops, not when they press a
 //! button. Feed the same PCM that goes to the session; once speech has been
 //! heard and then a stretch of quiet follows, [`SilenceDetector::push`]
 //! returns `true` and the application can call `finish()`. It is a level
 //! meter with an adaptive noise floor, cheap enough for any device.
+//!
+//! [`PauseDetector`] uses the same meter to report the pauses inside
+//! speech, which help to place punctuation.
 
 use std::time::Duration;
 
@@ -12,11 +15,52 @@ const FRAME_BYTES: usize = 640; // 20 ms at 16 kHz, 16-bit mono
 /// Never treat anything quieter than this as speech (about -46 dBFS).
 const ABSOLUTE_FLOOR: f32 = 160.0;
 
+/// Root mean square of one frame of 16-bit little-endian samples.
+fn frame_rms(frame: &[u8]) -> f32 {
+    let mut sum = 0f64;
+    for s in frame.chunks_exact(2) {
+        let v = f64::from(i16::from_le_bytes([s[0], s[1]]));
+        sum += v * v;
+    }
+    (sum / (frame.len() / 2).max(1) as f64).sqrt() as f32
+}
+
+/// Speech or not, frame by frame, over a background level that it follows
+/// slowly while it is quiet.
+#[derive(Debug, Clone)]
+struct Meter {
+    noise: f32,
+}
+
+impl Meter {
+    fn new() -> Self {
+        Meter { noise: ABSOLUTE_FLOOR }
+    }
+
+    fn loud(&mut self, rms: f32) -> bool {
+        let loud = rms > (self.noise * 3.0).max(ABSOLUTE_FLOOR);
+        if !loud {
+            self.noise += (rms.max(1.0) - self.noise) * 0.05;
+        }
+        loud
+    }
+}
+
+/// Split PCM of any length into whole frames, keeping the rest for later.
+fn frames(pending: &mut Vec<u8>, pcm: &[u8], mut each: impl FnMut(&[u8])) {
+    pending.extend_from_slice(pcm);
+    let whole = pending.len() / FRAME_BYTES * FRAME_BYTES;
+    for f in pending[..whole].chunks_exact(FRAME_BYTES) {
+        each(f);
+    }
+    pending.drain(..whole);
+}
+
 pub struct SilenceDetector {
     hold_frames: u32,
     min_speech_frames: u32,
     pending: Vec<u8>,
-    noise: f32,
+    meter: Meter,
     speech_run: u32,
     quiet_run: u32,
     heard_speech: bool,
@@ -31,7 +75,7 @@ impl SilenceDetector {
             hold_frames: (hold.as_millis() as u32 / 20).max(1),
             min_speech_frames: 8, // 160 ms of sound before it counts as speech
             pending: Vec::new(),
-            noise: ABSOLUTE_FLOOR,
+            meter: Meter::new(),
             speech_run: 0,
             quiet_run: 0,
             heard_speech: false,
@@ -51,14 +95,7 @@ impl SilenceDetector {
     }
 
     fn frame(&mut self, frame: &[u8]) {
-        let mut sum = 0f64;
-        for s in frame.chunks_exact(2) {
-            let v = f64::from(i16::from_le_bytes([s[0], s[1]]));
-            sum += v * v;
-        }
-        let rms = (sum / (frame.len() / 2) as f64).sqrt() as f32;
-        let threshold = (self.noise * 3.0).max(ABSOLUTE_FLOOR);
-        if rms > threshold {
+        if self.meter.loud(frame_rms(frame)) {
             self.speech_run += 1;
             self.quiet_run = 0;
             if self.speech_run >= self.min_speech_frames {
@@ -67,8 +104,6 @@ impl SilenceDetector {
         } else {
             self.speech_run = 0;
             self.quiet_run += 1;
-            // Follow the background level slowly, and only while it is quiet.
-            self.noise += (rms.max(1.0) - self.noise) * 0.05;
             if self.heard_speech && self.quiet_run >= self.hold_frames {
                 self.ended = true;
             }
@@ -78,14 +113,75 @@ impl SilenceDetector {
     /// Feed PCM of any length. Returns `true` from the moment speech has
     /// been followed by the configured quiet, and keeps returning `true`.
     pub fn push(&mut self, pcm: &[u8]) -> bool {
-        self.pending.extend_from_slice(pcm);
-        let whole = self.pending.len() / FRAME_BYTES * FRAME_BYTES;
-        let frames: Vec<u8> = self.pending.drain(..whole).collect();
-        for f in frames.chunks_exact(FRAME_BYTES) {
-            self.frame(f);
-        }
+        let mut pending = std::mem::take(&mut self.pending);
+        frames(&mut pending, pcm, |f| self.frame(f));
+        self.pending = pending;
         self.ended
     }
+}
+
+/// A pause inside speech, in audio time (from the first PCM fed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pause {
+    pub start: Duration,
+    pub length: Duration,
+}
+
+/// Reports each pause between stretches of speech when the speaker goes on
+/// after it: that moment, the words recognized so far are the words before
+/// the pause, which is where a sentence end or a comma is now more likely.
+/// Feed it the PCM that goes to the session.
+#[derive(Debug, Clone)]
+pub struct PauseDetector {
+    pending: Vec<u8>,
+    meter: Meter,
+    frames: u64,
+    quiet_from: Option<u64>,
+    heard_speech: bool,
+}
+
+impl Default for PauseDetector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PauseDetector {
+    pub fn new() -> Self {
+        PauseDetector { pending: Vec::new(), meter: Meter::new(), frames: 0, quiet_from: None, heard_speech: false }
+    }
+
+    /// Feed PCM of any length; returns the pauses that ended in it (speech
+    /// came back), oldest first.
+    pub fn push(&mut self, pcm: &[u8]) -> Vec<Pause> {
+        let mut out = Vec::new();
+        let mut pending = std::mem::take(&mut self.pending);
+        frames(&mut pending, pcm, |f| {
+            if self.meter.loud(frame_rms(f)) {
+                if let (true, Some(from)) = (self.heard_speech, self.quiet_from.take()) {
+                    out.push(Pause { start: frame_time(from), length: frame_time(self.frames - from) });
+                }
+                self.heard_speech = true;
+            } else if self.quiet_from.is_none() {
+                self.quiet_from = Some(self.frames);
+            }
+            self.frames += 1;
+        });
+        self.pending = pending;
+        out
+    }
+
+    /// How long it has been quiet since the last speech, if speech was heard.
+    pub fn quiet_for(&self) -> Option<Duration> {
+        match (self.heard_speech, self.quiet_from) {
+            (true, Some(from)) => Some(frame_time(self.frames - from)),
+            _ => None,
+        }
+    }
+}
+
+fn frame_time(frames: u64) -> Duration {
+    Duration::from_millis(frames * 20)
 }
 
 #[cfg(test)]
@@ -163,6 +259,44 @@ mod tests {
         let mut d = SilenceDetector::new(Duration::from_secs(2));
         let t = fired_after(&mut d, &audio).expect("should fire over hiss");
         assert!((14.0..=15.5).contains(&t), "fired at {t} s");
+    }
+
+    fn pauses_of(audio: &[u8], chunk: usize) -> Vec<Pause> {
+        let mut d = PauseDetector::new();
+        audio.chunks(chunk).flat_map(|c| d.push(c)).collect()
+    }
+
+    #[test]
+    fn finds_the_pauses_between_phrases_of_real_speech() {
+        // "And so, my fellow Americans: ask not what your country can do for
+        // you, ask what you can do for your country." The speaker stops for
+        // about a second after "Americans" and after "not", and for about
+        // half a second after "for you".
+        let p = pauses_of(&speech(), 1600);
+        let long: Vec<f32> = p.iter().filter(|p| p.length >= Duration::from_millis(400)).map(|p| p.start.as_secs_f32()).collect();
+        assert_eq!(long.len(), 3, "{p:?}");
+        let lengths: Vec<u128> = p.iter().filter(|p| p.length >= Duration::from_millis(400)).map(|p| p.length.as_millis()).collect();
+        assert!(lengths[0] >= 900 && lengths[1] >= 900 && (400..900).contains(&lengths[2]), "{lengths:?}");
+        assert!(long[0] < long[1] && long[1] < long[2] && long[2] < 9.0, "{long:?}");
+        // The same pauses whatever the size of the writes.
+        assert_eq!(pauses_of(&speech(), 777), p);
+        assert_eq!(pauses_of(&speech(), 32_000), p);
+    }
+
+    #[test]
+    fn no_pauses_without_speech_and_none_before_it() {
+        assert!(pauses_of(&vec![0u8; 32_000 * 5], 1600).is_empty());
+        assert!(pauses_of(&noise(32_000 * 5, 60), 1600).is_empty());
+        let mut audio = vec![0u8; 32_000 * 2];
+        audio.extend(speech());
+        let p = pauses_of(&audio, 1600);
+        assert!(p.iter().all(|p| p.start > Duration::from_secs(2)), "{p:?}");
+        // A pause still going on is not reported, but can be read.
+        let mut d = PauseDetector::new();
+        assert_eq!(d.quiet_for(), None);
+        d.push(&speech());
+        d.push(&vec![0u8; 32_000]);
+        assert!(d.quiet_for().unwrap() >= Duration::from_secs(1));
     }
 
     #[test]

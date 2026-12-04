@@ -23,4 +23,4 @@ pub use client::{build_request, new_request_id, preconnect, recognize, Capture, 
 pub use control::CancelToken;
 pub use error::{Error, Result};
 pub use http::{Endpoint, Proxy, PRECONNECT_MAX_IDLE};
-pub use vad::SilenceDetector;
+pub use vad::{Pause, PauseDetector, SilenceDetector};
