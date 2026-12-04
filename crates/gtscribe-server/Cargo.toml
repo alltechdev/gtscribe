@@ -1,0 +1,16 @@
+[package]
+name = "gtscribe-server"
+description = "WebSocket relay so web pages can use gtscribe (browsers cannot call the Google endpoint directly)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "gtscribe-server"
+path = "src/main.rs"
+
+[dependencies]
+gtscribe-core = { path = "../gtscribe-core" }
+gtscribe-text = { path = "../gtscribe-text" }

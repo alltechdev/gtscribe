@@ -1,0 +1,63 @@
+use gtscribe_server::{serve, Config};
+use std::net::TcpListener;
+use std::process::ExitCode;
+
+const USAGE: &str = "\
+usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-sessions N]
+                       [--max-seconds N] [--idle-seconds N] [--format]
+
+  --listen ADDR        address to bind (default 127.0.0.1:8787)
+  --allow-origin O     allow pages from this origin, e.g. https://forum.example
+                       (repeatable; without it any origin is accepted, which
+                       is only sensible on localhost)
+  --max-sessions N     simultaneous sessions (default 16)
+  --max-seconds N      longest session (default 120)
+  --idle-seconds N     drop a session that sends nothing for N seconds (default 30)
+  --format             capitalize sentences in results
+
+Serves a test page at /, the browser client at /gtscribe.js and the WebSocket
+at /ws. Put a TLS-terminating reverse proxy in front for anything but localhost:
+browsers only give microphone access to https pages.
+";
+
+fn main() -> ExitCode {
+    let mut config = Config::default();
+    let mut listen = "127.0.0.1:8787".to_owned();
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let mut number = |name: &str| args.next().and_then(|v| v.parse::<u64>().ok()).ok_or(format!("{name} needs a number"));
+        let result = match arg.as_str() {
+            "--listen" => args.next().map(|v| listen = v).ok_or("--listen needs an address".to_owned()),
+            "--allow-origin" => args
+                .next()
+                .map(|v| config.allowed_origins.push(v.trim_end_matches('/').to_owned()))
+                .ok_or("--allow-origin needs an origin".to_owned()),
+            "--max-sessions" => number("--max-sessions").map(|n| config.max_sessions = n as usize),
+            "--max-seconds" => number("--max-seconds").map(|n| config.max_seconds = n),
+            "--idle-seconds" => number("--idle-seconds").map(|n| config.idle_seconds = n),
+            "--format" => {
+                config.format = true;
+                Ok(())
+            }
+            "-h" | "--help" => {
+                print!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
+            other => Err(format!("unknown option {other}")),
+        };
+        if let Err(e) = result {
+            eprintln!("error: {e}\n\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    }
+    let listener = match TcpListener::bind(&listen) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("error: cannot listen on {listen}: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    eprintln!("gtscribe-server listening on http://{listen}");
+    serve(listener, config);
+    ExitCode::SUCCESS
+}

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gtscribe test page</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  button { font: inherit; padding: .5rem 1rem; }
+  #text { min-height: 6rem; border: 1px solid #999; border-radius: .25rem; padding: .75rem; margin-top: 1rem; white-space: pre-wrap; }
+  #status { color: #555; margin-left: .75rem; }
+</style>
+</head>
+<body>
+<h1>gtscribe</h1>
+<button id="toggle">Start dictation</button><span id="status" role="status">idle</span>
+<div id="text" aria-live="polite"></div>
+<script src="/gtscribe.js"></script>
+<script>
+  const toggle = document.getElementById("toggle");
+  const text = document.getElementById("text");
+  const status = document.getElementById("status");
+  let session = null;
+  toggle.onclick = async () => {
+    if (session) {
+      const current = session;
+      session = null;
+      toggle.disabled = true;
+      status.textContent = "finishing";
+      try { text.textContent = await current.finish(); status.textContent = "done"; }
+      catch (error) { status.textContent = "error: " + error.message; }
+      toggle.disabled = false;
+      toggle.textContent = "Start dictation";
+      return;
+    }
+    try {
+      status.textContent = "starting";
+      const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
+      session = await Gtscribe.start({ url, onPartial: (t) => { text.textContent = t; } });
+      status.textContent = "listening";
+      toggle.textContent = "Stop";
+    } catch (error) {
+      status.textContent = "error: " + error.message;
+    }
+  };
+</script>
+</body>
+</html>

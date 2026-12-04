@@ -62,10 +62,10 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | PCM conserved for sizes 0, 2, 100, 3198, 3200, 3202, 70000 | T `pcm_conserved_for_reader_of_any_size` |
 | [x] | Total PCM with odd byte count rejected | T `odd_pcm_rejected` |
 | [x] | Reader returning 1 byte at a time (odd short reads) still conserves PCM | E `one_byte_reader_conserves_pcm` |
-| [x] | Pair is 32 lowercase hex, UUID v4 bits set, unique per session; request ID is a different dashed v4 | E `down_request_is_sent_before_up_and_ids_are_fresh_v4` |
+| [x] | Pair is 32 lowercase hex, UUID v4 bits set, unique per session; request ID is a different dashed v4 | E `pair_and_request_ids_are_fresh_v4` |
 | [x] | Both requests carry exact headers; `/down` has `Content-Length: 0`; `/up` is chunked | T `run` helper assertions |
 | [x] | `/up` body starts with preamble, ends with end frame | T same |
-| [x] | `/down` request is sent before `/up` connects | E `down_request_is_sent_before_up_and_ids_are_fresh_v4` |
+| [~] | `/up` sends nothing until the `/down` request is on the wire (both connect in parallel) | By construction in `attempt_once`; a server cannot observe the order of two independent sockets, so there is no test |
 
 ### Decoding (responses)
 
@@ -315,10 +315,18 @@ Verified live on Linux with the release binary, 2026-12-04:
 A browser page cannot call the Google endpoint itself (cross-origin rules),
 so the web path is a relay built from the same core.
 
-- [ ] `gtscribe-server`: WebSocket relay; the page sends PCM frames, receives
-      partial/final JSON; origin allow-list, per-client limits, deadline
-- [ ] Browser client (`gtscribe.js`): microphone capture, resample to 16 kHz
-      mono in an AudioWorklet, stream, replace-hypothesis UI helper
+- [x] `gtscribe-server`: WebSocket relay in pure Rust (own WebSocket and
+      SHA-1, no dependencies). Binary PCM in, partial/final JSON out; origin
+      allow-list, session limit, idle and maximum duration, optional
+      sentence formatting. Offline: handshake known answers, frame codec at
+      every length class, fragments, pings, masking and size errors, origin
+      403, session limit 503 and slot release. **Live through a real
+      WebSocket client:** real-time session (24 partials, exact final), three
+      parallel clients with formatting, client disconnect releases the
+      upstream session (`crates/gtscribe-server/tests/relay.rs`)
+- [~] Browser client `gtscribe.js` (microphone → 16 kHz PCM in an
+      AudioWorklet → relay) and a test page served at `/`. Written; not yet
+      run in a browser
 - [ ] Live in Chrome and Firefox with real audio fed to the page
 - [ ] Discourse plugin: mic button in the composer, inserts live text at the
       cursor, admin setting for the relay URL

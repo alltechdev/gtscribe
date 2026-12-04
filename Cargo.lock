@@ -178,6 +178,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gtscribe-server"
+version = "0.1.0"
+dependencies = [
+ "gtscribe-core",
+ "gtscribe-text",
+]
+
+[[package]]
 name = "gtscribe-text"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,234 @@
+//! WebSocket relay for browsers.
+//!
+//! A web page cannot call the Google endpoint itself (cross-origin rules), so
+//! it streams microphone audio here and gets results back:
+//!
+//! * client → server, binary: raw s16le 16 kHz mono PCM, any chunk size
+//! * client → server, text `finish`: no more audio, send the final result
+//! * client → server, text `cancel` (or closing the socket): abort
+//! * server → client, text JSON: `{"type":"partial","text":…}`,
+//!   `{"type":"final","text":…}` or `{"type":"error","message":…}`
+//!
+//! With formatting enabled the records also carry `raw_text`.
+
+pub mod ws;
+
+use gtscribe_core::{Options, StreamingSession};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// The test page and browser client served at `/` and `/gtscribe.js`.
+pub const PAGE: &str = include_str!("../web/index.html");
+pub const CLIENT_JS: &str = include_str!("../web/gtscribe.js");
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// Origins allowed to open a session (`https://forum.example`). Empty
+    /// allows any origin: only sensible on localhost.
+    pub allowed_origins: Vec<String>,
+    /// Sessions running at once; further ones are refused with 503.
+    pub max_sessions: usize,
+    /// Longest session, in seconds.
+    pub max_seconds: u64,
+    /// Close a session that sends nothing for this long.
+    pub idle_seconds: u64,
+    /// Capitalize sentences in results.
+    pub format: bool,
+    /// Settings for the upstream recognition session.
+    pub upstream: Options,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            allowed_origins: Vec::new(),
+            max_sessions: 16,
+            max_seconds: 120,
+            idle_seconds: 30,
+            format: false,
+            upstream: Options::default(),
+        }
+    }
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn record(kind: &str, raw: &str, format: bool) -> String {
+    if format {
+        let text = gtscribe_text::format(raw, gtscribe_text::Format::default());
+        format!("{{\"type\":\"{kind}\",\"raw_text\":{},\"text\":{}}}", json_str(raw), json_str(&text))
+    } else {
+        format!("{{\"type\":\"{kind}\",\"text\":{}}}", json_str(raw))
+    }
+}
+
+fn respond(stream: &mut TcpStream, status: &str, content_type: &str, body: &str) {
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+}
+
+struct Slot<'a>(&'a AtomicUsize);
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(config.idle_seconds.max(1))));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_nodelay(true);
+    let Ok(clone) = stream.try_clone() else { return };
+    let mut reader = BufReader::new(clone);
+    let mut request = String::new();
+    let (mut key, mut origin, mut upgrade) = (None, None, false);
+    let mut lines = 0;
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(n) if n > 0 && line.len() < 8192 && lines < 100 => {}
+            _ => return,
+        }
+        lines += 1;
+        if line == "\r\n" || line == "\n" {
+            break;
+        }
+        if request.is_empty() {
+            request = line.clone();
+        } else if let Some((name, value)) = line.split_once(':') {
+            let value = value.trim();
+            match name.to_ascii_lowercase().as_str() {
+                "sec-websocket-key" => key = Some(value.to_owned()),
+                "origin" => origin = Some(value.to_owned()),
+                "upgrade" => upgrade = value.eq_ignore_ascii_case("websocket"),
+                _ => {}
+            }
+        }
+    }
+    let mut parts = request.split_whitespace();
+    let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let path = path.split('?').next().unwrap_or("");
+    if method != "GET" {
+        return respond(&mut stream, "405 Method Not Allowed", "text/plain", "GET only\n");
+    }
+    match path {
+        "/" => return respond(&mut stream, "200 OK", "text/html; charset=utf-8", PAGE),
+        "/gtscribe.js" => return respond(&mut stream, "200 OK", "text/javascript; charset=utf-8", CLIENT_JS),
+        "/health" => return respond(&mut stream, "200 OK", "text/plain", "ok\n"),
+        "/ws" => {}
+        _ => return respond(&mut stream, "404 Not Found", "text/plain", "not found\n"),
+    }
+    let Some(key) = key.filter(|_| upgrade) else {
+        return respond(&mut stream, "400 Bad Request", "text/plain", "WebSocket upgrade required\n");
+    };
+    if !config.allowed_origins.is_empty() && !origin.is_some_and(|o| config.allowed_origins.contains(&o)) {
+        return respond(&mut stream, "403 Forbidden", "text/plain", "origin not allowed\n");
+    }
+    if active.fetch_add(1, Ordering::SeqCst) >= config.max_sessions {
+        active.fetch_sub(1, Ordering::SeqCst);
+        return respond(&mut stream, "503 Service Unavailable", "text/plain", "too many sessions\n");
+    }
+    let _slot = Slot(active);
+    if write!(
+        stream,
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+        ws::accept_key(&key)
+    )
+    .is_err()
+    {
+        return;
+    }
+
+    let writer = Arc::new(Mutex::new(stream));
+    let send = {
+        let writer = writer.clone();
+        move |text: String| {
+            let mut w = writer.lock().unwrap_or_else(|p| p.into_inner());
+            let _ = ws::write_text(&mut *w, &text, false);
+        }
+    };
+    let mut upstream = config.upstream.clone();
+    upstream.cancel = gtscribe_core::CancelToken::new();
+    let limit = Duration::from_secs(config.max_seconds.max(1));
+    upstream.timeout = Some(upstream.timeout.map_or(limit, |t| t.min(limit)));
+    let format = config.format;
+    let on_partial = {
+        let send = send.clone();
+        move |text: &str| send(record("partial", text, format))
+    };
+    let mut session = match StreamingSession::start(upstream, on_partial) {
+        Ok(s) => s,
+        Err(e) => return send(format!("{{\"type\":\"error\",\"message\":{}}}", json_str(&e.to_string()))),
+    };
+    // Frames are read from the buffered reader (it may already hold bytes
+    // that followed the handshake); pongs go out through the shared writer.
+    struct Duplex<'a>(&'a mut BufReader<TcpStream>, &'a Mutex<TcpStream>);
+    impl Read for Duplex<'_> {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            self.0.read(b)
+        }
+    }
+    impl Write for Duplex<'_> {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.1.lock().unwrap_or_else(|p| p.into_inner()).write(b)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let outcome = loop {
+        match ws::read_message(&mut Duplex(&mut reader, &writer), true) {
+            Ok(ws::Message::Binary(pcm)) => {
+                if let Err(e) = session.write(&pcm) {
+                    break Err(e.to_string());
+                }
+            }
+            Ok(ws::Message::Text(t)) if t.trim() == "finish" => {
+                break session.finish().map(|t| t.text).map_err(|e| e.to_string());
+            }
+            // "cancel", a close frame, a dropped socket or an idle timeout.
+            _ => {
+                session.cancel();
+                return;
+            }
+        }
+    };
+    match outcome {
+        Ok(text) => send(record("final", &text, format)),
+        Err(message) => send(format!("{{\"type\":\"error\",\"message\":{}}}", json_str(&message))),
+    }
+    let mut w = writer.lock().unwrap_or_else(|p| p.into_inner());
+    let _ = ws::write_frame(&mut *w, 0x8, &[], false);
+}
+
+/// Serve connections from `listener` until the process exits.
+pub fn serve(listener: TcpListener, config: Config) {
+    let config = Arc::new(config);
+    let active = Arc::new(AtomicUsize::new(0));
+    for stream in listener.incoming().flatten() {
+        let (config, active) = (config.clone(), active.clone());
+        let _ = std::thread::Builder::new().name("gtscribe-client".into()).spawn(move || handle(stream, &config, &active));
+    }
+}

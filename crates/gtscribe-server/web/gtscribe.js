@@ -1,0 +1,104 @@
+// Browser client for gtscribe-server. No dependencies.
+//
+//   const session = await Gtscribe.start({
+//     url: "wss://forum.example/gtscribe/ws",
+//     onPartial: (text) => { box.value = text; },   // replaces the draft
+//   });
+//   const text = await session.finish();            // or session.cancel()
+//
+// Captures the microphone, converts to 16 kHz mono 16-bit PCM in an
+// AudioWorklet and streams it to the relay.
+(function (root) {
+  "use strict";
+
+  const WORKLET = `
+    class GtscribeCapture extends AudioWorkletProcessor {
+      constructor(options) {
+        super();
+        this.ratio = sampleRate / 16000;
+        this.position = 0;
+        this.pending = [];
+      }
+      process(inputs) {
+        const input = inputs[0] && inputs[0][0];
+        if (!input) return true;
+        // Linear-interpolating resampler to 16 kHz.
+        const data = this.carry ? Float32Array.of(this.carry, ...input) : input;
+        let i = this.position;
+        for (; i + 1 < data.length; i += this.ratio) {
+          const k = Math.floor(i), f = i - k;
+          const s = data[k] * (1 - f) + data[k + 1] * f;
+          this.pending.push(Math.max(-32768, Math.min(32767, Math.round(s * 32767))));
+        }
+        this.position = i - (data.length - 1);
+        this.carry = data[data.length - 1];
+        if (this.pending.length >= 800) {              // 50 ms
+          const out = new Int16Array(this.pending);
+          this.pending = [];
+          this.port.postMessage(out.buffer, [out.buffer]);
+        }
+        return true;
+      }
+    }
+    registerProcessor("gtscribe-capture", GtscribeCapture);`;
+
+  async function start(options) {
+    const onPartial = options.onPartial || function () {};
+    const stream = options.stream || await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    const socket = new WebSocket(options.url);
+    socket.binaryType = "arraybuffer";
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve;
+      socket.onerror = () => reject(new Error("cannot reach the speech relay"));
+    });
+
+    const context = new (root.AudioContext || root.webkitAudioContext)();
+    const module = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+    await context.audioWorklet.addModule(module);
+    URL.revokeObjectURL(module);
+    const source = context.createMediaStreamSource(stream);
+    const node = new AudioWorkletNode(context, "gtscribe-capture");
+    node.port.onmessage = (event) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(event.data);
+    };
+    source.connect(node);
+
+    let settle;
+    const done = new Promise((resolve, reject) => { settle = { resolve, reject }; });
+    done.catch(() => {});
+    socket.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.type === "partial") onPartial(message.text, message);
+      else if (message.type === "final") settle.resolve(message.text);
+      else if (message.type === "error") settle.reject(new Error(message.message));
+    };
+    socket.onclose = () => settle.reject(new Error("speech session closed"));
+
+    function stopCapture() {
+      source.disconnect();
+      node.port.onmessage = null;
+      if (!options.stream) stream.getTracks().forEach((track) => track.stop());
+      context.close();
+    }
+
+    return {
+      // Stop listening and resolve with the final text.
+      finish() {
+        stopCapture();
+        if (socket.readyState === WebSocket.OPEN) socket.send("finish");
+        return done.finally(() => socket.close());
+      },
+      // Abort; nothing more is delivered.
+      cancel() {
+        stopCapture();
+        if (socket.readyState === WebSocket.OPEN) socket.send("cancel");
+        socket.close();
+      },
+      result: done,
+    };
+  }
+
+  root.Gtscribe = { start };
+})(typeof window !== "undefined" ? window : globalThis);
