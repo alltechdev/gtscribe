@@ -237,6 +237,7 @@ fn decode(src: &mut dyn Read, opts: &Options, emitter: &Emitter<'_>) -> Result<D
     let capture = &opts.capture;
     let mut decoder = wire::ResultDecoder::new();
     decoder.settled_words = opts.settled_words.clone();
+    decoder.audio_micros = opts.audio_micros.clone();
     let r = wire::read_results_into(src, &mut decoder, &mut |t| emitter.emit(t));
     with_capture(capture, |c| c.unused_fields.extend(decoder.unused_fields.iter().copied()));
     r.map(|text| (text, std::mem::take(&mut decoder.segments)))
@@ -276,6 +277,12 @@ pub struct Options {
     /// (they rarely change again; the words after them often do). An
     /// application can show the two parts differently.
     pub settled_words: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+    /// When set, it holds, each time the partial callback runs, how far into
+    /// the audio that partial reaches, in microseconds from the first
+    /// sample. With audio sent as it is spoken, the time since the first
+    /// sample went out minus this is how far recognition is behind the
+    /// speaker.
+    pub audio_micros: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     /// When set, the raw exchange is recorded here (see [`Capture`]).
     pub capture: Option<std::sync::Arc<std::sync::Mutex<Capture>>>,
     /// Configuration values and request paths (locale, client metadata...).
@@ -302,6 +309,7 @@ impl Default for Options {
             down_ready_timeout: Duration::from_secs(5),
             trailing_silence: Duration::from_millis(500),
             settled_words: None,
+            audio_micros: None,
             capture: None,
             profile: wire::Profile::default(),
             fallback_profiles: Vec::new(),

@@ -35,6 +35,20 @@ The corpus is literary prose read aloud, which is harder for a
 voice-search recognizer than dictation or commands, so this is a
 conservative baseline rather than a best case.
 
+## LibriSpeech test-other (harder recordings)
+
+The speakers and recordings the corpus authors found harder: 2,582 clips,
+4.7 hours, sent at full speed, 4 December 2026. One session failed (the
+development machine's proxy refused a connection). Raw results:
+[evidence/librispeech-test-other.jsonl](evidence/librispeech-test-other.jsonl).
+
+| Group | Clips | Words | WER | Exactly right |
+|---|---|---|---|---|
+| under 5 s | 1,233 | 11,097 | 17.17 % | 36.9 % |
+| 5–15 s | 1,187 | 27,239 | 13.66 % | 15.3 % |
+| over 15 s | 161 | 8,128 | 13.95 % | 3.7 % |
+| **all** | **2,581** | **46,464** | **14.55 %** | **24.9 %** |
+
 ## FLEURS en_us test (read Wikipedia sentences)
 
 647 clips, 1.8 hours, sent at full speed, 4 December 2026; 0 failures.
@@ -212,7 +226,6 @@ error is words left out, not words heard wrong.
 
 ## Not measured yet
 
-- LibriSpeech test-other (run in progress)
 - Real-time (paced) sending compared with full speed
 - Numbers, dates and names as a category of their own
 - Languages written without spaces

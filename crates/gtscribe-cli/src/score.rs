@@ -261,6 +261,27 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
             Some("speaker") => id.split('-').next().unwrap_or("").to_owned(),
             Some("tag") => tag.to_owned(),
             Some("length") => if seconds < 5.0 { "<5s" } else if seconds < 15.0 { "5-15s" } else { ">15s" }.to_owned(),
+            // The service's own confidence (`bench --segments`), weighted by
+            // segment length: does it tell good results from bad ones?
+            Some("confidence") => {
+                let (mut sum, mut words) = (0.0, 0usize);
+                for s in v["segments"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+                    if let (Some(c), Some(t)) = (s["confidence"].as_f64(), s["text"].as_str()) {
+                        let n = t.split_whitespace().count();
+                        sum += c * n as f64;
+                        words += n;
+                    }
+                }
+                match (words > 0).then(|| sum / words as f64) {
+                    None => "confidence unknown",
+                    Some(c) if c >= 0.97 => "confidence 0.97 and up",
+                    Some(c) if c >= 0.95 => "confidence 0.95-0.97",
+                    Some(c) if c >= 0.92 => "confidence 0.92-0.95",
+                    Some(c) if c >= 0.88 => "confidence 0.88-0.92",
+                    Some(_) => "confidence below 0.88",
+                }
+                .to_owned()
+            }
             _ => String::new(),
         };
         for name in [key.as_str(), "all"] {

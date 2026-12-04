@@ -425,6 +425,9 @@ pub struct ResultDecoder {
     /// at its start that the service marks as settled: committed segments
     /// and the settled part of the current draft. The rest may still change.
     pub settled_words: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+    /// When set, receives before each partial result how far into the
+    /// audio it reaches, in microseconds (when the service says).
+    pub audio_micros: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     empty_frames: u32,
     /// Response fields this decoder does not use, as (nesting level, field
     /// number, wire type). Level 0 is the frame, 1 the recognition envelope,
@@ -506,8 +509,12 @@ impl ResultDecoder {
                 // The service marks each token of a draft as settled (0.9)
                 // or still open to change (0.01); the settled ones come first.
                 let (mut settled_draft, mut open) = (0, false);
+                // How far into the audio this result reaches.
+                let mut reaches = self.segments.last().and_then(|s| s.end).map(|d| d.as_micros() as u64);
                 for partial in blobs(&result, 4) {
-                    for token in blobs(&fields(partial)?, 1) {
+                    let partial = fields(partial)?;
+                    reaches = varint_field(&partial, 3).or(reaches);
+                    for token in blobs(&partial, 1) {
                         let token = fields(token)?;
                         draft.push_str(&first_text(&token, 1)?);
                         open |= !double_field(&token, 2).is_some_and(|stability| stability >= 0.5);
@@ -529,6 +536,9 @@ impl ResultDecoder {
                 if !text.is_empty() {
                     if let Some(shared) = &self.settled_words {
                         shared.store(settled_words, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    if let (Some(shared), Some(micros)) = (&self.audio_micros, reaches) {
+                        shared.store(micros, std::sync::atomic::Ordering::SeqCst);
                     }
                     on_partial(&text)?;
                 }

@@ -120,6 +120,7 @@ to place sentence ends and commas. The same modes undo capitals the recognizer p
 | | |
 |---|---|
 | Read audiobooks (LibriSpeech test-clean, 2,620 clips) | 6.4 % word error rate |
+| Harder recordings (LibriSpeech test-other, 2,581 clips) | 14.6 % |
 | Read Wikipedia sentences (FLEURS en_us, 647 clips) | 9.9 % |
 | Conversation, 16 accent groups (EdAcc, 1,373 segments) | 33.6 %, mostly fillers and repeats left out |
 | Single command words (Speech Commands, 1,022 clips) | 65 % recognized |

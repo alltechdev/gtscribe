@@ -59,9 +59,10 @@ usage:
       --locale L     recognition locale for every clip (default en_US)
       --segments     also record the segments of each result (times,
                      confidence, other readings)
-      --partials     also record every partial result and when it arrived
+      --partials     also record every partial result: when it arrived
                      (seconds since the clip started, like the other times;
-                     audio_start_s is when its first audio was sent)
+                     audio_start_s is when its first audio was sent), its
+                     text, and how far into the audio it reaches (seconds)
   gtscribe canary <audio.pcm> --expect TEXT [--evidence DIR] [--known FILE] [--timeout SECONDS]
       Check that the service still behaves as this client expects: transcribe
       known audio live and compare with the expected text. Prints one JSON
@@ -71,7 +72,7 @@ usage:
       response fields already seen (one line each: level number wiretype);
       fields not in it are reported as new_fields.
       Exit: 0 ok, 3 the service appears to have changed, 4 network problem.
-  gtscribe score <manifest.tsv> <results.jsonl> [--by speaker|length|tag] [--worst N] [--confusions N]
+  gtscribe score <manifest.tsv> <results.jsonl> [--by speaker|length|tag|confidence] [--worst N] [--confusions N]
       Word error rate of bench results against the manifest's third column.
 ";
 
@@ -501,6 +502,9 @@ fn bench(args: &[String]) -> ExitCode {
                 if let Some(l) = &locale {
                     options.profile.locale = l.clone();
                 }
+                // How far into the audio each partial reaches, for --partials.
+                let reach = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
+                options.audio_micros = Some(reach.clone());
                 let start = Instant::now();
                 let mut first = None;
                 let mut partials = 0u32;
@@ -513,7 +517,11 @@ fn bench(args: &[String]) -> ExitCode {
                             let t = start.elapsed().as_secs_f64();
                             first.get_or_insert(t);
                             if keep_partials {
-                                kept.push(format!("[{t:.3}, {}]", json_str(text)));
+                                // Time it arrived, the text, and how far into the audio it reaches.
+                                match reach.load(std::sync::atomic::Ordering::SeqCst) {
+                                    u64::MAX => kept.push(format!("[{t:.3}, {}]", json_str(text))),
+                                    micros => kept.push(format!("[{t:.3}, {}, {:.2}]", json_str(text), micros as f64 / 1e6)),
+                                }
                             }
                         }),
                     ),
