@@ -194,13 +194,14 @@ delivered to the app.
 | [x] | Paced file, exact transcript, partials | L `live_paced_file` (11.5 s, 24 partials) |
 | [x] | Unpaced file | L `live_unpaced_file` (2.5 s) |
 | [x] | Two seconds of digital silence completes with empty text | L `live_silence_completes_with_empty_text` |
-| [ ] | No audio at all (header + end marker only) | |
-| [ ] | Very short audio (100 ms, 300 ms) | |
+| [x] | No audio at all (header + end marker only): completes with empty text | L `live_no_audio_at_all` |
+| [x] | Very short audio (20, 100, 300 ms cut from speech): completes, empty text | L `live_very_short_audio` |
 | [ ] | Audio longer than 30 s and longer than 60 s on the continuous path | |
-| [ ] | Long silence in the middle of speech | |
+| [x] | 8 s of silence between two utterances: both transcribed, session stays open | L `live_long_silence_in_the_middle_of_speech` |
 | [x] | Several sessions in parallel | Java `LiveTest` (4 at once); `bench` runs 8 at once |
-| [ ] | Many sessions back to back (rate limiting behaviour) | |
-| [ ] | Slow network (throttled upload) | |
+| [x] | 60 sessions back to back (30 with retry off: 0 dropped; 30 with retry on) | L `live_many_sessions_back_to_back` |
+| [x] | Audio arriving at half real-time speed (22 s for 11 s of audio) | L `live_slow_uplink_half_real_time` |
+| [x] | Whole recording in one write, then finish | L `live_one_big_write_then_finish` |
 | [ ] | Connection dropped mid-session | |
 
 ## 3. Speech corpus and accuracy measurement
@@ -240,8 +241,15 @@ reference transcripts, with every transcript retained as evidence.
 Local, after recognition. Target: lowest measured error on the corpus, with
 recognized words never changed by punctuation.
 
-- [ ] Port the deterministic formatter (capitalization, spoken commands,
-      protected spans: emails, URLs, code, decimals) with the 26 retained cases
+- [x] Deterministic formatter in Rust (`gtscribe-text`): capitalization,
+      pronoun "I", spoken commands, literal-word prefix, protected spans
+      (inline code, URLs, emails, decimals), abbreviations. Matches 1,930
+      reference vectors from 386 inputs; 20,000 random inputs never panic;
+      formatting without commands never changes the word sequence.
+      Two deliberate differences from the reference, both documented in the
+      tests: combining marks stay inside their word, and letters whose
+      capital is several characters (ß) are left alone.
+- [ ] Formatter wired into the CLI, C and JNI interfaces (text modes)
 - [ ] Punctuation model in Rust (sherpa-onnx CT-Transformer through its C
       API), with the word-sequence guard
 - [ ] Punctuation test set: statements, questions, exclamations, lists,
@@ -343,6 +351,10 @@ quickly, capture evidence, and make most fixes shippable as data.
 - [ ] Scheduled canary that opens/updates/closes one GitHub issue
 - [ ] Fallback profiles tried in order
 - [ ] Runbook `docs/api-drift.md`
+- [~] History of past changes: [docs/api-history.md](docs/api-history.md).
+      First finding: paths, framing and field numbers match a March 2016
+      capture, so the protocol has been stable for 10+ years with only
+      additive changes. More dated data points still to collect.
 
 ## 11. Deferred
 
