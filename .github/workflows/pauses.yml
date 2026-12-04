@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build --release -p gtscribe-cli && cargo build --release -p gtscribe-punct --example pauses
+        run: cargo build --release -p gtscribe-cli -p gtscribe-tools && cargo build --release -p gtscribe-punct --example pauses
       # openslr.org is slow (about 8 minutes for test-clean).
       - uses: actions/cache@v4
         with:
@@ -40,7 +40,7 @@ jobs:
           tar xzf test-clean.tar.gz
           mkdir pc && tar xzf pc.tar.gz -C pc
           find pc -type f | head -20
-          python3 -I ../scripts/prepare-pause-data.py pc LibriSpeech/test-clean ../clips "${{ inputs.clips || '400' }}"
+          ../target/release/gtscribe-tools pause-data pc LibriSpeech/test-clean ../clips "${{ inputs.clips || '400' }}"
           # Every punctuated, cased test-clean reference, for scoring casing
           # against recognizer output recorded elsewhere.
           find pc -type f -name '*test-clean*.json' -exec cat {} + > ../librispeech-pc-test-clean.jsonl
@@ -52,7 +52,7 @@ jobs:
       - name: Pauses as a punctuation signal
         run: |
           for lag in 0 0.2; do
-            python3 -I scripts/pause-clips.py results.jsonl clips/manifest.tsv clips/levels.jsonl $lag > clips-$lag.tsv
+            target/release/gtscribe-tools pause-clips results.jsonl clips/manifest.tsv clips/levels.jsonl $lag > clips-$lag.tsv
             target/release/examples/pauses clips-$lag.tsv | tee -a summary.txt
           done
       # Artifacts are not reachable from every machine that analyses them;

@@ -151,7 +151,7 @@ impl Packed {
 }
 
 // Words that written English almost never capitalizes inside a sentence,
-// and words it almost always does (data/*.txt, from scripts/case-words.py).
+// and words it almost always does (data/*.txt, from `gtscribe-tools case-words`).
 include!(concat!(env!("OUT_DIR"), "/case_words.rs"));
 
 /// The recognizer sometimes capitalizes ordinary words inside a sentence

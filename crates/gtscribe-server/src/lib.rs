@@ -218,11 +218,15 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let (format, punctuate, grammar) = (config.format, config.punctuate, config.grammar);
     // The last partial as shown to the client, for the error record.
     let shown = Arc::new(Mutex::new(None::<String>));
+    let live = Arc::new(Mutex::new(gtscribe_auto::LivePunctuator::new()));
     let on_partial = {
-        let (send, shown) = (send.clone(), shown.clone());
-        let mut live = gtscribe_auto::LivePunctuator::new();
+        let (send, shown, live) = (send.clone(), shown.clone(), live.clone());
         move |raw: &str| {
-            let text = if punctuate { live.partial(raw) } else { partial_text(raw, format, grammar) };
+            let text = if punctuate {
+                live.lock().unwrap_or_else(|p| p.into_inner()).partial(raw)
+            } else {
+                partial_text(raw, format, grammar)
+            };
             let record = if format || punctuate || grammar {
                 format!("{{\"type\":\"partial\",\"raw_text\":{},\"text\":{}}}", json_str(raw), json_str(&text))
             } else {
@@ -255,11 +259,26 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
             Ok(())
         }
     }
+    // Pauses in the speech tell the punctuator where sentences and clauses
+    // end. They belong to the words on screen only while audio arrives as
+    // it is spoken; a client that uploads a recording faster than that gets
+    // punctuation from the text alone.
+    let mut detector = gtscribe_core::PauseDetector::new();
+    let (started, mut received) = (std::time::Instant::now(), 0usize);
     let outcome = loop {
         match ws::read_message(&mut Duplex(&mut reader, &writer), true) {
             Ok(ws::Message::Binary(pcm)) => {
                 if let Err(e) = session.write(&pcm) {
                     break Err(e.to_string());
+                }
+                if punctuate {
+                    received += pcm.len();
+                    let live_audio = received as f64 / 32_000.0 <= started.elapsed().as_secs_f64() * 1.5 + 1.0;
+                    for pause in detector.push(&pcm) {
+                        if live_audio {
+                            live.lock().unwrap_or_else(|p| p.into_inner()).pause(pause.length.as_secs_f32());
+                        }
+                    }
                 }
                 // The speaker stopped: deliver the final result unasked.
                 if session.speech_ended() {
@@ -277,6 +296,11 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         }
     };
     match outcome {
+        Ok(raw) if punctuate => {
+            let text = live.lock().unwrap_or_else(|p| p.into_inner()).finish(&raw);
+            let text = if grammar { gtscribe_grammar::correct(&text).0 } else { text };
+            send(format!("{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}", json_str(&raw), json_str(&text)))
+        }
         Ok(text) => send(record("final", &text, format, punctuate, grammar)),
         Err(message) => {
             let partial = shown.lock().unwrap_or_else(|p| p.into_inner()).take();

@@ -1,0 +1,13 @@
+[package]
+name = "gtscribe-tools"
+description = "Data preparation and scoring tools used to build and measure gtscribe's text models"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "gtscribe-tools"
+path = "src/main.rs"

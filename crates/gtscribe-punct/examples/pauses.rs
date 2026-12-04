@@ -5,7 +5,7 @@
 //! Each line: id, the recognizer's words, the silence in seconds after each
 //! word, and the reference mark after each word (`_` none, `,` `.` `?`),
 //! the last three as space-separated lists of the same length. The lines
-//! come from live sessions (scripts/pause-clips.py). Weights are fitted on
+//! come from live sessions (`gtscribe-tools pause-clips`). Weights are fitted on
 //! the clips at even positions and scored on the others; given on the
 //! command line, they are only scored.
 use gtscribe_punct::{english, Mark, Model, PauseWeights};

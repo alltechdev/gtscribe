@@ -201,7 +201,7 @@ How often each mark follows a pause of a given length (all 400): after
 less than 0.1 s, 3 % of words take a comma; after 0.3–0.5 s, 44 %; after
 0.5–0.8 s, 52 %. Giving the pause to the words shown when it ends worked
 better than waiting 0.2 s for more partials. Reproduce with
-`scripts/pause-clips.py` and `cargo run --release -p gtscribe-punct
+`gtscribe-tools pause-clips` and `cargo run --release -p gtscribe-punct
 --example pauses`; the workflow prints its data into the log.
 
 The CLI uses it with `--text-mode auto` when audio goes out at speaking
@@ -223,10 +223,10 @@ never capitalizes there, unless the word starts a sentence or stands next
 to another capitalized word (names and titles: "Will Smith", "The Matrix"),
 and capitalizes words that are all but always capitalized ("americans",
 "monday", "paris"). The word lists (`crates/gtscribe-auto/data`, 21,346 and
-9,355 words) come from `scripts/case-words.py` over the training text; they
+9,355 words) come from `gtscribe-tools case-words` over the training text; they
 are packed at build time (169 KB in the binary) and searched in place.
 
-Scored with `scripts/score-formatting.py` on the 2,417 recorded LibriSpeech
+Scored with `gtscribe-tools score-formatting` on the 2,417 recorded LibriSpeech
 test-clean transcripts that have LibriSpeech-PC references: wrong capitals
 inside a sentence fell from 6.01 % to 5.48 % of words (2,557 to 2,331),
 missing ones stayed at 1.2 %. On correctly written held-out text it changes
