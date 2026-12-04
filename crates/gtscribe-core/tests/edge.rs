@@ -68,6 +68,19 @@ fn chunked_body<R: BufRead>(r: &mut R) -> Vec<u8> {
     }
 }
 
+/// Take one from a counter unless it is at zero.
+fn take_one(left: &std::sync::atomic::AtomicUsize) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    let mut now = left.load(SeqCst);
+    while now > 0 {
+        match left.compare_exchange(now, now - 1, SeqCst, SeqCst) {
+            Ok(_) => return true,
+            Err(seen) => now = seen,
+        }
+    }
+    false
+}
+
 fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, head_read: std::sync::mpsc::Sender<()>) {
     let mut r = BufReader::new(stream);
     let mut first = String::new();
@@ -96,12 +109,10 @@ fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, 
     };
     let mut act = if is_up { up } else { down };
     if let Act::First(left, first, then) = act {
-        use std::sync::atomic::Ordering::SeqCst;
-        act = if left.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() { *first } else { *then };
+        act = if take_one(&left) { *first } else { *then };
     }
     if let Act::Flaky(left, then) = act {
-        use std::sync::atomic::Ordering::SeqCst;
-        if left.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() {
+        if take_one(&left) {
             return; // dropping the stream closes the connection
         }
         act = *then;

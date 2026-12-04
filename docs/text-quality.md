@@ -44,6 +44,13 @@ works on them, not how often lists in real dictation match it. On the 85,493 hel
 below it changes little, in the right direction: comma precision 60.5 % to
 60.7 %, recall 22.1 % to 22.3 %, the share exactly right unchanged (31.1 %).
 
+The held-out column was not rerun on the same 41,524 utterances after the
+list rule. The copy of those five sources on the development machine now
+cuts into 43,825 utterances (1.10 million words); on it the current model
+with the rule gets 35.8 % exactly right, sentence end F1 81.1 %, question
+mark F1 73.3 %, comma F1 38.6 % (precision 62.1 %, recall 28.0 %), at 2.3
+microseconds per word.
+
 Category set, current model:
 
 | Category | Cases | Exactly right | Sentence ends right |
