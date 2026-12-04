@@ -362,10 +362,54 @@ fn first_text(message: &[Field<'_>], number: u32) -> Result<String> {
     }
 }
 
+/// One stretch of speech the service committed as a unit. It closes a
+/// segment where the speaker pauses, so the gap between one segment's end
+/// and the next one's start is the length of that pause.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Segment {
+    pub text: String,
+    /// Where the segment starts and ends in the audio sent.
+    pub start: Option<std::time::Duration>,
+    pub end: Option<std::time::Duration>,
+    /// The service's confidence in `text`, 0 to 1.
+    pub confidence: Option<f32>,
+    /// Other readings the service considered, most likely first.
+    pub alternatives: Vec<Alternative>,
+}
+
+/// Another reading of a [`Segment`].
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Alternative {
+    pub text: String,
+    pub confidence: Option<f32>,
+}
+
+/// At most this many other readings are kept per segment.
+pub const MAX_ALTERNATIVES: usize = 16;
+
+fn varint_field(message: &[Field<'_>], number: u32) -> Option<u64> {
+    message.iter().find_map(|f| match f.value {
+        Value::Varint(v) if f.number == number && f.wire == 0 => Some(v),
+        _ => None,
+    })
+}
+
+fn float_field(message: &[Field<'_>], number: u32) -> Option<f32> {
+    message.iter().find_map(|f| match f.value {
+        Value::Bytes(b) if f.number == number && f.wire == 5 && b.len() == 4 => {
+            Some(f32::from_le_bytes([b[0], b[1], b[2], b[3]])).filter(|v| v.is_finite())
+        }
+        _ => None,
+    })
+}
+
 /// Incremental response decoder: feed it complete frame payloads.
 #[derive(Debug, Default)]
 pub struct ResultDecoder {
     committed: Vec<String>,
+    /// The committed segments with their times, confidence and other
+    /// readings; `committed_text` is their texts joined with spaces.
+    pub segments: Vec<Segment>,
     empty_frames: u32,
     /// Response fields this decoder does not use, as (nesting level, field
     /// number, wire type). Level 0 is the frame, 1 the recognition envelope,
@@ -413,12 +457,33 @@ impl ResultDecoder {
                 note(2, &result, &[3, 4]);
                 for segment in blobs(&result, 3) {
                     let segment = fields(segment)?;
-                    note(3, &segment, &[3]);
-                    if let Some(first) = blobs(&segment, 3).first() {
-                        let text = first_text(&fields(first)?, 1)?;
+                    note(3, &segment, &[1, 2, 3]);
+                    let readings = blobs(&segment, 3);
+                    if let Some(first) = readings.first() {
+                        let first = fields(first)?;
+                        let text = first_text(&first, 1)?;
                         let text = text.trim();
                         if !text.is_empty() {
                             self.committed.push(text.to_owned());
+                            // Times, confidence and other readings are extras:
+                            // whatever is missing or malformed is left out.
+                            let micros = |n| varint_field(&segment, n).map(std::time::Duration::from_micros);
+                            let alternatives = readings[1..]
+                                .iter()
+                                .take(MAX_ALTERNATIVES)
+                                .filter_map(|r| {
+                                    let r = fields(r).ok()?;
+                                    let text = first_text(&r, 1).ok()?.trim().to_owned();
+                                    (!text.is_empty()).then(|| Alternative { text, confidence: float_field(&r, 2) })
+                                })
+                                .collect();
+                            self.segments.push(Segment {
+                                text: text.to_owned(),
+                                start: micros(1),
+                                end: micros(2),
+                                confidence: float_field(&first, 2),
+                                alternatives,
+                            });
                         }
                     }
                 }

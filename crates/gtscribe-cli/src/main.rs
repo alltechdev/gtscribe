@@ -30,6 +30,8 @@ usage:
                      back, the final result is punctuated in full)
       --grammar      also fix certain grammar slips in the final result
                      (they was -> they were); needs a --text-mode
+      --details      add the segments to the final record: where each is in
+                     the audio, its confidence and the other readings
       --identifier   never rewrite the text (codes, identifiers)
       --stats        report peak memory and CPU time on stderr (Linux, Android)
       --auto-stop S  with '-': stop by itself once speech is followed by S
@@ -46,7 +48,7 @@ usage:
                      fallback profiles, tried in order if the service rejects
                      the one before; the final line then names the one used
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS] [--partials]
-                 [--retries N] [--locale L] [--trailing-silence S]
+                 [--retries N] [--locale L] [--trailing-silence S] [--segments]
       Transcribe many PCM files live and record text and timings.
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
       to the manifest. One JSON line per clip is appended to the results:
@@ -55,6 +57,8 @@ usage:
       --retries N    automatic retries per clip (default 2)
       --trailing-silence S   as for transcribe
       --locale L     recognition locale for every clip (default en_US)
+      --segments     also record the segments of each result (times,
+                     confidence, other readings)
       --partials     also record every partial result and when it arrived
                      (seconds since the clip started, like the other times;
                      audio_start_s is when its first audio was sent)
@@ -207,6 +211,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut locale = None;
     let mut auto_stop = None;
     let mut trailing = None;
+    let mut details = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -243,6 +248,7 @@ fn transcribe(args: &[String]) -> ExitCode {
                 _ => return usage_error("--text-mode needs raw, sentences, commands or auto"),
             },
             "--grammar" => grammar = true,
+            "--details" => details = true,
             "--timeout" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
                 Some(s) if s.is_finite() && s > 0.0 => timeout = Some(Duration::from_secs_f64(s)),
                 _ => return usage_error("--timeout needs a positive number of seconds"),
@@ -392,11 +398,40 @@ fn transcribe(args: &[String]) -> ExitCode {
             } else {
                 text_fields(&t.text, mode, identifier, grammar)
             };
-            println!("{{\"type\": \"final\", {time}{used}\"channel\": \"{}\", {fields}}}", t.channel.as_str());
+            let confidence = t.confidence().map_or(String::new(), |c| format!(", \"confidence\": {c:.3}"));
+            let detail = if details { format!(", \"segments\": {}", segments_json(&t)) } else { String::new() };
+            println!("{{\"type\": \"final\", {time}{used}\"channel\": \"{}\", {fields}{confidence}{detail}}}", t.channel.as_str());
             ExitCode::SUCCESS
         }
         Err(e) => fail(&e),
     }
+}
+
+/// The segments of a transcript as JSON: start and end in seconds of audio,
+/// confidence, text and the other readings (text and confidence).
+fn segments_json(t: &gtscribe_core::Transcript) -> String {
+    let seconds = |d: Option<Duration>| d.map_or("null".to_owned(), |d| format!("{:.2}", d.as_secs_f64()));
+    let number = |c: Option<f32>| c.map_or("null".to_owned(), |c| format!("{c:.3}"));
+    let items: Vec<String> = t
+        .segments
+        .iter()
+        .map(|s| {
+            let others: Vec<String> = s
+                .alternatives
+                .iter()
+                .map(|a| format!("{{\"text\": {}, \"confidence\": {}}}", json_str(&a.text), number(a.confidence)))
+                .collect();
+            format!(
+                "{{\"start_s\": {}, \"end_s\": {}, \"confidence\": {}, \"text\": {}, \"alternatives\": [{}]}}",
+                seconds(s.start),
+                seconds(s.end),
+                number(s.confidence),
+                json_str(&s.text),
+                others.join(", ")
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(", "))
 }
 
 fn bench(args: &[String]) -> ExitCode {
@@ -405,12 +440,14 @@ fn bench(args: &[String]) -> ExitCode {
     let mut retries = 2u32;
     let mut trailing = Options::default().trailing_silence;
     let mut locale: Option<String> = None;
+    let mut keep_segments = false;
     let mut keep_partials = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--paced" => paced = true,
             "--partials" => keep_partials = true,
+            "--segments" => keep_segments = true,
             "--locale" => match it.next() {
                 Some(l) if !l.is_empty() => locale = Some(l.clone()),
                 _ => return usage_error("--locale needs a value such as en_GB"),
@@ -521,7 +558,12 @@ fn bench(args: &[String]) -> ExitCode {
                     line.push_str(&format!(", \"partial_times\": [{}]", kept.join(", ")));
                 }
                 match &result {
-                    Ok(t) => line.push_str(&format!(", \"channel\": \"{}\", \"text\": {}}}", t.channel.as_str(), json_str(&t.text))),
+                    Ok(t) => {
+                        if keep_segments {
+                            line.push_str(&format!(", \"segments\": {}", segments_json(&t)));
+                        }
+                        line.push_str(&format!(", \"channel\": \"{}\", \"text\": {}}}", t.channel.as_str(), json_str(&t.text)))
+                    }
                     Err(e) => {
                         *failures.lock().unwrap() += 1;
                         line.push_str(&format!(", \"class\": \"{}\", \"error\": {}}}", e.drift_class(), json_str(&e.to_string())));

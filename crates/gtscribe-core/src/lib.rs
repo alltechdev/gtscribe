@@ -20,6 +20,7 @@ pub mod vad;
 pub mod wire;
 
 pub use client::{build_request, new_request_id, preconnect, recognize, Capture, Channel, Options, StreamingSession, Transcript};
+pub use wire::{Alternative, Segment};
 pub use control::CancelToken;
 pub use error::{Error, Result};
 pub use http::{Endpoint, Proxy, PRECONNECT_MAX_IDLE};

@@ -452,3 +452,107 @@ fn profile_sets_trailing_silence() {
     assert_eq!(Profile::parse("trailing_silence = 0").unwrap().trailing_silence, Some(Duration::ZERO));
     assert_eq!(Profile::parse("trailing_silence = 1.5  # seconds").unwrap().trailing_silence, Some(Duration::from_millis(1500)));
 }
+
+#[test]
+fn segments_carry_times_confidence_and_other_readings() {
+    use gtscribe_core::wire::{read_results_into, ResultDecoder};
+    let mut decoder = ResultDecoder::new();
+    let text = read_results_into(&mut io::Cursor::new(fixture("public-jfk-response.bin")), &mut decoder, &mut |_| Ok(())).unwrap();
+    let s = &decoder.segments;
+    eprintln!("{:?}", s.iter().map(|s| (&s.text, s.start, s.end, s.confidence, s.alternatives.len())).collect::<Vec<_>>());
+    assert_eq!(s.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" "), text);
+    assert!(s.len() >= 2);
+    for (i, seg) in s.iter().enumerate() {
+        let (start, end) = (seg.start.unwrap(), seg.end.unwrap());
+        assert!(start < end, "{seg:?}");
+        if i > 0 {
+            assert!(start >= s[i - 1].end.unwrap());
+        }
+        let c = seg.confidence.unwrap();
+        assert!((0.5..=1.0).contains(&c), "{c}");
+        assert!(!seg.alternatives.is_empty() && seg.alternatives.len() <= gtscribe_core::wire::MAX_ALTERNATIVES);
+        assert!(seg.alternatives.iter().all(|a| !a.text.is_empty() && a.text != seg.text));
+    }
+    // The recording is 11 s long.
+    assert!(s.last().unwrap().end.unwrap() < std::time::Duration::from_secs(12));
+}
+
+fn fixed32(n: u64, bytes: [u8; 4]) -> Vec<u8> {
+    let mut v = Vec::new();
+    put_varint(&mut v, (n << 3) | 5);
+    v.extend_from_slice(&bytes);
+    v
+}
+
+#[test]
+fn segment_extras_are_optional_and_never_an_error() {
+    use gtscribe_core::wire::{read_results_into, ResultDecoder, Segment};
+    use std::time::Duration;
+    let reading = |text: &str, extra: Vec<u8>| {
+        let mut r = blob(1, text.as_bytes());
+        r.extend(extra);
+        blob(3, &r)
+    };
+    // A segment with everything, one with nothing but text, one whose
+    // extras have the wrong types, and one with far too many readings.
+    let mut full = integer(1, 170_000);
+    full.extend(integer(2, 2_690_000));
+    full.extend(reading(" hello there", fixed32(2, 0.9f32.to_le_bytes())));
+    full.extend(reading("hello their", fixed32(2, 0.4f32.to_le_bytes())));
+    full.extend(reading("  ", Vec::new()));
+    let bare = reading("general", Vec::new());
+    let mut odd = blob(1, b"start as bytes");
+    odd.extend(fixed32(2, [0, 0, 0xc0, 0x7f]));
+    odd.extend(reading("kenobi", integer(2, 7)));
+    let mut many = reading("x", Vec::new());
+    for i in 0..40 {
+        many.extend(reading(&format!("y{i}"), Vec::new()));
+    }
+    let mut result = Vec::new();
+    for segment in [full, bare, odd, many] {
+        result.extend(blob(3, &segment));
+    }
+    let mut message = blob(1_253_625, &blob(1, &result));
+    message.extend(integer(1, 1));
+    let mut decoder = ResultDecoder::new();
+    let text = read_results_into(&mut io::Cursor::new(frame(&message).unwrap()), &mut decoder, &mut |_| Ok(())).unwrap();
+    assert_eq!(text, "hello there general kenobi x");
+    let s = &decoder.segments;
+    assert_eq!(s.len(), 4);
+    assert_eq!((s[0].start, s[0].end, s[0].confidence), (Some(Duration::from_micros(170_000)), Some(Duration::from_micros(2_690_000)), Some(0.9)));
+    assert_eq!(s[0].alternatives.len(), 1);
+    assert_eq!((s[0].alternatives[0].text.as_str(), s[0].alternatives[0].confidence), ("hello their", Some(0.4)));
+    assert_eq!(s[1], Segment { text: "general".into(), ..Segment::default() });
+    assert_eq!((s[2].start, s[2].end, s[2].confidence), (None, None, None));
+    assert_eq!(s[3].alternatives.len(), gtscribe_core::wire::MAX_ALTERNATIVES);
+}
+
+#[test]
+fn pauses_and_confidence_come_from_the_segments() {
+    use gtscribe_core::wire::Segment;
+    use gtscribe_core::{Channel, Transcript};
+    use std::time::Duration;
+    let seg = |text: &str, start: u64, end: u64, c: f32| Segment {
+        text: text.into(),
+        start: Some(Duration::from_millis(start)),
+        end: Some(Duration::from_millis(end)),
+        confidence: Some(c),
+        alternatives: Vec::new(),
+    };
+    let t = Transcript {
+        text: "and so my fellow americans ask not what".into(),
+        channel: Channel::Down,
+        profile: 0,
+        segments: vec![seg("and so my fellow americans", 170, 2690, 0.9), seg("ask not", 3150, 4890, 0.6), seg("what", 5300, 6000, 0.3)],
+    };
+    let p = t.pauses();
+    assert_eq!(p.len(), 8);
+    assert!((p[4] - 0.46).abs() < 1e-3 && (p[6] - 0.41).abs() < 1e-3, "{p:?}");
+    assert!(p.iter().enumerate().all(|(i, &v)| v == 0.0 || i == 4 || i == 6));
+    assert!((t.confidence().unwrap() - (0.9 * 5.0 + 0.6 * 2.0 + 0.3) / 8.0).abs() < 1e-5);
+    let plain = Transcript { text: "x".into(), channel: Channel::Up, profile: 0, segments: Vec::new() };
+    assert!(plain.pauses().is_empty() && plain.confidence().is_none());
+    // Segments without times give no pauses.
+    let untimed = Transcript { segments: vec![Segment { text: "a b".into(), ..Segment::default() }, Segment { text: "c".into(), ..Segment::default() }], ..plain };
+    assert_eq!(untimed.pauses(), [0.0, 0.0, 0.0]);
+}

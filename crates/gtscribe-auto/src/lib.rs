@@ -331,6 +331,29 @@ impl LivePunctuator {
         }
     }
 
+    /// As [`LivePunctuator::finish`], also given the silence after each
+    /// word of `raw` as the service reported it
+    /// (`gtscribe_core::Transcript::pauses`). For each word the longer of
+    /// the two pauses counts, so this works whether or not audio pauses
+    /// were reported with [`LivePunctuator::pause`].
+    pub fn finish_timed(&mut self, raw: &str, pauses: &[f32]) -> String {
+        let same = self.words.iter().zip(raw.split_whitespace()).take_while(|(a, b)| **a == b.to_lowercase()).count();
+        let words = raw.split_whitespace().count();
+        let mut merged = vec![0.0f32; words];
+        for (m, p) in merged.iter_mut().zip(&self.pauses[..same]) {
+            *m = *p;
+        }
+        if pauses.len() == words {
+            for (m, p) in merged.iter_mut().zip(pauses) {
+                *m = m.max(*p);
+            }
+        }
+        self.words.clear();
+        self.marks.clear();
+        self.pauses.clear();
+        auto_format_timed(raw, &merged)
+    }
+
     /// Text to show for the final result ([`auto_format_timed`] with the
     /// pauses reported so far); the punctuator is then ready for the next
     /// utterance.

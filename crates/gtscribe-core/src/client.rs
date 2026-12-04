@@ -25,7 +25,7 @@ impl Channel {
 }
 
 /// A completed recognition.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Transcript {
     /// Committed text. Can legitimately be empty (for example on silence).
     pub text: String,
@@ -34,6 +34,49 @@ pub struct Transcript {
     /// `Options::fallback_profiles[n - 1]`. Anything but 0 means the service
     /// no longer accepts the primary profile (see `docs/api-drift.md`).
     pub profile: usize,
+    /// The stretches of speech `text` is made of (its segments' texts joined
+    /// with spaces), with their place in the audio, the service's confidence
+    /// and its other readings. See [`Transcript::pauses`].
+    pub segments: Vec<wire::Segment>,
+}
+
+impl Transcript {
+    /// The silence after each whitespace-separated word of `text`, in
+    /// seconds: after the last word of a segment, the gap before the next
+    /// segment starts; 0 after every other word. The service closes a
+    /// segment where the speaker pauses, so these are the pauses in the
+    /// speech, placed on the right words whatever the speed the audio was
+    /// sent at. Made for punctuation (`gtscribe_auto::auto_format_timed`).
+    pub fn pauses(&self) -> Vec<f32> {
+        let mut out = Vec::new();
+        for (i, segment) in self.segments.iter().enumerate() {
+            let words = segment.text.split_whitespace().count();
+            out.extend(std::iter::repeat_n(0.0, words));
+            let gap = match (segment.end, self.segments.get(i + 1).and_then(|n| n.start)) {
+                (Some(end), Some(next)) => next.saturating_sub(end).as_secs_f32(),
+                _ => 0.0,
+            };
+            if let (Some(last), true) = (out.last_mut(), words > 0) {
+                *last = gap;
+            }
+        }
+        out
+    }
+
+    /// The service's confidence in the whole text: the segments'
+    /// confidences weighted by their length in words. `None` when no
+    /// segment carries one.
+    pub fn confidence(&self) -> Option<f32> {
+        let (mut sum, mut words) = (0.0f32, 0usize);
+        for s in &self.segments {
+            if let Some(c) = s.confidence {
+                let n = s.text.split_whitespace().count();
+                sum += c * n as f32;
+                words += n;
+            }
+        }
+        (words > 0).then(|| sum / words as f32)
+    }
 }
 
 /// A raw record of one session, for diagnosing a change in the service.
@@ -125,11 +168,14 @@ impl<R: Read> Read for Tee<'_, R> {
     }
 }
 
-fn decode(src: &mut dyn Read, capture: &Shared, emitter: &Emitter<'_>) -> Result<String> {
+/// The final text and its segments.
+type Decoded = (String, Vec<wire::Segment>);
+
+fn decode(src: &mut dyn Read, capture: &Shared, emitter: &Emitter<'_>) -> Result<Decoded> {
     let mut decoder = wire::ResultDecoder::new();
     let r = wire::read_results_into(src, &mut decoder, &mut |t| emitter.emit(t));
     with_capture(capture, |c| c.unused_fields.extend(decoder.unused_fields.iter().copied()));
-    r
+    r.map(|text| (text, std::mem::take(&mut decoder.segments)))
 }
 
 /// Session settings. `Options::default()` matches the reference client.
@@ -415,7 +461,7 @@ fn download(
     sent: mpsc::Sender<()>,
     state: &std::sync::atomic::AtomicU8,
     heard: &Heard,
-) -> Result<String> {
+) -> Result<Decoded> {
     let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
     let mut conn = Conn::open(&opts.endpoint, &opts.proxy, control, &t)?;
     with_capture(&opts.capture, |c| (c.down_tls_resumed, c.down_preconnected) = (conn.resumed, conn.preconnected));
@@ -605,7 +651,7 @@ fn attempt_once(
 
     std::thread::scope(|scope| {
         let (sent_tx, sent_rx) = mpsc::channel::<()>();
-        let (result_tx, result_rx) = mpsc::channel::<Result<String>>();
+        let (result_tx, result_rx) = mpsc::channel::<Result<Decoded>>();
         {
             let pair = pair.as_str();
             scope.spawn(move || {
@@ -721,17 +767,17 @@ fn attempt_once(
             if n == 1 {
                 with_capture(&opts.capture, |c| Capture::push(&mut c.up_response, &first_byte));
                 let mut src = io::Cursor::new(first_byte).chain(Tee { inner: body, capture: &opts.capture, down: false, heard: None });
-                let text = decode(&mut src, &opts.capture, emitter).map_err(up)?;
+                let (text, segments) = decode(&mut src, &opts.capture, emitter).map_err(up)?;
                 control.check().map_err(Failed::Local)?;
-                return Ok(Transcript { text, channel: Channel::Up, profile: 0 });
+                return Ok(Transcript { text, channel: Channel::Up, profile: 0, segments });
             }
             let waiting = Instant::now();
             loop {
                 match result_rx.recv_timeout(POLL) {
                     Ok(r) => {
-                        let text = r.map_err(remote)?;
+                        let (text, segments) = r.map_err(remote)?;
                         control.check().map_err(Failed::Local)?;
-                        return Ok(Transcript { text, channel: Channel::Down, profile: 0 });
+                        return Ok(Transcript { text, channel: Channel::Down, profile: 0, segments });
                     }
                     Err(RecvTimeoutError::Timeout) => {
                         control.check().map_err(Failed::Local)?;
