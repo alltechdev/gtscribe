@@ -137,6 +137,8 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Field 1 with wire type 2 is not mistaken for a status | W `field_one_as_bytes_or_fixed_is_not_a_status` |
 | [x] | Several events and several recognitions in one frame | W `several_events_and_recognitions_in_one_frame` |
 | [x] | Structured fuzzing (mutated real fixture, 100k cases) never panics | W `mutated_real_response_never_panics` |
+| [x] | The whole real response changed, cut short, spliced, or replaced by noise (20,000 cases): a result or an error, bounded output | W `damaged_responses_never_panic` |
+| [x] | Relay: 50,000 noise WebSocket streams never panic; a frame length past 4 GiB is refused (compared as 64-bit, so it cannot wrap on a 32-bit machine) | `ws::tests::noise_and_absurd_lengths_never_panic` |
 
 ### HTTP and TLS
 

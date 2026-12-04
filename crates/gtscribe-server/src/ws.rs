@@ -103,7 +103,9 @@ pub fn read_message<S: Read + Write>(stream: &mut S, client_frames: bool) -> io:
             stream.read_exact(&mut b)?;
             len = u64::from_be_bytes(b);
         }
-        if len as usize > MAX_MESSAGE || data.len() + len as usize > MAX_MESSAGE {
+        // Compared as 64-bit numbers: a length past 4 GiB must not wrap
+        // around on a 32-bit machine.
+        if len > MAX_MESSAGE as u64 || data.len() as u64 + len > MAX_MESSAGE as u64 {
             return Err(bad("message too large"));
         }
         let mut mask = [0u8; 4];
@@ -238,5 +240,51 @@ mod tests {
         let close = [0x88, 0x80, 0, 0, 0, 0];
         assert_eq!(read_message(&mut Pipe(io::Cursor::new(close.to_vec()), Vec::new()), true).unwrap(), Message::Close);
         assert!(read_message(&mut Pipe(io::Cursor::new(vec![0x82]), Vec::new()), true).is_err());
+    }
+
+    #[test]
+    fn noise_and_absurd_lengths_never_panic() {
+        // A 64-bit length that would wrap to something small in 32 bits.
+        let mut huge = vec![0x82, 0x80 | 127];
+        huge.extend_from_slice(&((1u64 << 32) + 5).to_be_bytes());
+        huge.extend_from_slice(&[0u8; 32]);
+        let mut pipe = Pipe(io::Cursor::new(huge), Vec::new());
+        assert!(read_message(&mut pipe, true).is_err());
+
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let (mut messages, mut errors) = (0, 0);
+        for _ in 0..50_000 {
+            let mut bytes: Vec<u8> = (0..next() % 300).map(|_| next() as u8).collect();
+            // Half of the time start as a plausible masked data frame.
+            if next() % 2 == 0 && bytes.len() > 2 {
+                bytes[0] = 0x80 | (next() % 3) as u8;
+                bytes[1] = 0x80 | (next() % 126) as u8;
+            }
+            let mut pipe = Pipe(io::Cursor::new(bytes), Vec::new());
+            for _ in 0..8 {
+                match read_message(&mut pipe, true) {
+                    Ok(Message::Binary(b)) => {
+                        assert!(b.len() <= MAX_MESSAGE);
+                        messages += 1;
+                    }
+                    Ok(Message::Text(t)) => {
+                        assert!(t.len() <= MAX_MESSAGE);
+                        messages += 1;
+                    }
+                    Ok(Message::Close) => break,
+                    Err(_) => {
+                        errors += 1;
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(messages > 0 && errors > 0, "{messages} messages, {errors} errors");
     }
 }

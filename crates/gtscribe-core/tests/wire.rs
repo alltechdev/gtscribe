@@ -663,3 +663,70 @@ fn settled_word_count_accompanies_each_partial() {
     .unwrap();
     assert_eq!(got, [(4, "and so my fellow amer icans".to_owned())]);
 }
+
+/// Whatever the service (or something on the path) sends, decoding ends in
+/// a result or an error, never a panic or a runaway allocation: the real
+/// response with bytes changed, cut short and spliced, and plain noise,
+/// 20,000 variations from a fixed seed.
+#[test]
+fn damaged_responses_never_panic() {
+    use gtscribe_core::wire::{read_results_into, ResultDecoder};
+    let base = fixture("public-jfk-response.bin");
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let (mut ok, mut failed) = (0, 0);
+    for round in 0..20_000 {
+        let mut data = base.clone();
+        match round % 5 {
+            // A few bytes changed.
+            0 => {
+                for _ in 0..1 + next() % 8 {
+                    let at = (next() % data.len() as u64) as usize;
+                    data[at] = next() as u8;
+                }
+            }
+            // Cut short.
+            1 => data.truncate((next() % data.len() as u64) as usize),
+            // A piece removed.
+            2 => {
+                let from = (next() % data.len() as u64) as usize;
+                let to = (from + (next() % 64) as usize).min(data.len());
+                data.drain(from..to);
+            }
+            // A piece repeated somewhere else.
+            3 => {
+                let from = (next() % data.len() as u64) as usize;
+                let to = (from + (next() % 200) as usize).min(data.len());
+                let piece = data[from..to].to_vec();
+                let at = (next() % data.len() as u64) as usize;
+                data.splice(at..at, piece);
+            }
+            // Noise.
+            _ => {
+                data.truncate((next() % 400) as usize);
+                data.iter_mut().for_each(|b| *b = next() as u8);
+            }
+        }
+        let mut decoder = ResultDecoder::new();
+        let mut partials = 0usize;
+        match read_results_into(&mut io::Cursor::new(&data), &mut decoder, &mut |_| {
+            partials += 1;
+            Ok(())
+        }) {
+            Ok(text) => {
+                ok += 1;
+                assert!(text.len() <= data.len() * 4 + 64, "round {round}: text longer than its response");
+            }
+            Err(_) => failed += 1,
+        }
+        assert!(partials <= data.len(), "round {round}");
+        assert!(decoder.segments.len() <= data.len(), "round {round}");
+    }
+    eprintln!("{ok} decoded, {failed} refused");
+    assert!(ok > 0 && failed > 0);
+}
