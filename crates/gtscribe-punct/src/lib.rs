@@ -213,11 +213,47 @@ pub struct Options {
     pub beam: usize,
     /// Logit added to every sentence end; negative values favour longer sentences.
     pub end_bias: f32,
+    /// How a pause in speech after a word (see [`Model::predict_timed`])
+    /// changes the decision there.
+    pub pause: PauseWeights,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { beam: 4, end_bias: 0.0 }
+        Options { beam: 4, end_bias: 0.0, pause: PauseWeights::default() }
+    }
+}
+
+/// Logits added for a pause of `p` seconds after a word:
+/// `per_second × (min(p, cap) − min)` when `p` is at least `min`, and
+/// `below` (normally negative or zero) for a word followed by no pause
+/// longer than `min`.
+#[derive(Clone, Copy, Debug)]
+pub struct PauseWeights {
+    pub min: f32,
+    pub cap: f32,
+    pub end_per_second: f32,
+    pub end_below: f32,
+    pub comma_per_second: f32,
+    pub comma_below: f32,
+}
+
+impl Default for PauseWeights {
+    fn default() -> Self {
+        PauseWeights { min: 0.15, cap: 1.0, end_per_second: 0.0, end_below: 0.0, comma_per_second: 0.0, comma_below: 0.0 }
+    }
+}
+
+impl PauseWeights {
+    /// Logits added to a sentence end and to a comma after a pause of `p`
+    /// seconds.
+    pub fn logits(&self, p: f32) -> (f32, f32) {
+        if p >= self.min {
+            let x = p.min(self.cap) - self.min;
+            (self.end_per_second * x, self.comma_per_second * x)
+        } else {
+            (self.end_below, self.comma_below)
+        }
     }
 }
 
@@ -346,6 +382,14 @@ impl Model {
 
     /// Decide the mark after every word. The last word always ends a sentence.
     pub fn predict(&self, words: &[&str]) -> Vec<Mark> {
+        self.predict_timed(words, None)
+    }
+
+    /// As [`Model::predict`], with the silence in seconds after each word
+    /// when it is known (live speech): a pause makes a sentence end or a
+    /// comma there more likely, as set by [`Options::pause`]. Words past the
+    /// end of `pauses` count as having no known pause.
+    pub fn predict_timed(&self, words: &[&str], pauses: Option<&[f32]>) -> Vec<Mark> {
         let n = words.len();
         if n == 0 {
             return Vec::new();
@@ -367,12 +411,16 @@ impl Model {
             let (base_b, base_c) = (b.sum(&base), c.sum(&base));
             comma_features(words, i, &mut base);
             let comma_only = c.sum(&base[base.len() - 3..]);
+            let (pause_end, pause_comma) = match pauses.and_then(|p| p.get(i)) {
+                Some(&p) => self.options.pause.logits(p),
+                None => (0.0, 0.0),
+            };
             let mut next: [Hyp; 2 * MAX_BEAM] = [root; 2 * MAX_BEAM];
             let mut count = 0;
             for (k, h) in current[..alive].iter().enumerate() {
                 feats.clear();
                 sentence_gap_features(words, i, h.start, h.since_comma, &mut feats);
-                let end_logit = if last { f32::INFINITY } else { (base_b + b.sum(&feats) - b.threshold) as f32 * b.unit + self.options.end_bias };
+                let end_logit = if last { f32::INFINITY } else { (base_b + b.sum(&feats) - b.threshold) as f32 * b.unit + self.options.end_bias + pause_end };
                 // log sigmoid of the logit and of its negation.
                 let (lp_end, lp_go) = (-softplus(-end_logit), -softplus(end_logit));
                 let end_mark = if lp_end > f32::NEG_INFINITY {
@@ -384,7 +432,7 @@ impl Model {
                 next[count] = Hyp { logp: h.logp + lp_end, start: i + 1, since_comma: 0, parent: k as u8, mark: end_mark };
                 count += 1;
                 if !last {
-                    let comma = base_c + comma_only + c.sum(&feats) - c.threshold > 0;
+                    let comma = (base_c + comma_only + c.sum(&feats) - c.threshold) as f32 * c.unit + pause_comma > 0.0;
                     let since = if comma { 1 } else if h.since_comma > 0 { h.since_comma + 1 } else { 0 };
                     next[count] = Hyp { logp: h.logp + lp_go, start: h.start, since_comma: since, parent: k as u8, mark: if comma { Mark::Comma } else { Mark::None } };
                     count += 1;

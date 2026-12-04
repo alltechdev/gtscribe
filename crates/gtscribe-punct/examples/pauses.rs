@@ -1,0 +1,137 @@
+//! Measure pauses in live speech as a punctuation signal.
+//!
+//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below]
+//!
+//! Each line: id, the recognizer's words, the silence in seconds after each
+//! word, and the reference mark after each word (`_` none, `,` `.` `?`),
+//! the last three as space-separated lists of the same length. The lines
+//! come from live sessions (scripts/pause-clips.py). Weights are fitted on
+//! the clips at even positions and scored on the others; given on the
+//! command line, they are only scored.
+use gtscribe_punct::{english, Mark, Model, PauseWeights};
+
+#[path = "common/mod.rs"]
+mod common;
+use common::{score, Stats, Utterance};
+
+struct Clip {
+    words: Vec<String>,
+    pauses: Vec<f32>,
+    gold: Vec<Mark>,
+}
+
+fn parse(line: &str) -> Option<Clip> {
+    let f: Vec<&str> = line.split('\t').collect();
+    if f.len() != 4 {
+        return None;
+    }
+    let words: Vec<String> = f[1].split(' ').map(str::to_owned).collect();
+    let pauses: Vec<f32> = f[2].split(' ').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    let gold: Vec<Mark> = f[3]
+        .split(' ')
+        .map(|m| match m {
+            "," => Some(Mark::Comma),
+            "." => Some(Mark::Period),
+            "?" => Some(Mark::Question),
+            "_" => Some(Mark::None),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    (words.len() == pauses.len() && words.len() == gold.len() && !words.is_empty()).then_some(Clip { words, pauses, gold })
+}
+
+fn run(model: &Model, clips: &[&Clip], timed: bool) -> Stats {
+    let test: Vec<Utterance> = clips.iter().map(|c| (c.words.clone(), c.gold.clone())).collect();
+    let predicted: Vec<Vec<Mark>> = clips
+        .iter()
+        .map(|c| {
+            let refs: Vec<&str> = c.words.iter().map(String::as_str).collect();
+            model.predict_timed(&refs, timed.then_some(&c.pauses[..]))
+        })
+        .collect();
+    score(&test, &predicted)
+}
+
+fn objective(s: &Stats) -> f64 {
+    s.prf(4).2 + s.prf(1).2
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let text = std::fs::read_to_string(&args[0]).expect("read clips");
+    let clips: Vec<Clip> = text.lines().filter_map(parse).collect();
+    let all: Vec<&Clip> = clips.iter().collect();
+    let fit: Vec<&Clip> = clips.iter().step_by(2).collect();
+    let test: Vec<&Clip> = clips.iter().skip(1).step_by(2).collect();
+    let mut model = english();
+    println!("{} clips, {} words", clips.len(), clips.iter().map(|c| c.words.len()).sum::<usize>());
+
+    // How often each mark follows a pause of each length.
+    let bins = [0.0f32, 0.1, 0.2, 0.3, 0.5, 0.8, f32::INFINITY];
+    println!("{:<12} {:>7} {:>7} {:>7} {:>7}", "pause s", "words", "end %", "comma %", "none %");
+    for w in bins.windows(2) {
+        let mut n = [0u64; 4];
+        for c in &clips {
+            for (p, g) in c.pauses.iter().zip(&c.gold).take(c.words.len() - 1) {
+                if *p >= w[0] && *p < w[1] {
+                    n[*g as usize] += 1;
+                }
+            }
+        }
+        let total = n.iter().sum::<u64>().max(1) as f64;
+        println!(
+            "{:<12} {:>7} {:>6.1}% {:>6.1}% {:>6.1}%",
+            format!("{:.1}-{:.1}", w[0], w[1]),
+            n.iter().sum::<u64>(),
+            100.0 * (n[2] + n[3]) as f64 / total,
+            100.0 * n[1] as f64 / total,
+            100.0 * n[0] as f64 / total
+        );
+    }
+
+    let weights = if args.len() == 6 {
+        let v: Vec<f32> = args[1..].iter().map(|a| a.parse().expect("number")).collect();
+        PauseWeights { min: v[0], end_per_second: v[1], end_below: v[2], comma_per_second: v[3], comma_below: v[4], ..PauseWeights::default() }
+    } else {
+        // Coordinate search on the fitting half.
+        let mut best = PauseWeights::default();
+        model.options.pause = best;
+        let mut best_score = objective(&run(&model, &fit, true));
+        let grids: [&[f32]; 5] = [
+            &[0.1, 0.15, 0.2, 0.25, 0.3, 0.4],
+            &[0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0],
+            &[0.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0],
+            &[0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0],
+            &[0.0, -0.5, -1.0, -2.0, -3.0],
+        ];
+        for _round in 0..3 {
+            for (k, grid) in grids.iter().enumerate() {
+                for &v in grid.iter() {
+                    let mut w = best;
+                    match k {
+                        0 => w.min = v,
+                        1 => w.end_per_second = v,
+                        2 => w.end_below = v,
+                        3 => w.comma_per_second = v,
+                        _ => w.comma_below = v,
+                    }
+                    model.options.pause = w;
+                    let s = objective(&run(&model, &fit, true));
+                    if s > best_score + 1e-9 {
+                        (best, best_score) = (w, s);
+                    }
+                }
+            }
+        }
+        best
+    };
+    println!("weights: {weights:?}");
+    model.options.pause = weights;
+    for (name, set) in [("held-out half", &test), ("fitting half", &fit), ("all", &all)] {
+        let text_only = run(&model, set, false);
+        let timed = run(&model, set, true);
+        println!("{name}:");
+        println!("  text only   {}", text_only.summary());
+        println!("  with pauses {}", timed.summary());
+    }
+}
