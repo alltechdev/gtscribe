@@ -74,5 +74,12 @@ session thread held in a slow callback.
 | `fallback_profiles` | none | Request profiles tried in order when the service rejects the one before |
 | `read_timeout` | 18 s | Longest silence on a connection |
 
+`Capture::attempts` counts the sessions started for one recognition and
+`Capture::retried_after` says why each earlier one was given up (failure
+class and message). `gtscribe bench` writes both into every result line
+(`attempts`, `retried_after`, and `class` for a failure), and
+`scripts/bench-summary.sh results.jsonl` counts failures by class, retries
+by cause and the time to first partial.
+
 Every failure carries a class (`Error::drift_class`) that separates network
 trouble from a change in the service; see [api-drift.md](api-drift.md).

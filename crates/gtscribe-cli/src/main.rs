@@ -43,7 +43,9 @@ usage:
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS]
       Transcribe many PCM files live and record text and timings.
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
-      to the manifest. One JSON line per clip is appended to the results.
+      to the manifest. One JSON line per clip is appended to the results:
+      text or error (with its class), timings, attempts and why each retry
+      happened. scripts/bench-summary.sh summarizes a results file.
       --retries N    automatic retries per clip (default 2)
   gtscribe canary <audio.pcm> --expect TEXT [--evidence DIR] [--known FILE] [--timeout SECONDS]
       Check that the service still behaves as this client expects: transcribe
