@@ -26,6 +26,7 @@ usage:
       --text-mode M  raw (default), sentences (capitalize), or commands
                      (also turn spoken words like comma or new line into symbols)
       --identifier   never rewrite the text (codes, identifiers)
+      --stats        report peak memory and CPU time on stderr (Linux, Android)
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS]
       Transcribe many PCM files live and record text and timings.
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
@@ -134,6 +135,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let (mut paced, mut partials, mut times) = (false, true, false);
     let mut timeout = None;
     let (mut mode, mut identifier) = (TextMode::Raw, false);
+    let mut stats = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -141,6 +143,7 @@ fn transcribe(args: &[String]) -> ExitCode {
             "--no-partials" => partials = false,
             "--times" => times = true,
             "--identifier" => identifier = true,
+            "--stats" => stats = true,
             "--text-mode" => match it.next().map(String::as_str) {
                 Some("raw") => mode = TextMode::Raw,
                 Some("sentences") => mode = TextMode::Sentences,
@@ -232,6 +235,9 @@ fn transcribe(args: &[String]) -> ExitCode {
         }
     };
 
+    if stats {
+        eprintln!("{}", usage_line(start.elapsed().as_secs_f64()));
+    }
     match result {
         Ok(t) => {
             let time = if times { format!("\"t\": {:.3}, ", start.elapsed().as_secs_f64()) } else { String::new() };
@@ -354,6 +360,23 @@ fn bench(args: &[String]) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// Peak resident memory and CPU time of this process, from /proc.
+fn usage_line(wall: f64) -> String {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let field = |name: &str| {
+        status.lines().find(|l| l.starts_with(name)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok())
+    };
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    // Fields after the process name: utime and stime are the 12th and 13th, in clock ticks (100 per second).
+    let ticks: u64 = stat.rsplit(')').next().map(|r| r.split_whitespace().skip(11).take(2).filter_map(|v| v.parse::<u64>().ok()).sum()).unwrap_or(0);
+    format!(
+        "{{\"type\": \"stats\", \"wall_s\": {wall:.2}, \"cpu_ms\": {}, \"peak_rss_kb\": {}, \"threads_peak_hint\": {}}}",
+        ticks * 10,
+        field("VmHWM:").unwrap_or(0),
+        field("Threads:").unwrap_or(0)
+    )
 }
 
 fn main() -> ExitCode {

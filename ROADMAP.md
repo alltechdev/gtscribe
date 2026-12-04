@@ -222,16 +222,12 @@ reference transcripts, with every transcript retained as evidence.
     reverb, phone-quality (8 kHz upsampled), compressed (MP3/Opus artifacts)
   - variations generated from each clip: gain levels, noise mixes at several
     SNRs, speed changes
-- [ ] `gtscribe bench` runs the corpus live and writes per-clip transcripts,
-      WER by category, and a summary table
-- [~] First partial baseline (LibriSpeech test-clean, read audiobooks, 344
-      clips, 9 of 40 speakers, 0.8 h, sent at full speed): **5.9 % WER**
-      after normalization; 6.0 % for 5–15 s clips, 7.5 % under 5 s, 5.3 % over
-      15 s. Most differences are homophones and period spellings in old
-      literary text (`in`/`and`, `their`/`they're`, `wholly`/`holy`,
-      proper names). Full 2,620-clip run, paced comparison, and the other
-      corpus categories still to do.
-- [ ] Baseline report committed (`docs/accuracy.md`)
+- [x] `gtscribe bench` runs a corpus live (parallel, per-clip transcripts and
+      timings) and `gtscribe score` reports WER by length, speaker or tag,
+      the commonest differences and the worst clips (all Rust)
+- [x] Baseline on the full LibriSpeech test-clean set, live: 2,620 clips,
+      40 speakers, 5.4 h, **6.37 % WER**, 0 failed sessions. By speaker 2.1 %
+      to 11.0 %. Report and raw results in [docs/accuracy.md](docs/accuracy.md)
 - [ ] Client-side improvements measured against the baseline (level
       normalization, chunk size, pacing) and kept only when they help
 - [ ] Other locales (`en_GB` and non-English) probed and reported
@@ -240,6 +236,20 @@ reference transcripts, with every transcript retained as evidence.
 
 Local, after recognition. Target: lowest measured error on the corpus, with
 recognized words never changed by punctuation.
+
+Must run on low-end phones and old desktops, so it is tiered:
+
+- **Default:** a small model built for this project (budget 2 MB, a few
+  milliseconds per sentence), in Rust with no runtime dependency.
+- **Optional:** a large transformer model for capable devices and for the
+  relay server, loaded only when the application asks for it.
+
+- [ ] Small punctuation model: trained in Rust on public punctuated English
+      (Tatoeba, 2.0 M sentences, plus prose), predicts none / comma / period /
+      question mark after each word
+- [~] Large model candidate (`punctuation_fullstop_truecase_english`, Apache
+      2.0, 209 MB): tokenizer ported to Rust and loads; inference through a
+      pure-Rust ONNX runtime in progress
 
 - [x] Deterministic formatter in Rust (`gtscribe-text`): capitalization,
       pronoun "I", spoken commands, literal-word prefix, protected spans
@@ -265,15 +275,21 @@ recognized words never changed by punctuation.
 
 Measured live, reported as median and worst case over repeated runs.
 
-- [ ] Benchmark harness: connection setup time, time to first partial, lag
-      of each partial behind the audio, delay from end of audio to final
-- [ ] Baseline numbers committed (`docs/performance.md`)
-- [ ] Open both connections in parallel where the protocol allows
+- [x] Time to first partial measured by `bench`/`score` (median, 90th
+      percentile, max)
+- [ ] Also measure: connection setup alone, lag of each partial behind the
+      audio, delay from end of audio to final over many clips
+- [x] Baseline numbers in [docs/performance.md](docs/performance.md)
+- [x] Both connections opened in parallel: first partial 0.55 s → 0.41 s
+      median over 40 live sessions each
 - [ ] Pre-connect (warm TCP+TLS before the user starts speaking)
 - [ ] TLS session resumption between sessions
 - [ ] Chunk size tuning (20/50/100 ms) measured for latency vs accuracy
 - [ ] Zero-copy framing and no per-chunk allocations
-- [ ] CPU and memory per session measured; binary size per platform
+- [~] Binary sizes measured (1.3–2.6 MB). CPU and memory per session:
+      `--stats` added to the CLI, numbers pending
+- [ ] Low-end device budgets met (see docs/performance.md): 3 MB library,
+      10 MB peak memory, 4 threads, under 2 % of a slow core
 - [ ] End-of-speech detection so the final arrives without waiting for a
       manual stop
 
