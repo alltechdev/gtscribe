@@ -13,6 +13,8 @@ A direct connection should be somewhat faster.
 | First partial across 2,620 different clips | median 0.40 s, 90th percentile 0.53 s |
 | Whole 11 s recording sent at full speed | about 2.5 s |
 | 66 s recording sent at full speed | 13.5 s |
+| 130 s and 199 s recordings sent at full speed | 26 s and 69 s (the service works through audio at about four times speaking speed) |
+| Half a second of silence added after the last audio (`trailing_silence`) | about 0.04 s more (median of 204 one-second clips: 0.32 s without, 0.37 s with) |
 | Final result after the end of real-time audio (11 s clip) | about 0.5 s |
 | Cancel during a live session | returns in about 0.5 s (the test cancels 0.5 s after the first partial) |
 

@@ -305,6 +305,14 @@ Related live observations:
 - About one in fifteen sessions that upload a whole file at full speed is
   closed on `/up` before any response. Nothing has been delivered at that
   point, so the client starts a fresh session and replays the audio.
+- The `/up` response, headers included, comes only once the service has
+  worked through all the audio, at about four times speaking speed. For a
+  long recording uploaded at once that is well after the upload ended (69 s
+  for 199 s of audio), while partial results keep arriving on `/down`. A
+  read timeout on `/up` must not be applied while `/down` is delivering.
+- An utterance of one short word is often dropped when the audio stops
+  right after it; half a second of silence after the audio is enough to
+  keep it (see `accuracy.md`).
 
 ## Cancellation, memory, and application integration
 
