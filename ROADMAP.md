@@ -327,8 +327,8 @@ Must run on low-end phones and old desktops, so it is tiered:
       version were fixed and added as cases
 - [ ] Grammar on conversational transcripts, and compared with other checkers
 - [~] Grammar in the C (`GTS_FORMAT_AUTO_GRAMMAR`), Java
-      (`FORMAT_AUTO_GRAMMAR`) and relay (`--grammar`) interfaces: written and
-      compiling; C and Java checks added but not run yet, relay has no test
+      (`FORMAT_AUTO_GRAMMAR`) and relay (`--grammar`) interfaces: relay covered by
+      offline tests; C and Java checks added, run pending
 - [ ] Incremental punctuation for partials without flicker
 - [x] Results committed (`docs/text-quality.md`): small model, 154 cases,
       68% exactly right, sentence ends 94% precision / 91% recall, question

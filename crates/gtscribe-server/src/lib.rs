@@ -260,3 +260,32 @@ pub fn serve(listener: TcpListener, config: Config) {
         let _ = std::thread::Builder::new().name("gtscribe-client".into()).spawn(move || handle(stream, &config, &active));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::record;
+
+    const RAW: &str = "they was late and i have went home";
+
+    #[test]
+    fn plain_records_carry_only_the_text() {
+        assert_eq!(record("final", RAW, false, false, false), format!("{{\"type\":\"final\",\"text\":\"{RAW}\"}}"));
+    }
+
+    #[test]
+    fn partials_are_only_capitalized() {
+        let partial = record("partial", RAW, true, true, true);
+        assert!(partial.contains("\"text\":\"They was late and I have went home\""), "{partial}");
+    }
+
+    #[test]
+    fn final_text_follows_the_options() {
+        let punctuated = record("final", RAW, false, true, false);
+        assert!(punctuated.contains("\"text\":\"They was late and I have went home.\""), "{punctuated}");
+        let corrected = record("final", RAW, false, true, true);
+        assert!(corrected.contains("\"text\":\"They were late and I have gone home.\""), "{corrected}");
+        let grammar_only = record("final", RAW, false, false, true);
+        assert!(grammar_only.contains("\"text\":\"They were late and I have gone home\""), "{grammar_only}");
+        assert!(corrected.contains(&format!("\"raw_text\":\"{RAW}\"")), "{corrected}");
+    }
+}
