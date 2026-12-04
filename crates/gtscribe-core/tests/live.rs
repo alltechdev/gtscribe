@@ -260,3 +260,33 @@ fn live_one_big_write_then_finish() {
     s.write(&pcm()).unwrap();
     assert_eq!(s.finish().unwrap().text, EXPECTED);
 }
+
+#[test]
+fn live_end_of_speech_detection_stops_the_session() {
+    if !live() {
+        return;
+    }
+    // A microphone that keeps running after the speaker stops: the
+    // recording, then silence for as long as the app keeps listening.
+    let audio = pcm();
+    let mut s = StreamingSession::start(opts(), |_| {}).unwrap();
+    s.detect_end_of_speech(Duration::from_secs(2));
+    let start = Instant::now();
+    let silence = vec![0u8; 1600];
+    let mut i = 0usize;
+    while !s.speech_ended() {
+        let due = start + Duration::from_millis(50 * i as u64);
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        let chunk = audio.chunks(1600).nth(i).unwrap_or(&silence);
+        s.write(chunk).unwrap();
+        i += 1;
+        assert!(i < 20 * 40, "end of speech never detected");
+    }
+    let detected = start.elapsed();
+    let r = s.finish().unwrap();
+    eprintln!("end of speech detected at {detected:?}, final at {:?}", start.elapsed());
+    assert_eq!(r.text, EXPECTED);
+    // The recording is 11 s; detection needs 2 s of quiet after the speech.
+    assert!(detected > Duration::from_secs(12) && detected < Duration::from_millis(13_500), "{detected:?}");
+    assert!(start.elapsed() < Duration::from_secs(16));
+}

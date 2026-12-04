@@ -29,6 +29,8 @@ usage:
                      capitalized, the final result is punctuated)
       --identifier   never rewrite the text (codes, identifiers)
       --stats        report peak memory and CPU time on stderr (Linux, Android)
+      --auto-stop S  with '-': stop by itself once speech is followed by S
+                     seconds of quiet, instead of waiting for end of input
       --locale L     recognition locale (default en_US)
       --profile F    file of key = value lines overriding what is sent to the
                      service: locale, client, os, device, model, application,
@@ -156,6 +158,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let (mut mode, mut identifier) = (TextMode::Raw, false);
     let mut stats = false;
     let mut profile = wire::Profile::default();
+    let mut auto_stop = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -164,6 +167,10 @@ fn transcribe(args: &[String]) -> ExitCode {
             "--times" => times = true,
             "--identifier" => identifier = true,
             "--stats" => stats = true,
+            "--auto-stop" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
+                Some(s) if s.is_finite() && s >= 0.2 => auto_stop = Some(Duration::from_secs_f64(s)),
+                _ => return usage_error("--auto-stop needs seconds (0.2 or more)"),
+            },
             "--locale" => match it.next() {
                 Some(l) if !l.is_empty() => profile.locale = l.clone(),
                 _ => return usage_error("--locale needs a value such as en_GB"),
@@ -210,6 +217,9 @@ fn transcribe(args: &[String]) -> ExitCode {
         }
     };
 
+    if auto_stop.is_some() && path != "-" {
+        return usage_error("--auto-stop is for live input ('-')");
+    }
     let result: gtscribe_core::Result<Transcript> = if path == "-" {
         if paced {
             return usage_error("--paced is for files; stdin is sent as it arrives");
@@ -217,7 +227,12 @@ fn transcribe(args: &[String]) -> ExitCode {
         // A blocking stdin read cannot be interrupted, so it runs on its own
         // thread and feeds a session that cancellation and deadlines can stop.
         let session = match StreamingSession::start(options, on_partial) {
-            Ok(s) => std::sync::Arc::new(std::sync::Mutex::new(Some(s))),
+            Ok(mut s) => {
+                if let Some(quiet) = auto_stop {
+                    s.detect_end_of_speech(quiet);
+                }
+                std::sync::Arc::new(std::sync::Mutex::new(Some(s)))
+            }
             Err(e) => return fail(&e),
         };
         let (done_tx, done_rx) = std::sync::mpsc::channel::<gtscribe_core::Result<()>>();
@@ -233,6 +248,11 @@ fn transcribe(args: &[String]) -> ExitCode {
                         let Some(s) = guard.as_mut() else { break Ok(()) };
                         if let Err(e) = s.write(&buf[..n]) {
                             break Err(e);
+                        }
+                        // The speaker stopped: finish without waiting for
+                        // the input to close.
+                        if s.speech_ended() {
+                            break Ok(());
                         }
                     }
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => {}

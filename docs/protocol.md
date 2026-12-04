@@ -10,8 +10,8 @@ additional enum meanings or supported settings from these values.
 ## HTTP setup and sequencing
 
 Use TLS with normal hostname/certificate verification, host `www.google.com`,
-port 443. Do not follow redirects automatically. The reference client uses two
-HTTP/1.1 connections.
+port 443. Do not follow redirects automatically. The client uses two
+HTTP/1.1 connections, opened in parallel.
 
 ```http
 POST /m/voice-search/down?pair=<pair> HTTP/1.1
@@ -288,8 +288,23 @@ Consequences:
 - Do not merge committed text from both channels; choose the completed result
   using this rule.
 
-The new live probes observed `/down`; `/up` routing and these failure cases are
-covered by deterministic transport tests, not claimed as newly observed live.
+Both routes have been observed live with this client (December 2026). In
+normal operation the `/up` response body is empty and the result arrives on
+`/down`. When the `/down` request fails (tried by sending it to a wrong
+path), the server returns the complete result on `/up` instead. The failure
+cases above are covered by tests against a local server.
+
+Related live observations:
+
+- `/down` does not answer, not even with headers, until audio starts
+  arriving on `/up`. Waiting for `/down` before sending audio only adds delay.
+- The locale field is honoured; an unknown locale behaves like `en_US`
+  (see `languages.md`).
+- A session with no audio at all, or with only silence, completes normally
+  with empty text.
+- About one in fifteen sessions that upload a whole file at full speed is
+  closed on `/up` before any response. Nothing has been delivered at that
+  point, so the client starts a fresh session and replays the audio.
 
 ## Cancellation, memory, and application integration
 

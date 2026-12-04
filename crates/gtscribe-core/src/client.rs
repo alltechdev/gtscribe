@@ -580,6 +580,8 @@ pub struct StreamingSession {
     tx: Option<SyncSender<Vec<u8>>>,
     cancel: CancelToken,
     worker: Option<JoinHandle<Result<Transcript>>>,
+    silence: Option<crate::vad::SilenceDetector>,
+    speech_ended: bool,
 }
 
 /// Queue depth, as in the original implementation (64 chunks).
@@ -597,7 +599,7 @@ impl StreamingSession {
                 run(&mut src, false, &options, Box::new(on_partial))
             })
             .map_err(Error::Io)?;
-        Ok(StreamingSession { tx: Some(tx), cancel, worker: Some(worker) })
+        Ok(StreamingSession { tx: Some(tx), cancel, worker: Some(worker), silence: None, speech_ended: false })
     }
 
     fn ended(&mut self) -> Error {
@@ -609,12 +611,34 @@ impl StreamingSession {
         }
     }
 
+    /// Watch the audio level and note when the speaker has stopped: after
+    /// speech has been heard and `quiet` of silence follows,
+    /// [`speech_ended`](Self::speech_ended) becomes true. The session keeps
+    /// running; call [`finish`](Self::finish) when you see it.
+    pub fn detect_end_of_speech(&mut self, quiet: Duration) {
+        self.silence = Some(crate::vad::SilenceDetector::new(quiet));
+        self.speech_ended = false;
+    }
+
+    /// True once end-of-speech detection has fired (always false unless
+    /// [`detect_end_of_speech`](Self::detect_end_of_speech) was called).
+    pub fn speech_ended(&self) -> bool {
+        self.speech_ended
+    }
+
+    fn listen(&mut self, pcm: &[u8]) {
+        if let Some(d) = &mut self.silence {
+            self.speech_ended |= d.push(pcm);
+        }
+    }
+
     /// Queue PCM (any length; s16le 16 kHz mono). Blocks while the queue is
     /// full, so a stalled network applies back-pressure instead of losing audio.
     pub fn write(&mut self, pcm: &[u8]) -> Result<()> {
         if pcm.is_empty() {
             return Ok(());
         }
+        self.listen(pcm);
         let mut item = pcm.to_vec();
         loop {
             let Some(tx) = &self.tx else { return Err(Error::protocol("session already ended")) };
@@ -637,7 +661,10 @@ impl StreamingSession {
         }
         let Some(tx) = &self.tx else { return Err(Error::protocol("session already ended")) };
         match tx.try_send(pcm.to_vec()) {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                self.listen(pcm);
+                Ok(true)
+            }
             Err(TrySendError::Full(_)) => Ok(false),
             Err(TrySendError::Disconnected(_)) => Err(self.ended()),
         }

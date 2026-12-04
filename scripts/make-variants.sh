@@ -83,18 +83,33 @@ make() { # condition, input pcm, output pcm, clip index
   esac
 }
 
-: > "$out/all.tsv"
-for c in "${conds[@]}"; do
+condition() {
+  local c=$1 i id path ref o
   mkdir -p "$out/$c/pcm"
   : > "$out/$c/manifest.tsv"
   for i in "${subset[@]}"; do
     IFS=$'\t' read -r id path ref _ <<< "${lines[$i]}"
     o=$out/$c/pcm/$id.pcm
-    [ -s "$o" ] || make "$c" "$src/$path" "$o.tmp" "$i"
-    [ -s "$o" ] || mv "$o.tmp" "$o"
+    if [ ! -s "$o" ]; then
+      make "$c" "$src/$path" "$o.tmp" "$i"
+      mv "$o.tmp" "$o"
+    fi
     printf '%s\tpcm/%s.pcm\t%s\t%s\n' "$id" "$id" "$ref" "$c" >> "$out/$c/manifest.tsv"
-    printf '%s@%s\t%s/pcm/%s.pcm\t%s\t%s\n' "$id" "$c" "$c" "$id" "$ref" "$c" >> "$out/all.tsv"
   done
   echo "$c: $(wc -l < "$out/$c/manifest.tsv") clips" >&2
+}
+
+# One condition per CPU at a time.
+par=$(nproc)
+for c in "${conds[@]}"; do
+  condition "$c" &
+  while [ "$(jobs -rp | wc -l)" -ge "$par" ]; do wait -n; done
+done
+wait
+
+: > "$out/all.tsv"
+for c in "${conds[@]}"; do
+  [ "$(wc -l < "$out/$c/manifest.tsv")" -eq "${#subset[@]}" ] || { echo "$c is incomplete" >&2; exit 1; }
+  awk -F'\t' -v OFS='\t' -v c="$c" '{ print $1 "@" c, c "/" $2, $3, c }' "$out/$c/manifest.tsv" >> "$out/all.tsv"
 done
 wc -l < "$out/all.tsv"
