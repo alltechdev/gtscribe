@@ -72,6 +72,9 @@ pub struct Profile {
     /// Request paths; `?pair=` is appended.
     pub up_path: String,
     pub down_path: String,
+    /// Seconds of silence sent after the last audio, when the profile sets
+    /// it (key `trailing_silence`); otherwise the session option decides.
+    pub trailing_silence: Option<std::time::Duration>,
 }
 
 impl Default for Profile {
@@ -86,6 +89,7 @@ impl Default for Profile {
             settings: vec![(3, 5), (5, 1), (7, 0), (13, 0), (20, 1), (21, 1)],
             up_path: "/m/voice-search/up".into(),
             down_path: "/m/voice-search/down".into(),
+            trailing_silence: None,
         }
     }
 }
@@ -137,6 +141,13 @@ impl Profile {
                 }
                 "up_path" => p.up_path = value.to_owned(),
                 "down_path" => p.down_path = value.to_owned(),
+                "trailing_silence" => {
+                    let seconds: f32 = value.parse().ok().filter(|s: &f32| (0.0..=30.0).contains(s)).ok_or(format!(
+                        "line {}: trailing_silence must be seconds from 0 to 30",
+                        number + 1
+                    ))?;
+                    p.trailing_silence = Some(std::time::Duration::from_secs_f32(seconds));
+                }
                 "settings" => {
                     p.settings = value
                         .split_whitespace()

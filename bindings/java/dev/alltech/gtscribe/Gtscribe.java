@@ -95,7 +95,8 @@ public final class Gtscribe {
      * As above, with a request profile: the same text as a
      * {@code gtscribe --profile} file ({@code key = value} lines; keys
      * locale, client, os, device, model, application, settings, up_path,
-     * down_path; keys not given keep their default). Null or "" for the
+     * down_path, trailing_silence (seconds of silence after the last audio,
+     * default 0.5); keys not given keep their default). Null or "" for the
      * built-in profile. Lines holding only {@code ---} separate fallback
      * profiles, tried in order when the service rejects the one before
      * (HTTP 4xx, rejected or malformed responses) before any partial was

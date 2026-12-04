@@ -41,10 +41,12 @@ usage:
       --locale L     recognition locale (default en_US)
       --profile F    file of key = value lines overriding what is sent to the
                      service: locale, client, os, device, model, application,
-                     settings, up_path, down_path. Lines of only --- separate
+                     settings, up_path, down_path, trailing_silence. Lines
+                     of only --- separate
                      fallback profiles, tried in order if the service rejects
                      the one before; the final line then names the one used
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS] [--partials]
+                 [--retries N] [--locale L] [--trailing-silence S]
       Transcribe many PCM files live and record text and timings.
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
       to the manifest. One JSON line per clip is appended to the results:

@@ -440,7 +440,15 @@ fn profile_changes_only_what_it_names() {
 
 #[test]
 fn bad_profiles_rejected() {
-    for bad in ["nonsense", "colour = blue", "settings = 3", "settings = 0:1", "settings = a:b", "up_path = no-slash", "down_path = /a?b=c", "up_path = /a b"] {
+    for bad in ["nonsense", "colour = blue", "settings = 3", "settings = 0:1", "settings = a:b", "up_path = no-slash", "down_path = /a?b=c", "up_path = /a b", "trailing_silence = -1", "trailing_silence = 31", "trailing_silence = soon"] {
         assert!(Profile::parse(bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn profile_sets_trailing_silence() {
+    use std::time::Duration;
+    assert_eq!(Profile::default().trailing_silence, None);
+    assert_eq!(Profile::parse("trailing_silence = 0").unwrap().trailing_silence, Some(Duration::ZERO));
+    assert_eq!(Profile::parse("trailing_silence = 1.5  # seconds").unwrap().trailing_silence, Some(Duration::from_millis(1500)));
 }

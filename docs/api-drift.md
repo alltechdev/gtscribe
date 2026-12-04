@@ -53,7 +53,8 @@ client regression, and the responses with the saved fixture.
    `gts_options.profile` in C and as the `profile` argument in Java, so
    applications can ship the fix as data. Keys: `locale`, `client`, `os`,
    `device`, `model`, `application`, `settings` (such as `3:5 5:1 7:0`),
-   `up_path`, `down_path`; keys not given keep the built-in values
+   `up_path`, `down_path`, `trailing_silence` (seconds of silence sent
+   after the last audio); keys not given keep the built-in values
    (`wire::Profile::default()` in `crates/gtscribe-core/src/wire.rs`).
    To ship a fix before knowing it is needed everywhere, add it as a
    fallback: after a line holding only `---`, the next profile is tried

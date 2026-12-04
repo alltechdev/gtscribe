@@ -528,7 +528,8 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
     let control = Control::new(opts.cancel.clone(), opts.timeout);
     control.check()?;
     let emitter = Emitter::new(control.clone(), on_partial);
-    let source: &mut dyn PcmSource = &mut Padded::new(source, opts.trailing_silence);
+    let trailing = opts.profile.trailing_silence.unwrap_or(opts.trailing_silence);
+    let source: &mut dyn PcmSource = &mut Padded::new(source, trailing);
     let mut replay = Replay::default();
     let mut attempt = 0;
     let mut profile = 0;

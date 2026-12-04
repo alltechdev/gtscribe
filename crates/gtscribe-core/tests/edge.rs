@@ -1134,3 +1134,17 @@ fn silence_on_both_connections_still_times_out() {
         Err(e) => assert!(matches!(e, Error::Timeout(_)), "{e:?}"),
     }
 }
+
+#[test]
+fn profile_trailing_silence_wins_over_the_option() {
+    let (mut o, log) = serve(empty(), hello());
+    o.trailing_silence = Duration::from_secs(2);
+    o.profile = gtscribe_core::wire::Profile::parse("trailing_silence = 0.25").unwrap();
+    recognize(&sample(3200)[..], false, &o, |_| {}).unwrap();
+    assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]).len(), 3200 + 8000);
+    let (mut o, log) = serve(empty(), hello());
+    o.trailing_silence = Duration::from_secs(2);
+    o.profile = gtscribe_core::wire::Profile::parse("trailing_silence = 0").unwrap();
+    recognize(&sample(3200)[..], false, &o, |_| {}).unwrap();
+    assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]).len(), 3200);
+}
