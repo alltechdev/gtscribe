@@ -140,6 +140,47 @@ int main(int argc, char **argv) {
   CHECK(rc == GTS_OK && text && strstr(text, "for your country") != NULL, "locale en_GB accepted");
   gts_string_free(text);
   gts_string_free(error);
+
+  /* Request profile: every key spelled out with the built-in values. */
+  opt = gts_options_default();
+  opt.timeout_seconds = 60;
+  opt.profile =
+      "# the built-in profile, written out\n"
+      "locale = en_US\n"
+      "client = voice-access\n"
+      "os = Android\n"
+      "device = E4810 dictation test\n"
+      "model = E4810\n"
+      "application = com.google.android.apps.accessibility.voiceaccess\n"
+      "settings = 3:5 5:1 7:0 13:0 20:1 21:1\n"
+      "up_path = /m/voice-search/up\n"
+      "down_path = /m/voice-search/down\n";
+  text = NULL;
+  error = NULL;
+  rc = gts_recognize(pcm, (size_t)len, 0, &opt, NULL, NULL, &text, &error);
+  CHECK(rc == GTS_OK && text && strcmp(text, EXPECTED) == 0, "profile written out in full");
+  gts_string_free(text);
+  gts_string_free(error);
+  /* The paths come from the profile: a wrong upload path must fail. */
+  opt.profile = "up_path = /m/voice-search/no-such-path";
+  text = NULL;
+  error = NULL;
+  rc = gts_recognize(pcm, (size_t)len, 0, &opt, NULL, NULL, &text, &error);
+  printf("     wrong upload path: code %d, %s\n", rc, error ? error : "(no message)");
+  CHECK(rc != GTS_OK && text == NULL, "profile paths are used");
+  gts_string_free(text);
+  gts_string_free(error);
+  opt.profile = "colour = blue";
+  text = NULL;
+  error = NULL;
+  rc = gts_recognize(pcm, (size_t)len, 0, &opt, NULL, NULL, &text, &error);
+  CHECK(rc == GTS_ERR_ARGUMENT && error && strstr(error, "unknown key") != NULL, "invalid profile rejected");
+  gts_string_free(error);
+  error = NULL;
+  CHECK(gts_session_start(&opt, NULL, NULL, &error) == NULL && error != NULL, "invalid profile rejected by session");
+  gts_string_free(error);
+  error = NULL;
+
   char *fmt = gts_format("hello i am here. is it ok", GTS_FORMAT_SENTENCES, 1);
   CHECK(fmt && strcmp(fmt, "Hello I am here. Is it ok") == 0, "format sentences");
   gts_string_free(fmt);

@@ -80,7 +80,13 @@ fn run<T>(env: &mut JNIEnv, default: T, f: impl FnOnce(&mut JNIEnv) -> Result<T,
     }
 }
 
-fn options(env: &mut JNIEnv, timeout: jdouble, proxy: &JString, locale: &JString) -> Result<Options, Failure> {
+fn options(
+    env: &mut JNIEnv,
+    timeout: jdouble,
+    proxy: &JString,
+    locale: &JString,
+    profile: &JString,
+) -> Result<Options, Failure> {
     let mut out = Options::default();
     if timeout.is_nan() || timeout < 0.0 || timeout.is_infinite() {
         return Err(Failure::Argument("timeoutSeconds must be zero or a positive finite number".into()));
@@ -91,6 +97,10 @@ fn options(env: &mut JNIEnv, timeout: jdouble, proxy: &JString, locale: &JString
     if !proxy.is_null() {
         let p: String = env.get_string(proxy)?.into();
         out.proxy = if p.is_empty() { Proxy::Direct } else { Proxy::Url(p) };
+    }
+    if !profile.is_null() {
+        let p: String = env.get_string(profile)?.into();
+        out.profile = gtscribe_core::wire::Profile::parse(&p).map_err(|e| Failure::Argument(format!("profile: {e}")))?;
     }
     if !locale.is_null() {
         let l: String = env.get_string(locale)?.into();
@@ -160,10 +170,11 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeRecognize<'l>(
     timeout: jdouble,
     proxy: JString<'l>,
     locale: JString<'l>,
+    profile: JString<'l>,
     on_partial: JObject<'l>,
 ) -> jstring {
     run(&mut env, std::ptr::null_mut(), |env| {
-        let opts = options(env, timeout, &proxy, &locale)?;
+        let opts = options(env, timeout, &proxy, &locale, &profile)?;
         let len = if pcm.is_null() { 0 } else { env.get_array_length(&pcm)? };
         let data = bytes(env, &pcm, 0, len)?;
         let cb = listener(env, &on_partial)?;
@@ -179,10 +190,11 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeStart<'l>(
     timeout: jdouble,
     proxy: JString<'l>,
     locale: JString<'l>,
+    profile: JString<'l>,
     on_partial: JObject<'l>,
 ) -> jlong {
     run(&mut env, 0, |env| {
-        let opts = options(env, timeout, &proxy, &locale)?;
+        let opts = options(env, timeout, &proxy, &locale, &profile)?;
         let cancel = opts.cancel.clone();
         let cb = listener(env, &on_partial)?;
         let s = StreamingSession::start(opts, cb)?;

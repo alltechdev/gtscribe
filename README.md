@@ -61,7 +61,11 @@ gtscribe-server --listen 127.0.0.1:8787 --allow-origin https://your.site
 ```
 
 Each partial **replaces** the previous one. `HTTPS_PROXY` is honoured.
-Other languages: `--locale es_ES` (CLI) or the `locale` option.
+Other languages: `--locale es_ES` (CLI) or the `locale` option. If Google
+changes what the request must contain, a request profile (`key = value`
+text) overrides the client values and paths without a new release: `--profile`
+(CLI), `profile` in `gts_options` (C), or the `profile` argument (Java); see
+[docs/api-drift.md](docs/api-drift.md).
 Punctuation and grammar fixes are English only: format mode 3 in C and Java,
 `--punctuate --grammar` on the relay.
 

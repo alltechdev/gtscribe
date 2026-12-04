@@ -111,6 +111,25 @@ public class LiveTest {
             s.write(pcm);
             check(s.finish().contains("for your country"), "session with locale");
         }
+        String fullProfile = "# the built-in profile, written out\n"
+                + "locale = en_US\nclient = voice-access\nos = Android\ndevice = E4810 dictation test\n"
+                + "model = E4810\napplication = com.google.android.apps.accessibility.voiceaccess\n"
+                + "settings = 3:5 5:1 7:0 13:0 20:1 21:1\n"
+                + "up_path = /m/voice-search/up\ndown_path = /m/voice-search/down\n";
+        check(EXPECTED.equals(Gtscribe.recognize(pcm, false, 60, null, null, fullProfile, null)),
+                "profile written out in full");
+        try (Gtscribe.Session s = new Gtscribe.Session(60, null, null, fullProfile, null)) {
+            s.write(pcm);
+            check(EXPECTED.equals(s.finish()), "session with a profile");
+        }
+        int wrongPath = codeOf(() -> Gtscribe.recognize(pcm, false, 60, null, null,
+                "up_path = /m/voice-search/no-such-path", null));
+        System.out.println("     wrong upload path: code " + wrongPath);
+        check(wrongPath != 0 && wrongPath != -1, "profile paths are used");
+        check(codeOf(() -> Gtscribe.recognize(pcm, false, 60, null, null, "colour = blue", null))
+                == GtscribeException.ARGUMENT, "invalid profile rejected");
+        check(codeOf(() -> new Gtscribe.Session(60, null, null, "up_path = no-slash", null).close())
+                == GtscribeException.ARGUMENT, "invalid profile rejected by session");
         check("Hello I am here. Is it ok".equals(Gtscribe.format("hello i am here. is it ok", Gtscribe.FORMAT_SENTENCES, true)), "format sentences");
         check("Hello, world.".equals(Gtscribe.format("hello comma world period", Gtscribe.FORMAT_COMMANDS, true)), "format commands");
         check("What time is it? I think we should leave now.".equals(

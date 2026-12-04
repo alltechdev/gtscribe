@@ -13,6 +13,7 @@ pub struct GtsOptions {
     pub timeout_seconds: c_double,
     pub proxy: *const c_char,
     pub locale: *const c_char,
+    pub profile: *const c_char,
 }
 
 const OK: c_int = 0;
@@ -86,6 +87,10 @@ unsafe fn options(o: *const GtsOptions) -> Result<Options, String> {
         let p = CStr::from_ptr(o.proxy).to_str().map_err(|_| "proxy is not valid UTF-8".to_string())?;
         out.proxy = if p.is_empty() { Proxy::Direct } else { Proxy::Url(p.to_owned()) };
     }
+    if !o.profile.is_null() {
+        let p = CStr::from_ptr(o.profile).to_str().map_err(|_| "profile is not valid UTF-8".to_string())?;
+        out.profile = gtscribe_core::wire::Profile::parse(p).map_err(|e| format!("profile: {e}"))?;
+    }
     if !o.locale.is_null() {
         let l = CStr::from_ptr(o.locale).to_str().map_err(|_| "locale is not valid UTF-8".to_string())?;
         if !l.is_empty() {
@@ -118,7 +123,12 @@ unsafe fn guard(error: *mut *mut c_char, f: impl FnOnce() -> c_int) -> c_int {
 
 #[no_mangle]
 pub extern "C" fn gts_options_default() -> GtsOptions {
-    GtsOptions { timeout_seconds: 0.0, proxy: std::ptr::null(), locale: std::ptr::null() }
+    GtsOptions {
+        timeout_seconds: 0.0,
+        proxy: std::ptr::null(),
+        locale: std::ptr::null(),
+        profile: std::ptr::null(),
+    }
 }
 
 #[no_mangle]
@@ -364,5 +374,56 @@ pub unsafe extern "C" fn gts_format(text: *const c_char, mode: c_int, sentence_s
     match formatted {
         Ok(s) => c_string(&s),
         Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_is_parsed_and_locale_overrides_it() {
+        let mut o = gts_options_default();
+        let profile = CString::new("locale = en_AU\nup_path = /x/up # comment\nsettings = 3:7").unwrap();
+        o.profile = profile.as_ptr();
+        let out = unsafe { options(&o) }.unwrap();
+        assert_eq!(out.profile.locale, "en_AU");
+        assert_eq!(out.profile.up_path, "/x/up");
+        assert_eq!(out.profile.settings, vec![(3, 7)]);
+        assert_eq!(out.profile.down_path, gtscribe_core::wire::Profile::default().down_path);
+
+        let locale = CString::new("en_GB").unwrap();
+        o.locale = locale.as_ptr();
+        assert_eq!(unsafe { options(&o) }.unwrap().profile.locale, "en_GB");
+        let empty = CString::new("").unwrap();
+        o.locale = empty.as_ptr();
+        assert_eq!(unsafe { options(&o) }.unwrap().profile.locale, "en_AU");
+        o.profile = empty.as_ptr();
+        assert_eq!(unsafe { options(&o) }.unwrap().profile, gtscribe_core::wire::Profile::default());
+    }
+
+    #[test]
+    fn invalid_profile_is_an_argument_error_before_any_connection() {
+        for bad in ["colour = blue", "up_path = no-slash", "settings = 3", "just words"] {
+            let text = CString::new(bad).unwrap();
+            let mut o = gts_options_default();
+            o.profile = text.as_ptr();
+            o.proxy = c"http://127.0.0.1:1".as_ptr(); // would fail differently if it connected
+            let mut out: *mut c_char = std::ptr::null_mut();
+            let mut err: *mut c_char = std::ptr::null_mut();
+            let rc = unsafe { gts_recognize(std::ptr::null(), 0, 0, &o, None, std::ptr::null_mut(), &mut out, &mut err) };
+            assert_eq!(rc, ERR_ARGUMENT, "{bad}");
+            assert!(out.is_null());
+            let msg = unsafe { CStr::from_ptr(err) }.to_str().unwrap().to_owned();
+            assert!(msg.starts_with("profile: line 1"), "{bad}: {msg}");
+            unsafe { gts_string_free(err) };
+            let s = unsafe { gts_session_start(&o, None, std::ptr::null_mut(), &mut err) };
+            assert!(s.is_null() && !err.is_null(), "{bad}");
+            unsafe { gts_string_free(err) };
+        }
+        let bytes = [b'u', b'p', b'_', 0xff, 0];
+        let mut o = gts_options_default();
+        o.profile = bytes.as_ptr() as *const c_char;
+        assert_eq!(unsafe { options(&o) }.unwrap_err(), "profile is not valid UTF-8");
     }
 }

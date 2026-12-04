@@ -51,7 +51,7 @@ public final class Gtscribe {
 
     /** Transcribe a complete buffer as fast as the network allows. */
     public static String recognize(byte[] pcm, PartialListener onPartial) throws GtscribeException {
-        return nativeRecognize(pcm, false, 0, null, null, onPartial);
+        return nativeRecognize(pcm, false, 0, null, null, null, onPartial);
     }
 
     /**
@@ -64,13 +64,26 @@ public final class Gtscribe {
      */
     public static String recognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
             PartialListener onPartial) throws GtscribeException {
-        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, null, onPartial);
+        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, null, null, onPartial);
     }
 
     /** As above, with a recognition locale such as {@code en_GB} (null for en_US). */
     public static String recognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy, String locale,
             PartialListener onPartial) throws GtscribeException {
-        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, locale, onPartial);
+        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, locale, null, onPartial);
+    }
+
+    /**
+     * As above, with a request profile: the same text as a
+     * {@code gtscribe --profile} file ({@code key = value} lines; keys
+     * locale, client, os, device, model, application, settings, up_path,
+     * down_path; keys not given keep their default). Null or "" for the
+     * built-in profile. A non-empty {@code locale} overrides the profile's.
+     * An invalid profile throws with code ARGUMENT before any connection.
+     */
+    public static String recognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy, String locale,
+            String profile, PartialListener onPartial) throws GtscribeException {
+        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, locale, profile, onPartial);
     }
 
     /** A live session: write audio as it is captured, then finish or cancel. */
@@ -88,7 +101,13 @@ public final class Gtscribe {
         /** With a recognition locale such as {@code en_GB} (null for en_US). */
         public Session(double timeoutSeconds, String proxy, String locale, PartialListener onPartial)
                 throws GtscribeException {
-            handle = nativeStart(timeoutSeconds, proxy, locale, onPartial);
+            this(timeoutSeconds, proxy, locale, null, onPartial);
+        }
+
+        /** With a request profile (see {@link Gtscribe#recognize(byte[], boolean, double, String, String, String, PartialListener)}). */
+        public Session(double timeoutSeconds, String proxy, String locale, String profile, PartialListener onPartial)
+                throws GtscribeException {
+            handle = nativeStart(timeoutSeconds, proxy, locale, profile, onPartial);
         }
 
         private synchronized long live() throws GtscribeException {
@@ -155,9 +174,9 @@ public final class Gtscribe {
     private static native String nativeFormat(String text, int mode, boolean sentenceStart) throws GtscribeException;
 
     private static native String nativeRecognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
-            String locale, PartialListener onPartial) throws GtscribeException;
+            String locale, String profile, PartialListener onPartial) throws GtscribeException;
 
-    private static native long nativeStart(double timeoutSeconds, String proxy, String locale,
+    private static native long nativeStart(double timeoutSeconds, String proxy, String locale, String profile,
             PartialListener onPartial) throws GtscribeException;
 
     private static native boolean nativeWrite(long handle, byte[] pcm, int offset, int length, boolean blocking)

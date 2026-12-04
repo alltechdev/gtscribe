@@ -48,9 +48,13 @@ client regression, and the responses with the saved fixture.
 ## Fixing
 
 1. If field values changed, obtain a current Google app or Voice Access
-   release and read the new values (the request profile will make this a
-   data change once it exists; today it is `header()` in
-   `crates/gtscribe-core/src/wire.rs`).
+   release and read the new values. Try them as a request profile first:
+   the same `key = value` text works as `gtscribe --profile FILE`, as
+   `gts_options.profile` in C and as the `profile` argument in Java, so
+   applications can ship the fix as data. Keys: `locale`, `client`, `os`,
+   `device`, `model`, `application`, `settings` (such as `3:5 5:1 7:0`),
+   `up_path`, `down_path`; keys not given keep the built-in values
+   (`wire::Profile::default()` in `crates/gtscribe-core/src/wire.rs`).
 2. Save the new live response as a fixture and add a decoding test.
 3. Add the new field kinds to `docs/evidence/known-response-fields.txt`.
 4. Record the change, with its date, in `docs/api-history.md`.

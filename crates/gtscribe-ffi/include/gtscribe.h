@@ -43,6 +43,14 @@ typedef struct gts_options {
   const char *proxy;
   /* Recognition locale such as "en_GB". NULL or "" means en_US. */
   const char *locale;
+  /* Request profile, NULL or "" for the built-in one. The same text as a
+   * `gtscribe --profile` file: `key = value` lines, `#` starts a comment,
+   * keys locale, client, os, device, model, application, settings (such as
+   * "3:5 5:1 7:0"), up_path and down_path. Keys not given keep their
+   * default. A non-empty `locale` above overrides the profile's locale.
+   * An invalid profile fails with GTS_ERR_ARGUMENT before any connection.
+   * See docs/api-drift.md for when to use it. */
+  const char *profile;
 } gts_options;
 
 gts_options gts_options_default(void);
