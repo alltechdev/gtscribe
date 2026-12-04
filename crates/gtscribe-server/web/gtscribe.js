@@ -9,6 +9,10 @@
 // If the relay runs with --auto-stop it ends the session by itself when the
 // speaker stops; `session.result` resolves with the final text either way.
 //
+// If the session fails after partial results were shown, the rejection's
+// error has `partial`: the last partial text. It was never confirmed, but it
+// is what the user saw; keep it rather than clearing it.
+//
 // Captures the microphone, converts to 16 kHz mono 16-bit PCM in an
 // AudioWorklet and streams it to the relay.
 (function (root) {
@@ -96,7 +100,11 @@
       const message = JSON.parse(event.data);
       if (message.type === "partial") onPartial(message.text, message);
       else if (message.type === "final") { stopCapture(); settle.resolve(message.text); }
-      else if (message.type === "error") settle.reject(new Error(message.message));
+      else if (message.type === "error") {
+        const error = new Error(message.message);
+        if (typeof message.partial === "string") error.partial = message.partial;
+        settle.reject(error);
+      }
     };
     socket.onclose = () => settle.reject(new Error("speech session closed"));
 

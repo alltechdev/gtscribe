@@ -252,3 +252,105 @@ fn live_auto_stop_finishes_without_being_asked() {
     assert_eq!(last, format!("{{\"type\":\"final\",\"text\":\"{EXPECTED}\"}}"));
     assert!(took > Duration::from_secs(12) && took < Duration::from_secs(15), "{took:?}");
 }
+
+/// A fake upstream that sends one partial on `/down` and then stalls: the
+/// connection stays open and the final result never comes.
+fn stalling_upstream(partial: &str) -> gtscribe_core::Options {
+    use gtscribe_core::wire::{frame, put_blob};
+    let blob = |n: u64, b: &[u8]| {
+        let mut v = Vec::new();
+        put_blob(&mut v, n, b);
+        v
+    };
+    let event = frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, partial.as_bytes())))))).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for sock in listener.incoming().take(2).flatten() {
+            let event = event.clone();
+            std::thread::spawn(move || {
+                let mut r = BufReader::new(sock.try_clone().unwrap());
+                let mut first = String::new();
+                let _ = r.read_line(&mut first);
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut w = sock;
+                if first.contains("/down?") {
+                    let mut out = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+                    out.extend(format!("{:x}\r\n", event.len()).as_bytes());
+                    out.extend(&event);
+                    out.extend(b"\r\n");
+                    let _ = w.write_all(&out);
+                }
+                // Hold the connection open, never finishing the response.
+                let mut sink = [0u8; 4096];
+                while r.read(&mut sink).unwrap_or(0) > 0 {}
+                std::thread::sleep(Duration::from_secs(10));
+            });
+        }
+    });
+    gtscribe_core::Options {
+        endpoint: gtscribe_core::Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
+        proxy: gtscribe_core::Proxy::Direct,
+        retries: 0,
+        read_timeout: Duration::from_secs(1),
+        ..gtscribe_core::Options::default()
+    }
+}
+
+#[test]
+fn stall_after_partials_reports_the_last_partial_with_the_error() {
+    for (format, shown) in [(false, "hello there"), (true, "Hello there")] {
+        let port = start(Config { upstream: stalling_upstream("hello there"), format, ..Config::default() });
+        let mut c = upgrade(port, None).unwrap();
+        ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
+        let started = Instant::now();
+        let mut records = Vec::new();
+        loop {
+            match ws::read_message(&mut c, false).unwrap() {
+                ws::Message::Text(t) => {
+                    let last = t.contains("\"type\":\"partial\"");
+                    records.push(t);
+                    // Ask for the result once the partial is on screen.
+                    if last {
+                        ws::write_text(&mut c, "finish", true).unwrap();
+                    }
+                }
+                ws::Message::Close => break,
+                ws::Message::Binary(_) => panic!("unexpected binary"),
+            }
+        }
+        assert!(started.elapsed() < Duration::from_secs(8), "the stall must end in an error, not hang");
+        assert_eq!(records.len(), 2, "{records:?}");
+        assert!(records[0].contains(&format!("\"text\":\"{shown}\"")), "{records:?}");
+        let error = &records[1];
+        assert!(error.starts_with("{\"type\":\"error\",\"message\":"), "{error}");
+        assert!(error.ends_with(&format!(",\"partial\":\"{shown}\"}}")), "{error}");
+    }
+}
+
+#[test]
+fn error_before_any_partial_has_no_partial_field() {
+    // Nothing listens on this port: the session cannot start.
+    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let upstream = gtscribe_core::Options {
+        endpoint: gtscribe_core::Endpoint { host: "127.0.0.1".into(), port: free, tls: false, extra_roots: Vec::new() },
+        proxy: gtscribe_core::Proxy::Direct,
+        retries: 0,
+        ..gtscribe_core::Options::default()
+    };
+    let port = start(Config { upstream, ..Config::default() });
+    let mut c = upgrade(port, None).unwrap();
+    ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
+    ws::write_text(&mut c, "finish", true).unwrap();
+    let mut records = Vec::new();
+    while let ws::Message::Text(t) = ws::read_message(&mut c, false).unwrap() {
+        records.push(t);
+    }
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(records[0].starts_with("{\"type\":\"error\"") && !records[0].contains("partial"), "{records:?}");
+}

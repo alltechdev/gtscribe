@@ -28,7 +28,11 @@ extern "C" {
 
 /* Called with each full replacement hypothesis. Replace the previous text;
  * do not append. Called from a library thread, one call at a time. The
- * pointer is valid only during the call. Keep it quick. */
+ * pointer is valid only during the call. Keep it quick.
+ * If the session then fails (for example the connection stalls before the
+ * final result), the last partial was never confirmed and is not returned
+ * as text; it is still what the speaker saw, so keep it on screen marked as
+ * unconfirmed rather than clearing it. */
 typedef void (*gts_partial_cb)(const char *text, void *user);
 
 typedef struct gts_session gts_session;

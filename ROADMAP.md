@@ -204,7 +204,7 @@ ended with HTTP 500 on `/up`. A user would have lost everything they said.
 | [x] | A healthy session is not restarted | E `silent_down_is_tolerated_within_the_limit_and_after_results` |
 | [x] | Live: eight seconds of leading silence does not trigger a restart | L `live_long_leading_silence_does_not_trigger_a_restart` |
 | [ ] | Live: real-time run of a few hundred clips under load, zero lost sessions | |
-| [ ] | Session that stalls after partials were delivered (seen once: no final within the read timeout). Cannot be replayed safely; decide what the app should be told | |
+| [x] | Session that stalls after partials were delivered (seen once: no final within the read timeout). Cannot be replayed safely. Decided: it stays an error (a partial is never passed off as the final text); the relay's error record carries the last partial shown as `partial`, the browser and Discourse clients put it on the error, the sample app and test page keep it on screen marked unconfirmed, and the C and Java docs say to do the same | relay `stall_after_partials_reports_the_last_partial_with_the_error`, `error_before_any_partial_has_no_partial_field` (fake upstream) |
 
 ### Live behaviour against Google
 

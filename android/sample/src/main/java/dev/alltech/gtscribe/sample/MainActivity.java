@@ -49,6 +49,8 @@ public class MainActivity extends Activity {
     private volatile boolean recording;
     private volatile boolean destroyed;
     private volatile Gtscribe.Session session;
+    /** A partial result is on screen that no final result has confirmed yet. */
+    private volatile boolean unconfirmed;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -175,6 +177,7 @@ public class MainActivity extends Activity {
 
     /** Worker thread: microphone -> session -> final text. */
     private void record(AudioRecord rec) {
+        unconfirmed = false;
         try (Gtscribe.Session s = new Gtscribe.Session(this::showPartial)) {
             session = s;
             if (destroyed) {
@@ -194,12 +197,16 @@ public class MainActivity extends Activity {
             rec.stop();
             String raw = s.finish();
             String result = raw.isEmpty() ? "(nothing recognized)" : Gtscribe.format(raw, Gtscribe.FORMAT_AUTO, true);
+            unconfirmed = false;
             post(() -> {
                 text.setText(result);
                 status.setText("Done");
             });
         } catch (GtscribeException e) {
-            String msg = e.isCancelled() ? "Cancelled" : "Error " + e.getCode() + ": " + e.getMessage();
+            // A partial already on screen stays: it is what the speaker saw,
+            // but no final result confirmed it.
+            String msg = (e.isCancelled() ? "Cancelled" : "Error " + e.getCode() + ": " + e.getMessage())
+                    + (unconfirmed ? " (the text shown is unconfirmed)" : "");
             post(() -> status.setText(msg));
         } catch (IOException | RuntimeException e) {
             post(() -> status.setText("Error: " + e.getMessage()));
@@ -270,6 +277,7 @@ public class MainActivity extends Activity {
             // Throwing from the listener aborts the recognition (code CALLBACK).
             throw new IllegalStateException("activity destroyed");
         }
+        unconfirmed = true;
         post(() -> text.setText(partial));
     }
 

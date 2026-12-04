@@ -9,6 +9,10 @@
 //! * with auto-stop on, the server finishes by itself when the speaker stops
 //! * server → client, text JSON: `{"type":"partial","text":…}`,
 //!   `{"type":"final","text":…}` or `{"type":"error","message":…}`
+//! * when a session fails after partial results were shown (the connection
+//!   stalls or drops before the final result), the error also carries
+//!   `"partial":…`, the last partial text exactly as it was sent. It is
+//!   unconfirmed: never a final result, but better kept on screen than lost
 //!
 //! With formatting enabled the records also carry `raw_text`.
 
@@ -83,6 +87,22 @@ fn json_str(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// The text a partial record shows (partials are only ever capitalized).
+fn partial_text(raw: &str, format: bool, punctuate: bool, grammar: bool) -> String {
+    if format || punctuate || grammar {
+        gtscribe_text::format(raw, gtscribe_text::Format::default())
+    } else {
+        raw.to_owned()
+    }
+}
+
+fn error_record(message: &str, partial: Option<&str>) -> String {
+    match partial {
+        Some(p) => format!("{{\"type\":\"error\",\"message\":{},\"partial\":{}}}", json_str(message), json_str(p)),
+        None => format!("{{\"type\":\"error\",\"message\":{}}}", json_str(message)),
+    }
 }
 
 fn record(kind: &str, raw: &str, format: bool, punctuate: bool, grammar: bool) -> String {
@@ -195,13 +215,18 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let limit = Duration::from_secs(config.max_seconds.max(1));
     upstream.timeout = Some(upstream.timeout.map_or(limit, |t| t.min(limit)));
     let (format, punctuate, grammar) = (config.format, config.punctuate, config.grammar);
+    // The last partial as shown to the client, for the error record.
+    let shown = Arc::new(Mutex::new(None::<String>));
     let on_partial = {
-        let send = send.clone();
-        move |text: &str| send(record("partial", text, format, punctuate, grammar))
+        let (send, shown) = (send.clone(), shown.clone());
+        move |text: &str| {
+            *shown.lock().unwrap_or_else(|p| p.into_inner()) = Some(partial_text(text, format, punctuate, grammar));
+            send(record("partial", text, format, punctuate, grammar))
+        }
     };
     let mut session = match StreamingSession::start(upstream, on_partial) {
         Ok(s) => s,
-        Err(e) => return send(format!("{{\"type\":\"error\",\"message\":{}}}", json_str(&e.to_string()))),
+        Err(e) => return send(error_record(&e.to_string(), None)),
     };
     if config.auto_stop_seconds >= 0.2 {
         session.detect_end_of_speech(Duration::from_secs_f64(config.auto_stop_seconds));
@@ -245,7 +270,10 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     };
     match outcome {
         Ok(text) => send(record("final", &text, format, punctuate, grammar)),
-        Err(message) => send(format!("{{\"type\":\"error\",\"message\":{}}}", json_str(&message))),
+        Err(message) => {
+            let partial = shown.lock().unwrap_or_else(|p| p.into_inner()).take();
+            send(error_record(&message, partial.as_deref()))
+        }
     }
     let mut w = writer.lock().unwrap_or_else(|p| p.into_inner());
     let _ = ws::write_frame(&mut *w, 0x8, &[], false);

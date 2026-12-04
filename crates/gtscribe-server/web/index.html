@@ -28,7 +28,10 @@
       toggle.disabled = true;
       status.textContent = "finishing";
       try { text.textContent = await current.finish(); status.textContent = "done"; }
-      catch (error) { status.textContent = "error: " + error.message; }
+      catch (error) {
+        // The last partial stays on screen, marked as unconfirmed.
+        status.textContent = "error: " + error.message + (error.partial ? " (the text shown is unconfirmed)" : "");
+      }
       toggle.disabled = false;
       toggle.textContent = "Start dictation";
       return;
@@ -47,7 +50,12 @@
         text.textContent = final;
         status.textContent = "done";
         toggle.textContent = "Start dictation";
-      }, () => {});
+      }, (error) => {
+        if (session !== started) return;
+        session = null;
+        status.textContent = "error: " + error.message + (error.partial ? " (the text shown is unconfirmed)" : "");
+        toggle.textContent = "Start dictation";
+      });
     } catch (error) {
       status.textContent = "error: " + error.message;
     }

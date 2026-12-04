@@ -21,6 +21,9 @@ public final class Gtscribe {
     /**
      * Receives each full replacement hypothesis. Replace the previous text;
      * do not append. Called on a background thread, one call at a time.
+     * If the session then fails (for example the connection stalls before
+     * the final result), the last partial was never confirmed; keep it on
+     * screen marked as unconfirmed rather than clearing it.
      */
     public interface PartialListener {
         void onPartial(String text);
