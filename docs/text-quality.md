@@ -67,6 +67,25 @@ Held-out text by source, current model (F1):
 | Topical-Chat | 26.5 % | 80.2 % | 70.1 % | 30.9 % |
 | Gutenberg novels | 6.3 % | 43.9 % | 30.5 % | 6.0 % |
 
+Every text source, including those this machine cannot download (Tatoeba,
+TinyStories, C4 web text, novels from gutenberg.org), scored by the
+`punctuation` workflow (run 47414288581): 85,493 held-out utterances, 2.35
+million words. The sources not used in training show how the model does on
+text unlike its training data; web text (C4) and older novels are the
+hardest.
+
+| Source | Utterances | Exactly right | Sentence end | Question | Comma |
+|---|---|---|---|---|---|
+| Schema-Guided Dialogue | 9,317 | 53.0 % | 90.2 % | 83.6 % | 60.7 % |
+| Taskmaster | 11,808 | 38.6 % | 82.3 % | 71.0 % | 44.3 % |
+| Tatoeba | 14,042 | 39.2 % | 81.0 % | 64.7 % | 30.2 % |
+| Common Voice sentences | 14,042 | 29.3 % | 79.7 % | 23.5 % | 38.3 % |
+| Topical-Chat | 5,550 | 26.5 % | 80.2 % | 70.1 % | 30.9 % |
+| TinyStories (not trained on) | 14,041 | 28.4 % | 78.6 % | 57.1 % | 35.0 % |
+| Gutenberg novels | 3,024 | 12.8 % | 58.8 % | 36.8 % | 13.4 % |
+| C4 web text (not trained on) | 13,669 | 11.9 % | 60.2 % | 34.5 % | 19.5 % |
+| **All** | **85,493** | **31.1 %** | **77.2 %** | **68.5 %** | **32.4 %** |
+
 ## Where it is weak
 
 - Commas: still few (recall 30 % on held-out text, 47 % on the category

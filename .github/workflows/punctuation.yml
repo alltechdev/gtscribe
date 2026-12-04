@@ -43,7 +43,11 @@ jobs:
           ls -la punct_cap_seg_en.onnx spe_32k_lc_en.model
           target/release/examples/eval tests/fixtures/punctuation-cases.tsv corpus/*.test.txt --limit 2000 --inputs pred
           large=crates/gtscribe-punct-large/target/release/examples/punctuate
-          ls pred/*.in.txt | xargs -P 4 -I{} sh -c "$large punct_cap_seg_en.onnx spe_32k_lc_en.model < {} > \$(echo {} | sed 's/\.in\.txt$/.out.txt/')"
+          # One at a time: four copies of the model at once ran the runner
+          # out of memory.
+          for f in pred/*.in.txt; do
+            /usr/bin/time -f "%e s, %M KB peak: $f" "$large" punct_cap_seg_en.onnx spe_32k_lc_en.model < "$f" > "${f%.in.txt}.out.txt"
+          done
           target/release/examples/eval tests/fixtures/punctuation-cases.tsv corpus/*.test.txt --limit 2000 --predictions pred | tee large-2000.txt
       - name: Summary
         if: always()

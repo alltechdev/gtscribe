@@ -294,8 +294,11 @@ Must run on low-end phones and old desktops, so it is tiered:
       41,524 held-out utterances 23.5 → 36.5 % exact, comma F1 23 → 40 %,
       sentence end F1 72 → 82 %, question F1 59 → 74 %. Partials still never
       retract a mark; marks shown in partials that the final result
-      contradicts went from 10 to 13 % (LibriSpeech). Details and the
-      variants tried in [docs/text-quality.md](docs/text-quality.md)
+      contradicts went from 10 to 13 % (LibriSpeech). On every text source
+      (CI run 47414288581, 85,493 utterances, including TinyStories and C4
+      web text that it never trained on): 31.1 % exact, sentence end F1
+      77.2 %, comma F1 32.4 %; web text and older novels are the hardest.
+      Details and the variants tried in [docs/text-quality.md](docs/text-quality.md)
 - [~] Commas: precision now 72 % (category set) and 63 % (held-out), recall
       still low (47 % and 30 %); lists mostly get none (1 of 11)
 - [~] Use pauses between words from live partial timing as a sentence-end
