@@ -1,9 +1,17 @@
-//! Score the built-in punctuation model on the category test set.
+//! Score a punctuation model on the category test set and on held-out text.
 //!
-//!   cargo run --release -p gtscribe-punct --example eval -- tests/fixtures/punctuation-cases.tsv [model.bin] [--show]
+//!   cargo run --release -p gtscribe-punct --example eval -- \
+//!       tests/fixtures/punctuation-cases.tsv [held-out.txt ...] [model.bin] [--show]
 //!
-//! Prints, per category, how often the whole utterance came out exactly
-//! right and precision/recall of sentence ends, question marks and commas.
+//! A `.tsv` file is the category test set: per category, how often the whole
+//! utterance came out exactly right, how often its sentence ends and question
+//! marks did, and precision/recall of ends, question marks and commas. Any
+//! other file holds punctuated lines that are joined into run-together
+//! utterances and scored per mark. Without a `.bin` file the built-in model
+//! is used.
+
+#[path = "common/mod.rs"]
+mod common;
 
 use gtscribe_punct::{english, labelled_words, Mark, Model};
 use std::collections::BTreeMap;
@@ -25,14 +33,8 @@ fn pct(a: u32, b: u32) -> String {
     }
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let show = args.iter().any(|a| a == "--show");
-    let model = match args.get(2).filter(|a| !a.starts_with("--")) {
-        Some(path) => Model::from_bytes(&std::fs::read(path).expect("read model")).expect("valid model"),
-        None => english(),
-    };
-    let text = std::fs::read_to_string(&args[1]).expect("read cases");
+fn categories(model: &Model, path: &str, show: bool) {
+    let text = std::fs::read_to_string(path).expect("read cases");
     let mut by: BTreeMap<String, Tally> = BTreeMap::new();
     for line in text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
         let (category, gold_text) = line.split_once('\t').expect("category<TAB>text");
@@ -69,5 +71,32 @@ fn main() {
             name, t.cases, pct(t.exact, t.cases), pct(t.ends_exact, t.cases),
             pct(c[0][0], c[0][1]), pct(c[0][0], c[0][2]), pct(c[1][0], c[1][1]), pct(c[1][0], c[1][2]), pct(c[2][0], c[2][1]), pct(c[2][0], c[2][2])
         );
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let show = args.iter().any(|a| a == "--show");
+    let model = match args.iter().find(|a| a.ends_with(".bin")) {
+        Some(path) => Model::from_bytes(&std::fs::read(path).expect("read model")).expect("valid model"),
+        None => english(),
+    };
+    println!("model: {} bytes", model.size_bytes());
+    let mut all = common::Stats::default();
+    let mut sets = 0;
+    for path in args.iter().filter(|a| !a.starts_with("--") && !a.ends_with(".bin")) {
+        if path.ends_with(".tsv") {
+            categories(&model, path, show);
+        } else {
+            let stats = common::evaluate(&model, &common::heldout(path));
+            stats.print(path);
+            println!("  log: {}", stats.summary());
+            all.add(&stats);
+            sets += 1;
+        }
+    }
+    if sets > 1 {
+        all.print("all held-out sets");
+        println!("  log: {}", all.summary());
     }
 }

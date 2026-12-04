@@ -290,3 +290,19 @@ fn live_end_of_speech_detection_stops_the_session() {
     assert!(detected > Duration::from_secs(12) && detected < Duration::from_millis(13_500), "{detected:?}");
     assert!(start.elapsed() < Duration::from_secs(16));
 }
+
+#[test]
+fn live_long_leading_silence_does_not_trigger_a_restart() {
+    if !live() {
+        return;
+    }
+    // Eight seconds of silence before the speech: /down must still answer in
+    // time, so the session is not mistaken for a lost one.
+    let mut audio = vec![0u8; 32_000 * 8];
+    audio.extend(pcm());
+    let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
+    let o = Options { capture: Some(capture.clone()), ..opts() };
+    let r = recognize(&audio[..], true, &o, |_| {}).unwrap();
+    assert_eq!(r.text, EXPECTED);
+    assert_eq!(capture.lock().unwrap().attempts, 1, "a healthy session was restarted");
+}

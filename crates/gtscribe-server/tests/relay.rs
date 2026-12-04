@@ -197,3 +197,19 @@ fn live_client_disconnect_cancels_upstream() {
         }
     }
 }
+
+#[test]
+fn live_punctuated_final_result() {
+    if !live() {
+        return;
+    }
+    let port = start(Config { punctuate: true, ..Config::default() });
+    let (partials, last) = run_session(port, false);
+    eprintln!("punctuated: {last}");
+    // Partials are capitalized only; the final result gains punctuation
+    // and still carries the raw words.
+    assert!(partials.iter().all(|p| !p.contains(". ") && p.contains("\"raw_text\":")));
+    assert!(last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{last}");
+    assert!(last.contains("for your country.\"}"), "{last}");
+    assert!(last.contains("\"text\":\"And so my fellow Americans"), "{last}");
+}

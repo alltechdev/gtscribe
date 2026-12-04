@@ -108,6 +108,10 @@ pub struct Options {
     /// is dropped before any result was delivered. Audio already sent is
     /// replayed, so nothing is lost or duplicated. Default 2; 0 disables.
     pub retries: u32,
+    /// How long `/down` may stay silent after audio has started flowing
+    /// before the session is considered lost and restarted (default 5 s;
+    /// it normally answers within half a second).
+    pub down_ready_timeout: Duration,
     /// When set, the raw exchange is recorded here (see [`Capture`]).
     pub capture: Option<std::sync::Arc<std::sync::Mutex<Capture>>>,
     /// Configuration values and request paths (locale, client metadata...).
@@ -126,6 +130,7 @@ impl Default for Options {
             startup_timeout: Duration::from_secs(10),
             completion_timeout: Duration::from_secs(22),
             retries: 2,
+            down_ready_timeout: Duration::from_secs(5),
             capture: None,
             profile: wire::Profile::default(),
             endpoint: Endpoint::default(),
@@ -303,12 +308,19 @@ fn request_head(path: &str, pair: &str, host: &str, tail: &str) -> String {
     )
 }
 
+/// Progress of the `/down` request, shared with the uploading side.
+const DOWN_PENDING: u8 = 0;
+const DOWN_READY: u8 = 1;
+const DOWN_DROPPED: u8 = 2;
+const DOWN_FAILED: u8 = 3;
+
 fn download(
     opts: &Options,
     control: &Control,
     emitter: &Emitter<'_>,
     pair: &str,
     sent: mpsc::Sender<()>,
+    state: &std::sync::atomic::AtomicU8,
 ) -> Result<String> {
     let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
     let mut conn = Conn::open(&opts.endpoint, &opts.proxy, control, &t)?;
@@ -321,12 +333,21 @@ fn download(
     if head.status != 200 {
         return Err(Error::Http { route: "down", status: head.status });
     }
+    state.store(DOWN_READY, std::sync::atomic::Ordering::SeqCst);
     decode(&mut Tee { inner: conn.body(&head), capture: &opts.capture, down: true }, &opts.capture, emitter)
 }
 
 /// `replayed` bytes are audio being re-sent after a retry: they go out at
 /// once and pacing resumes after them.
-fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, replayed: u64, control: &Control, opts: &Options) -> Result<()> {
+fn upload(
+    conn: &mut Conn,
+    source: &mut dyn PcmSource,
+    paced: bool,
+    replayed: u64,
+    control: &Control,
+    opts: &Options,
+    session_lost: &dyn Fn(Option<Instant>) -> Option<Error>,
+) -> Result<()> {
     let capture = &opts.capture;
     let prefix = wire::upload_prefix_for(&opts.profile, &new_request_id()?);
     with_capture(capture, |c| Capture::push(&mut c.up_request, &prefix));
@@ -340,8 +361,15 @@ fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, replayed: u6
         }
         Ok(())
     };
+    let mut first_audio: Option<Instant> = None;
     while let Some(pcm) = source.next_chunk(control)? {
         pace(sent)?;
+        // Stop early if the other connection shows this session is lost,
+        // rather than sending audio nobody is listening to.
+        if let Some(e) = session_lost(first_audio) {
+            return Err(e);
+        }
+        first_audio.get_or_insert_with(Instant::now);
         let frame = wire::audio_frame(&pcm)?;
         with_capture(capture, |c| Capture::push(&mut c.up_request, &frame));
         conn.send_chunk(&frame)?;
@@ -354,6 +382,9 @@ fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, replayed: u6
     conn.send(b"0\r\n\r\n")
 }
 
+/// Marks the error raised when `/down` shows the session cannot succeed.
+const LOST: &str = "session lost";
+
 /// Where an attempt failed, which decides whether starting over is safe.
 enum Failed {
     /// The audio source or the caller (bad PCM, cancel, deadline, ...).
@@ -364,6 +395,8 @@ enum Failed {
 
 fn dropped(e: &Error) -> bool {
     match e {
+        // A server-side failure at the end of a session that produced nothing.
+        Error::Http { route: "up", status } => (500..600).contains(status),
         Error::Io(e) => matches!(
             e.kind(),
             io::ErrorKind::ConnectionReset
@@ -371,7 +404,9 @@ fn dropped(e: &Error) -> bool {
                 | io::ErrorKind::BrokenPipe
                 | io::ErrorKind::UnexpectedEof
         ),
-        Error::Protocol(m) => m.contains("connection closed before HTTP response") || m.contains("EOF before completion"),
+        Error::Protocol(m) => {
+            m.contains("connection closed before HTTP response") || m.contains("EOF before completion") || m.contains(LOST)
+        }
         _ => false,
     }
 }
@@ -434,16 +469,37 @@ fn attempt_once(
         None => Failed::Remote(e),
     };
 
+    let down_state = std::sync::atomic::AtomicU8::new(DOWN_PENDING);
+    let down_state = &down_state;
+
     std::thread::scope(|scope| {
         let (sent_tx, sent_rx) = mpsc::channel::<()>();
         let (result_tx, result_rx) = mpsc::channel::<Result<String>>();
         {
             let pair = pair.as_str();
             scope.spawn(move || {
-                let r = download(opts, control, emitter, pair, sent_tx).map_err(|e| e.on_route("down"));
-                let _ = result_tx.send(r);
+                let r = download(opts, control, emitter, pair, sent_tx, down_state);
+                if let Err(e) = &r {
+                    // An HTTP error on /down still lets the result arrive on
+                    // /up; a dropped connection does not.
+                    let lost = dropped(e) && down_state.load(std::sync::atomic::Ordering::SeqCst) == DOWN_PENDING;
+                    down_state.store(if lost { DOWN_DROPPED } else { DOWN_FAILED }, std::sync::atomic::Ordering::SeqCst);
+                }
+                let _ = result_tx.send(r.map_err(|e| e.on_route("down")));
             });
         }
+        let session_lost = |first_audio: Option<Instant>| -> Option<Error> {
+            if emitter.emitted() {
+                return None;
+            }
+            match down_state.load(std::sync::atomic::Ordering::SeqCst) {
+                DOWN_DROPPED => Some(Error::protocol(format!("{LOST}: /down was closed before answering"))),
+                DOWN_PENDING if first_audio.is_some_and(|t| t.elapsed() > opts.down_ready_timeout) => {
+                    Some(Error::protocol(format!("{LOST}: no answer on /down after audio started")))
+                }
+                _ => None,
+            }
+        };
         // Open /up at the same time: TCP and TLS setup for both connections
         // overlap instead of running one after the other.
         let (up_conn_tx, up_conn_rx) = mpsc::channel::<Result<Conn>>();
@@ -488,7 +544,7 @@ fn attempt_once(
             conn.send(request_head(&opts.profile.up_path, &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(up)?;
             let mut source_failed = false;
             let mut tracked = Tracked { inner: source, failed: &mut source_failed };
-            let uploaded = upload(&mut conn, &mut tracked, paced, replayed, control, opts);
+            let uploaded = upload(&mut conn, &mut tracked, paced, replayed, control, opts, &session_lost);
             let head = match uploaded {
                 Ok(()) => conn.read_head().map_err(up)?,
                 Err(e) if source_failed => return Err(Failed::Local(e)),

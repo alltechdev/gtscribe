@@ -33,6 +33,9 @@ enum Act {
     /// Close the connection right after the request head while the counter
     /// is above zero (decrementing it), otherwise behave as the inner action.
     Flaky(Arc<std::sync::atomic::AtomicUsize>, Box<Act>),
+    /// Behave as the first action while the counter is above zero
+    /// (decrementing it), then as the second.
+    First(Arc<std::sync::atomic::AtomicUsize>, Box<Act>, Box<Act>),
 }
 
 #[derive(Default)]
@@ -86,6 +89,10 @@ fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, 
         while r.read(&mut sink).unwrap_or(0) > 0 {}
     };
     let mut act = if is_up { up } else { down };
+    if let Act::First(left, first, then) = act {
+        use std::sync::atomic::Ordering::SeqCst;
+        act = if left.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() { *first } else { *then };
+    }
     if let Act::Flaky(left, then) = act {
         use std::sync::atomic::Ordering::SeqCst;
         if left.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() {
@@ -772,4 +779,82 @@ fn paced_retry_resumes_pacing_after_the_replayed_audio() {
     recognize(&data[..], true, &o, |_| {}).unwrap();
     assert!(t.elapsed() < Duration::from_millis(2600), "{:?}", t.elapsed());
     assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]), data);
+}
+
+// ------------------------------------------- a real-time session that is lost
+
+fn first(n: usize, first: Act, then: Act) -> Act {
+    Act::First(Arc::new(std::sync::atomic::AtomicUsize::new(n)), Box::new(first), Box::new(then))
+}
+
+#[test]
+fn silent_down_restarts_a_real_time_session_early() {
+    // /down never answers on the first session. Without detection the whole
+    // recording would be sent before anyone noticed.
+    let (mut o, log) = serve(empty(), first(1, Act::Hang, hello()));
+    o.retries = 1;
+    o.down_ready_timeout = Duration::from_millis(300);
+    let data = sample(32_000 * 3);
+    let t = Instant::now();
+    let r = recognize(&data[..], true, &o, |_| {}).unwrap();
+    let took = t.elapsed();
+    assert_eq!(r.text, "hello");
+    // Three seconds of audio in real time, plus well under a second lost.
+    assert!(took >= Duration::from_millis(2900) && took < Duration::from_millis(4200), "{took:?}");
+    assert_eq!(attempts(&log, 2), 2);
+    let log = log.lock().unwrap();
+    assert_eq!(upload_pcm(log.ups.last().unwrap()), data, "every sample must reach the second session");
+}
+
+#[test]
+fn silent_down_is_tolerated_within_the_limit_and_after_results() {
+    // /down that simply answers late (here: only once the upload is done)
+    // must not trigger a restart while within the limit.
+    let (mut o, log) = serve(empty(), hello());
+    o.retries = 3;
+    o.down_ready_timeout = Duration::from_secs(5);
+    assert_eq!(recognize(&sample(32_000)[..], true, &o, |_| {}).unwrap().text, "hello");
+    assert_eq!(attempts(&log, 1), 1);
+}
+
+#[test]
+fn dropped_down_restarts_at_once_but_an_http_error_on_down_does_not() {
+    // Dropped: the session cannot succeed, so start over immediately.
+    let (down, _) = flaky(1, hello());
+    let (mut o, log) = serve(empty(), down);
+    o.retries = 1;
+    let data = sample(32_000 * 2);
+    let t = Instant::now();
+    assert_eq!(recognize(&data[..], true, &o, |_| {}).unwrap().text, "hello");
+    assert!(t.elapsed() < Duration::from_millis(3200), "{:?}", t.elapsed());
+    assert_eq!(attempts(&log, 2), 2);
+
+    // HTTP error on /down: the result can still arrive on /up, so carry on.
+    let (mut o, log) = serve(hello(), Act::Reply(404, vec![]));
+    o.retries = 3;
+    let r = recognize(&sample(32_000)[..], true, &o, |_| {}).unwrap();
+    assert_eq!((r.channel, r.text.as_str()), (Channel::Up, "hello"));
+    assert_eq!(attempts(&log, 1), 1);
+}
+
+#[test]
+fn server_error_at_the_end_is_recovered_by_replaying_the_audio() {
+    // The first session swallows all the audio and then fails with 500.
+    let (mut o, log) = serve(first(1, Act::Reply(500, vec![]), empty()), first(1, Act::Hang, hello()));
+    o.retries = 1;
+    let data = sample(20_000);
+    let mut partials = Vec::new();
+    let r = recognize(&data[..], false, &o, |t| partials.push(t.to_owned())).unwrap();
+    assert_eq!(r.text, "hello");
+    assert_eq!(partials, ["hello"]);
+    assert_eq!(attempts(&log, 2), 2);
+    assert_eq!(upload_pcm(log.lock().unwrap().ups.last().unwrap()), data);
+
+    // With retries off, or for a 4xx, the error is reported as before.
+    let (o, _) = serve(Act::Reply(500, vec![]), Act::Hang);
+    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Http { route: "up", status: 500 })));
+    let (mut o, log) = serve(Act::Reply(400, vec![]), Act::Hang);
+    o.retries = 3;
+    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Http { route: "up", status: 400 })));
+    assert_eq!(attempts(&log, 1), 1);
 }
