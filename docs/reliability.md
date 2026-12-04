@@ -1,0 +1,55 @@
+# Reliability
+
+What goes wrong in practice, found by running thousands of live sessions,
+and what the library does about each. Counts are from 4 December 2026, from
+one machine behind an HTTP proxy.
+
+## Session dropped at startup
+
+About 1 in 15 sessions that upload a whole file at full speed (24 of 366
+with retry off) had `/up` closed by the far side within half a second,
+before any response. Sessions sent back to back one at a time were not
+affected (0 of 30), so it grows with concurrency.
+
+**Handling:** nothing has been delivered at that point, so the client opens
+a fresh session with a new pair and sends the audio again. With this on (the
+default, `retries: 2`), 2,620 of 2,620 clips completed.
+
+## Real-time session that never starts
+
+With the machine heavily loaded, 2 of 175 real-time sessions sent 21–25 s of
+audio, received no partial at all, and ended with HTTP 500 on `/up`.
+
+**Handling:**
+
+- If `/down` has not answered within `down_ready_timeout` (5 s) of audio
+  starting, or its connection is dropped, the session is restarted at once
+  and the audio so far is replayed, so only a moment is lost.
+- If the server answers 5xx at the end and nothing was delivered, the kept
+  audio (up to 60 s) is replayed on a fresh session.
+
+## What is never retried
+
+- Anything after a partial result has reached the application: replaying
+  could deliver the same words twice. The error is returned instead, and the
+  application still has the last partial.
+- HTTP 4xx, TLS and proxy errors, bad audio, cancellation, deadline.
+- More than `retries` times.
+
+## Session that stalls after delivering partials
+
+Seen once in 175 real-time sessions under load: partials arrived, then no
+final result within the read timeout (18 s). The session fails with a
+timeout. Not yet handled better; see the roadmap.
+
+## Knobs
+
+| Option | Default | Meaning |
+|---|---|---|
+| `retries` | 2 | Fresh sessions allowed when nothing was delivered; 0 disables |
+| `down_ready_timeout` | 5 s | How long `/down` may stay silent once audio flows |
+| `timeout` | none | Deadline for the whole session |
+| `read_timeout` | 18 s | Longest silence on a connection |
+
+Every failure carries a class (`Error::drift_class`) that separates network
+trouble from a change in the service; see [api-drift.md](api-drift.md).

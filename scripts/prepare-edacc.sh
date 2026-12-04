@@ -9,8 +9,9 @@
 #
 # References: annotation tags (<LAUGH>, <OVERLAP>, ...) and hesitations
 # (uh, um, mm, hmm, mhm, erm) are removed, since the recognizer does not
-# write hesitations. Segments marked <FOREIGN>, and segments with no words
-# left, are skipped.
+# write hesitations. Segments marked <FOREIGN> or
+# IGNORE_TIME_SEGMENT_IN_SCORING, and segments with no words left, are
+# skipped.
 #
 # usage: prepare-edacc.sh <output dir> [every Nth segment=4] [split=test]
 # needs: curl, jq, ffmpeg
@@ -28,7 +29,7 @@ for ((off = 0; off < total; off += 100)); do
     | [.row_idx, $r.speaker, $r.accent, $r.gender, $r.l1, $r.text, $r.audio[0].src] | @tsv' > "$out/page.tsv"
   : > "$out/curl.cfg"
   while IFS=$'\t' read -r row spk accent gender l1 text url; do
-    case $text in *'<FOREIGN>'*) continue ;; esac
+    case $text in *'<FOREIGN>'* | *IGNORE_TIME_SEGMENT_IN_SCORING*) continue ;; esac
     ref=$(sed -E 's/<[^>]*>/ /g; s/\b(UH|UM|UHM|ERM|MM|MMM|MHM|HMM|HM)\b/ /g; s/ +/ /g; s/^ //; s/ $//' <<< "$text")
     [ -n "$ref" ] || continue
     s=${spk#EDACC-}
