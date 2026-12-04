@@ -27,6 +27,8 @@ usage:
                      turn spoken words like comma or new line into symbols),
                      or auto (add punctuation automatically; partials are
                      capitalized, the final result is punctuated)
+      --grammar      also fix certain grammar slips in the final result
+                     (they was -> they were); needs a --text-mode
       --identifier   never rewrite the text (codes, identifiers)
       --stats        report peak memory and CPU time on stderr (Linux, Android)
       --auto-stop S  with '-': stop by itself once speech is followed by S
@@ -81,7 +83,16 @@ enum TextMode {
 }
 
 /// The `"text": ...` part of a record; adds `raw_text` when formatting is on.
-fn text_fields(raw: &str, mode: TextMode, identifier: bool) -> String {
+fn text_fields(raw: &str, mode: TextMode, identifier: bool, grammar: bool) -> String {
+    if grammar && mode != TextMode::Raw && !identifier {
+        let text = if mode == TextMode::Auto {
+            gtscribe_auto::auto_format_corrected(raw)
+        } else {
+            let options = gtscribe_text::Format { commands: mode == TextMode::Commands, identifier, sentence_start: true };
+            gtscribe_grammar::correct(&gtscribe_text::format(raw, options)).0
+        };
+        return format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&text));
+    }
     if mode == TextMode::Raw {
         return format!("\"text\": {}", json_str(raw));
     }
@@ -120,7 +131,7 @@ fn decode(path: &str) -> ExitCode {
         Err(e) => return fail(&Error::Io(e)),
     };
     let r = wire::read_results(&mut file, &mut |t| {
-        eprintln!("{}", partial_line(&text_fields(t, TextMode::Raw, false), None));
+        eprintln!("{}", partial_line(&text_fields(t, TextMode::Raw, false, false), None));
         Ok(())
     });
     match r {
@@ -157,6 +168,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut timeout = None;
     let (mut mode, mut identifier) = (TextMode::Raw, false);
     let mut stats = false;
+    let mut grammar = false;
     let mut profile = wire::Profile::default();
     let mut auto_stop = None;
     let mut it = args.iter();
@@ -190,6 +202,7 @@ fn transcribe(args: &[String]) -> ExitCode {
                 Some("auto") => mode = TextMode::Auto,
                 _ => return usage_error("--text-mode needs raw, sentences, commands or auto"),
             },
+            "--grammar" => grammar = true,
             "--timeout" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
                 Some(s) if s.is_finite() && s > 0.0 => timeout = Some(Duration::from_secs_f64(s)),
                 _ => return usage_error("--timeout needs a positive number of seconds"),
@@ -213,7 +226,7 @@ fn transcribe(args: &[String]) -> ExitCode {
             let t = times.then(|| start.elapsed().as_secs_f64());
             let mut err = io::stderr().lock();
             let live = if mode == TextMode::Auto { TextMode::Sentences } else { mode };
-            let _ = writeln!(err, "{}", partial_line(&text_fields(text, live, identifier), t));
+            let _ = writeln!(err, "{}", partial_line(&text_fields(text, live, identifier, false), t));
         }
     };
 
@@ -298,7 +311,7 @@ fn transcribe(args: &[String]) -> ExitCode {
             println!(
                 "{{\"type\": \"final\", {time}\"channel\": \"{}\", {}}}",
                 t.channel.as_str(),
-                text_fields(&t.text, mode, identifier)
+                text_fields(&t.text, mode, identifier, grammar)
             );
             ExitCode::SUCCESS
         }

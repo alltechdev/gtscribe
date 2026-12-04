@@ -145,6 +145,7 @@ dependencies = [
 name = "gtscribe-auto"
 version = "0.1.0"
 dependencies = [
+ "gtscribe-grammar",
  "gtscribe-punct",
  "gtscribe-text",
 ]
@@ -156,6 +157,7 @@ dependencies = [
  "ctrlc",
  "gtscribe-auto",
  "gtscribe-core",
+ "gtscribe-grammar",
  "gtscribe-text",
  "serde_json",
 ]

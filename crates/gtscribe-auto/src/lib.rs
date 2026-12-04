@@ -23,15 +23,28 @@ pub fn auto_format(raw: &str) -> String {
     }
 }
 
+/// [`auto_format`], then the safe grammar fixes of `gtscribe-grammar`
+/// ("they was" becomes "they were"). Unlike [`auto_format`] this can change
+/// words; numbers, negations, names and protected spans never change.
+pub fn auto_format_corrected(raw: &str) -> String {
+    gtscribe_grammar::correct(&auto_format(raw)).0
+}
+
 #[cfg(test)]
 mod tests {
-    use super::auto_format;
+    use super::{auto_format, auto_format_corrected};
     use gtscribe_text::word_signature;
 
     #[test]
     fn punctuates_plain_dictation() {
         assert_eq!(auto_format("what time is it i think we should leave now"), "What time is it? I think we should leave now.");
         assert_eq!(auto_format(""), "");
+    }
+
+    #[test]
+    fn grammar_is_fixed_after_punctuation() {
+        assert_eq!(auto_format_corrected("they was late and i have went home"), "They were late and I have gone home.");
+        assert_eq!(auto_format_corrected("it costs 3.50 today"), auto_format("it costs 3.50 today"));
     }
 
     #[test]

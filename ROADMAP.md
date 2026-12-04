@@ -316,8 +316,15 @@ Must run on low-end phones and old desktops, so it is tiered:
       quotes, abbreviations (`i.e.`, `e.g.`, `Dr.`), numbers, run-ons,
       fragments, slang, contractions; scored per mark (precision/recall)
 - [ ] Compare candidate models and pick by score, not by assumption
-- [ ] Grammar correction: evaluate options that run on every platform
-      (LanguageTool is Java and desktop-only) and score on a grammar test set
+- [x] Grammar correction in pure Rust (`crates/gtscribe-grammar`, no model,
+      no data files): only certain fixes are applied, ambiguous ones are
+      left alone. 287/287 rows of `tests/fixtures/grammar-cases.tsv` (157
+      fixed, 115 correct and 15 ambiguous sentences unchanged); see
+      `docs/grammar.md`
+- [x] `--grammar` in the CLI and `auto_format_corrected` in `gtscribe-auto`
+- [ ] Grammar: false-change rate on a large corpus of real transcripts (the
+      287 rows were written alongside the rules)
+- [ ] Grammar in the C, Java and browser APIs
 - [ ] Incremental punctuation for partials without flicker
 - [ ] Results committed (`docs/text-quality.md`)
 
@@ -425,9 +432,10 @@ so the web path is a relay built from the same core.
       header as C99 and C++, C test builds shared + static)
 - [~] `scripts/ci-local.sh --live`: each live step has passed on its own;
       not yet run end to end through the script
-- [~] GitHub Actions `platforms.yml`, manual trigger only, for what cannot
-      run locally: Windows (offline + live core/CLI/C) and the Android
-      emulator (live CLI + live test binary). Written, never run yet.
+- [~] GitHub Actions `platforms.yml` (runs when `.github/run-platforms`
+      changes): Linux (`ci-local.sh --live`), Windows (offline + live
+      core/CLI/C/Java) and the Android emulator (live CLI + live test
+      binary). First run failed on a broken tree; second run in progress.
 
 ## 10. Handling changes to the undocumented API
 
