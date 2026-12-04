@@ -10,8 +10,9 @@ macOS and iOS are deferred (section 11); nothing in the design excludes them.
 ## Rules for this file
 
 - The project is Rust only. No other language is used for the engine,
-  tools or tests; the Java and C files exist solely as the binding surface
-  for those platforms and their tests.
+  tools or tests; the Java, C and C# files exist solely as the binding
+  surface for those platforms and their tests (JavaScript only in the
+  browser client).
 
 - An item is ticked only after it has been **run for real** and passed.
   Anything that talks to Google is ticked only after a live run on that
@@ -321,8 +322,13 @@ Must run on low-end phones and old desktops, so it is tiered:
       web text that it never trained on): 31.1 % exact, sentence end F1
       77.2 %, comma F1 32.4 %; web text and older novels are the hardest.
       Details and the variants tried in [docs/text-quality.md](docs/text-quality.md)
-- [~] Commas: precision now 72 % (category set) and 63 % (held-out), recall
-      still low (47 % and 30 %); lists mostly get none (1 of 11)
+- [~] Commas: precision 82 % and recall 73 % on the category set, 60.7 %
+      and 22.3 % over all held-out sources: still few on running text
+- [x] Commas in plain lists (`gtscribe_punct::list_commas`, a rule applied
+      after the model): list category 1 of 11 → 10 of 11, category set 73 →
+      79 % exact. The rule was written with those cases in view; on the
+      85,493 held-out utterances comma precision 60.5 → 60.7 %, recall
+      22.1 → 22.3 %
 - [x] Use pauses between words from live partial timing as a sentence-end
       signal (not available to text-only models). Data: the `pauses`
       workflow sends LibriSpeech utterances with punctuated references

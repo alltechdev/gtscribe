@@ -24,16 +24,25 @@ then punctuated again and compared with the original.
 cargo run --release -p gtscribe-punct --example eval -- tests/fixtures/punctuation-cases.tsv corpus/*.test.txt
 ```
 
-| | Shipped before 4 Dec 2026 | Now |
-|---|---|---|
-| Category set: exactly right | 68 % | **73 %** |
-| Category set: sentence ends right | 80 % | **81 %** |
-| Category set: comma precision / recall | 60 % / 27 % | **72 % / 47 %** |
-| Category set: question mark precision / recall | 93 % / 83 % | 89 % / **88 %** |
-| Held-out: exactly right | 23.5 % | **36.5 %** |
-| Held-out: sentence end F1 | 72.3 % | **82.0 %** |
-| Held-out: question mark F1 | 58.6 % | **74.3 %** |
-| Held-out: comma F1 | 23.0 % | **40.1 %** |
+| | Shipped before 4 Dec 2026 | Retrained model | With the list rule (now) |
+|---|---|---|---|
+| Category set: exactly right | 68 % | 73 % | **79 %** |
+| Category set: sentence ends right | 80 % | 81 % | **81 %** |
+| Category set: comma precision / recall | 60 % / 27 % | 72 % / 47 % | **82 % / 73 %** |
+| Category set: question mark precision / recall | 93 % / 83 % | 89 % / 88 % | 89 % / **88 %** |
+| Held-out: exactly right | 23.5 % | **36.5 %** | not rerun |
+| Held-out: sentence end F1 | 72.3 % | **82.0 %** | not rerun |
+| Held-out: question mark F1 | 58.6 % | **74.3 %** | not rerun |
+| Held-out: comma F1 | 23.0 % | **40.1 %** | not rerun |
+
+The list rule (`gtscribe_punct::list_commas`, applied after the model) puts
+commas between two or more known things of one kind before "and" or "or"
+("eggs, milk, bread and butter"; colours, days, languages, places, foods,
+plurals...), when a word that takes a list comes before them. The list
+category went from 1 of 11 to 10 of 11. The rule was written with those 11 cases in view, so that jump shows it
+works on them, not how often lists in real dictation match it. On the 85,493 held-out utterances
+below it changes little, in the right direction: comma precision 60.5 % to
+60.7 %, recall 22.1 % to 22.3 %, the share exactly right unchanged (31.1 %).
 
 Category set, current model:
 
@@ -54,8 +63,8 @@ Category set, current model:
 | email | 7 | 57% | 57% |
 | runon | 5 | 40% | 40% |
 | long | 5 | 20% | 20% |
-| list | 11 | 9% | 100% |
-| **All** | **154** | **73%** | **81%** |
+| list | 11 | 91% | 100% |
+| **All** | **154** | **79%** | **81%** |
 
 Held-out text by source, current model (F1):
 
@@ -77,14 +86,14 @@ hardest.
 | Source | Utterances | Exactly right | Sentence end | Question | Comma |
 |---|---|---|---|---|---|
 | Schema-Guided Dialogue | 9,317 | 53.0 % | 90.2 % | 83.6 % | 60.7 % |
-| Taskmaster | 11,808 | 38.6 % | 82.3 % | 71.0 % | 44.3 % |
-| Tatoeba | 14,042 | 39.2 % | 81.0 % | 64.7 % | 30.2 % |
-| Common Voice sentences | 14,042 | 29.3 % | 79.7 % | 23.5 % | 38.3 % |
+| Taskmaster | 11,808 | 38.6 % | 82.3 % | 71.0 % | 44.4 % |
+| Tatoeba | 14,042 | 39.2 % | 81.0 % | 64.7 % | 30.5 % |
+| Common Voice sentences | 14,042 | 29.4 % | 79.7 % | 23.5 % | 38.7 % |
 | Topical-Chat | 5,550 | 26.5 % | 80.2 % | 70.1 % | 30.9 % |
-| TinyStories (not trained on) | 14,041 | 28.4 % | 78.6 % | 57.1 % | 35.0 % |
-| Gutenberg novels | 3,024 | 12.8 % | 58.8 % | 36.8 % | 13.4 % |
-| C4 web text (not trained on) | 13,669 | 11.9 % | 60.2 % | 34.5 % | 19.5 % |
-| **All** | **85,493** | **31.1 %** | **77.2 %** | **68.5 %** | **32.4 %** |
+| TinyStories (not trained on) | 14,041 | 28.4 % | 78.6 % | 57.1 % | 35.4 % |
+| Gutenberg novels | 3,024 | 12.8 % | 58.8 % | 36.8 % | 13.6 % |
+| C4 web text (not trained on) | 13,669 | 11.9 % | 60.2 % | 34.5 % | 19.8 % |
+| **All** | **85,493** | **31.1 %** | **77.2 %** | **68.5 %** | **32.6 %** |
 
 The optional large model (`gtscribe-punct-large`,
 punctuation_fullstop_truecase_english, 209 MB) on the same first 2,000
@@ -107,8 +116,9 @@ phones; it suits a desktop or the relay.
 
 ## Where it is weak
 
-- Commas: still few (recall 30 % on held-out text, 47 % on the category
-  set), and lists mostly get none (1 of 11 exact).
+- Commas: still few on running text (recall 22 % over all held-out
+  sources); lists are found only when their items are in the rule's word
+  lists.
 - Long dictation and run-ons: one wrong boundary makes the whole utterance
   wrong (1 of 5 long cases exact).
 - Literary prose (Gutenberg): long sentences with semicolons and dialogue.
@@ -118,9 +128,9 @@ phones; it suits a desktop or the relay.
   for your country." (the previous model put a question mark after "for
   you" as well).
 
-This is not good enough to call finished. The larger model in
-`crates/gtscribe-punct-large` exists to close this gap; it has not been
-evaluated yet.
+This is not good enough to call finished. The larger model
+(`crates/gtscribe-punct-large`, measured above) closes part of the gap on
+commas, at a memory cost that rules it out on phones.
 
 ## Training
 

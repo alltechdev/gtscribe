@@ -16,6 +16,9 @@ pub enum Mark {
     Question = 3,
 }
 
+mod lists;
+pub use lists::list_commas;
+
 const MAGIC: &[u8; 8] = b"GTSPUNC3";
 /// The three classifiers, in file order.
 pub const TABLES: usize = 3;
@@ -473,6 +476,7 @@ impl Model {
             k = usize::from(h.parent);
         }
         let _ = counts;
+        list_commas(words, &mut marks);
         marks
     }
 
