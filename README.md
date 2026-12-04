@@ -33,6 +33,9 @@ you speak.
 Audio goes from the browser to your relay and from there to Google. Tell
 your users.
 
+If a session fails after text appeared, the last partial text stays in the
+editor (it was never confirmed by a final result) and an error is shown.
+
 ## Status
 
 Written, not yet run inside a Discourse instance. See the project roadmap.
