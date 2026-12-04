@@ -86,6 +86,25 @@ hardest.
 | C4 web text (not trained on) | 13,669 | 11.9 % | 60.2 % | 34.5 % | 19.5 % |
 | **All** | **85,493** | **31.1 %** | **77.2 %** | **68.5 %** | **32.4 %** |
 
+The optional large model (`gtscribe-punct-large`,
+punctuation_fullstop_truecase_english, 209 MB) on the same first 2,000
+utterances of each source (run 47415921322):
+
+| First 2,000 of each source (16,000) | Built-in (0.79 MB) | Large (209 MB) |
+|---|---|---|
+| Exactly right | 30.9 % | **32.5 %** |
+| Sentence end F1 | 76.9 % | **82.6 %** |
+| Question mark F1 | 69.2 % | **76.9 %** |
+| Comma F1 | 31.5 % | **55.1 %** |
+| Category set, exactly right | 73 % | **81 %** |
+| Peak memory | a few MB | 5.5 GB |
+| Time per utterance (CI runner) | under 0.1 ms | about 37 ms |
+
+It places far more commas (recall 64 % against 22 %, precision 49 % against
+59 %) and is better on every source except Schema-Guided Dialogue and
+Taskmaster, where the built-in model trained. Its memory rules it out on
+phones; it suits a desktop or the relay.
+
 ## Where it is weak
 
 - Commas: still few (recall 30 % on held-out text, 47 % on the category
@@ -93,6 +112,7 @@ hardest.
 - Long dictation and run-ons: one wrong boundary makes the whole utterance
   wrong (1 of 5 long cases exact).
 - Literary prose (Gutenberg): long sentences with semicolons and dialogue.
+- Capitals the recognizer adds inside sentences: still 5.5 % of words.
 - Rhetorical structures: the JFK clip comes out as "And so my fellow
   Americans ask not. What your country can do for you? Ask what you can do
   for your country." (the previous model put a question mark after "for
@@ -153,6 +173,61 @@ machine cannot download.
 `--init` continues from an existing model; `examples/merge.rs` blends two
 models instead (tried, worse than continuing); `examples/punctuate.rs`
 punctuates lines from standard input.
+
+## Pauses in live speech
+
+Text alone cannot hear where the speaker stopped. `gtscribe_core::PauseDetector`
+reports each pause inside speech when the speaker goes on, from the same
+audio level meter as end-of-speech detection; `LivePunctuator::pause` gives
+it to the last word of the latest partial result, and the decoder adds a
+logit for it (`Model::predict_timed`, `PauseWeights`): a pause of 0.15 s or
+more makes a comma much more likely, and no pause after a word makes a
+sentence end there much less likely. Timing is used only if at least one
+pause was found, so noisy audio falls back to text alone.
+
+Measured live (`pauses` workflow, run 47417318134): 400 LibriSpeech
+test-clean utterances with punctuated references (LibriSpeech-PC), sent at
+recording speed, with every partial result and its arrival time. Weights
+fitted on 200 utterances, scored on the other 200:
+
+| Held-out 200 utterances | Text only | With pauses |
+|---|---|---|
+| Exactly right | 22.5 % | **27.5 %** |
+| Sentence end F1 | 70.5 % | **81.0 %** |
+| Question mark F1 | 21.3 % | **25.6 %** |
+| Comma F1 | 11.7 % | **41.3 %** |
+
+How often each mark follows a pause of a given length (all 400): after
+less than 0.1 s, 3 % of words take a comma; after 0.3–0.5 s, 44 %; after
+0.5–0.8 s, 52 %. Giving the pause to the words shown when it ends worked
+better than waiting 0.2 s for more partials. Reproduce with
+`scripts/pause-clips.py` and `cargo run --release -p gtscribe-punct
+--example pauses`; the workflow prints its data into the log.
+
+Not wired in yet: the CLI, the relay and the C and Java bindings do not run
+a `PauseDetector` on their audio, so they punctuate from text alone until
+they call `LivePunctuator::pause`.
+
+## Capitals
+
+The recognizer capitalizes ordinary words inside a sentence ("a cold Lucid
+indifference", "the splendid Repose of classic art") far more often than it
+leaves a capital out. `gtscribe_auto::fix_capitals` (part of `auto_format`
+and `LivePunctuator`) lowers a capital on a word that edited English almost
+never capitalizes there, unless the word starts a sentence or stands next
+to another capitalized word (names and titles: "Will Smith", "The Matrix"),
+and capitalizes words that are all but always capitalized ("americans",
+"monday", "paris"). The word lists (`crates/gtscribe-auto/data`, 21,346 and
+9,355 words) come from `scripts/case-words.py` over the training text; they
+are packed at build time (169 KB in the binary) and searched in place.
+
+Scored with `scripts/score-formatting.py` on the 2,417 recorded LibriSpeech
+test-clean transcripts that have LibriSpeech-PC references: wrong capitals
+inside a sentence fell from 6.01 % to 5.48 % of words (2,557 to 2,331),
+missing ones stayed at 1.2 %. On correctly written held-out text it changes
+0.38 % of words, mostly title-like capitals ("a Place of Worship", "Okay,
+And who"). Between partial results a word's capital changed 149 times in
+52,400 LibriSpeech partials (`flicker` example).
 
 ## Partial results
 

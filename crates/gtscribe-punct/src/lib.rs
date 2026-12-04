@@ -239,8 +239,12 @@ pub struct PauseWeights {
 }
 
 impl Default for PauseWeights {
+    /// Fitted on live sessions of 200 LibriSpeech utterances and checked on
+    /// 200 others (the `pauses` workflow, docs/text-quality.md): a pause
+    /// makes a comma much more likely, and no pause after a word makes a
+    /// sentence end there much less likely.
     fn default() -> Self {
-        PauseWeights { min: 0.15, cap: 1.0, end_per_second: 0.0, end_below: 0.0, comma_per_second: 0.0, comma_below: 0.0 }
+        PauseWeights { min: 0.15, cap: 1.0, end_per_second: 0.0, end_below: -4.0, comma_per_second: 16.0, comma_below: -0.5 }
     }
 }
 
@@ -389,7 +393,12 @@ impl Model {
     /// when it is known (live speech): a pause makes a sentence end or a
     /// comma there more likely, as set by [`Options::pause`]. Words past the
     /// end of `pauses` count as having no known pause.
+    ///
+    /// Timing counts only if at least one pause reached `pause.min`: with
+    /// none (noisy audio, or no detector), the words are punctuated from
+    /// the text alone, as by [`Model::predict`].
     pub fn predict_timed(&self, words: &[&str], pauses: Option<&[f32]>) -> Vec<Mark> {
+        let pauses = pauses.filter(|p| p.iter().any(|&x| x >= self.options.pause.min));
         let n = words.len();
         if n == 0 {
             return Vec::new();

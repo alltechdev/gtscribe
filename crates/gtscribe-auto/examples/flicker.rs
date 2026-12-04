@@ -40,6 +40,9 @@ struct Tally {
     /// them the final result does not have.
     last_marks: usize,
     last_marks_wrong: usize,
+    /// A word that is still there and not last in the next partial, with
+    /// the same mark before it, shown with a different capital.
+    capital_changes: usize,
 }
 
 impl Tally {
@@ -53,6 +56,17 @@ impl Tally {
                 if a[i].0 == b[i].0 && a[i].1 != ' ' && b[i].1 != a[i].1 {
                     self.retractions += 1;
                     any = true;
+                }
+            }
+        }
+        for pair in shown.windows(2) {
+            let (a, b): (Vec<&str>, Vec<&str>) = (pair[0].split_whitespace().collect(), pair[1].split_whitespace().collect());
+            let (ta, tb) = (tokens(&pair[0]), tokens(&pair[1]));
+            for i in 0..a.len().min(b.len().saturating_sub(1)) {
+                let same_before = i == 0 || (ta[i - 1] == tb[i - 1]);
+                let first = |w: &str| w.chars().next().is_some_and(char::is_uppercase);
+                if ta[i].0 == tb[i].0 && same_before && first(a[i]) != first(b[i]) {
+                    self.capital_changes += 1;
                 }
             }
         }
@@ -76,13 +90,14 @@ impl Tally {
     fn report(&self, name: &str) {
         let pct = |a: usize, b: usize| if b == 0 { 0.0 } else { 100.0 * a as f64 / b as f64 };
         println!(
-            "  {name:<7} retractions {:>6} ({:>6.2} per 100 partials), sequences with one {:>5.1} %, marks per partial {:.2}, final marks already shown {:>5.1} %, shown marks the final contradicts {:>5.1} %",
+            "  {name:<7} retractions {:>6} ({:>6.2} per 100 partials), sequences with one {:>5.1} %, marks per partial {:.2}, final marks already shown {:>5.1} %, shown marks the final contradicts {:>5.1} %, capital changes {}",
             self.retractions,
             pct(self.retractions, self.partials),
             pct(self.sequences_with_retraction, self.sequences),
             self.marks_shown as f64 / self.partials.max(1) as f64,
             pct(self.final_marks_already_shown, self.final_marks),
             pct(self.last_marks_wrong, self.last_marks),
+            self.capital_changes,
         );
     }
 }

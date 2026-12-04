@@ -305,16 +305,27 @@ Must run on low-end phones and old desktops, so it is tiered:
       signal (not available to text-only models). Data: the `pauses`
       workflow sends LibriSpeech utterances with punctuated references
       (LibriSpeech-PC) at recording speed and records every partial with
-      its time (`bench --partials`) and the audio level every 20 ms
+      its time (`bench --partials`) and the audio level every 20 ms.
+      `PauseDetector`, `LivePunctuator::pause` and fitted `PauseWeights`:
+      on 200 held-out live utterances (run 47417318134) sentence end F1
+      70.5 → 81.0 %, comma F1 11.7 → 41.3 %, exact 22.5 → 27.5 %. Still to
+      do: run the detector in the CLI, relay and bindings
 - [x] Punctuation test set by category (statements, questions, lists,
       numbers, names, slang, contractions, fragments): the 154 cases in 16
       categories of `tests/fixtures/punctuation-cases.tsv`, results in
       `docs/text-quality.md`
-- [ ] Capitalization of names and acronyms that the recognizer returned in
-      lower case
+- [~] Capitals: the recognizer's stray capitals inside sentences are the
+      bigger problem (6.0 % of words on LibriSpeech, against 1.2 % missing).
+      `fix_capitals` lowers them from corpus word lists: 6.01 → 5.48 %,
+      missing unchanged (2,417 transcripts with LibriSpeech-PC references)
 - [~] Large model candidate (`punctuation_fullstop_truecase_english`, Apache
-      2.0, 209 MB): tokenizer ported to Rust and loads; inference through a
-      pure-Rust ONNX runtime in progress
+      2.0, 209 MB): runs in Rust (pure-Rust ONNX runtime). Scored on CI
+      (run 47415921322) on the first 2,000 utterances of every source:
+      32.5 % exact against 30.9 % for the built-in model, sentence end F1
+      82.6 against 76.9 %, comma F1 55.1 against 31.5 %; category set 81 %
+      exact against 73 %. But 5.5 GB peak memory and about 37 ms per
+      utterance: an option for desktops and the relay, not phones. Not yet
+      selectable in the CLI or relay
 
 - [x] Deterministic formatter in Rust (`gtscribe-text`): capitalization,
       pronoun "I", spoken commands, literal-word prefix, protected spans
@@ -554,7 +565,8 @@ so the web path is a relay built from the same core.
       connection resumed, sample app self-test in 2,414 ms); Windows stopped
       at the new connect-retry test, because Windows itself retries a
       refused local connect for about two seconds (the test now allows
-      for it; a unit test covers the retry on every platform)
+      for it; a unit test covers the retry on every platform). Run
+      47417239544: Linux, Windows and Android all passed in full
 
 ## 10. Handling changes to the undocumented API
 

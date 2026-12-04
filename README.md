@@ -83,7 +83,8 @@ or 3 (and grammar) in C and Java, `--text-mode auto [--grammar]` in the CLI,
 `--punctuate [--grammar]` on the relay. Partial results get punctuation that
 settles instead of flickering: `gtscribe_auto::LivePunctuator` in Rust,
 `gts_live_*` in C, `Gtscribe.LivePunctuation` in Java; the CLI and the relay
-use it.
+use it. The same modes undo capitals the recognizer puts inside sentences
+("a cold Lucid indifference").
 
 ## Test
 

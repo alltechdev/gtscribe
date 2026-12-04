@@ -23,7 +23,7 @@ pub fn auto_format_timed(raw: &str, pauses: &[f32]) -> String {
         return plain;
     }
     let punctuated = model().punctuate_timed(raw, Some(pauses));
-    let formatted = interjection_commas(&gtscribe_text::format(&punctuated, gtscribe_text::Format::default()));
+    let formatted = fix_capitals(&interjection_commas(&gtscribe_text::format(&punctuated, gtscribe_text::Format::default())));
     if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
         formatted
     } else {
@@ -86,6 +86,140 @@ fn interjection_commas(text: &str) -> String {
         sentence_start = false;
         rest = tail;
     }
+    out
+}
+
+/// A sorted word list packed by build.rs: each entry is the number of
+/// leading bytes shared with the previous word, the length of the rest, and
+/// the rest; every `restart`-th word is stored whole and indexed.
+pub(crate) struct Packed {
+    count: usize,
+    restart: usize,
+    data: &'static [u8],
+    restarts: &'static [u32],
+}
+
+impl Packed {
+    /// The word stored whole at a restart point.
+    fn word_at(&self, pos: usize) -> &[u8] {
+        &self.data[pos + 2..pos + 2 + usize::from(self.data[pos + 1])]
+    }
+
+    /// Calls `each` with every word of block `r` in order until it returns
+    /// false.
+    fn scan(&self, r: usize, mut each: impl FnMut(&[u8]) -> bool) {
+        let mut pos = self.restarts[r] as usize;
+        let mut word = [0u8; 256];
+        for _ in 0..self.restart.min(self.count - r * self.restart) {
+            let (shared, len) = (usize::from(self.data[pos]), usize::from(self.data[pos + 1]));
+            word[shared..shared + len].copy_from_slice(&self.data[pos + 2..pos + 2 + len]);
+            pos += 2 + len;
+            if !each(&word[..shared + len]) {
+                return;
+            }
+        }
+    }
+
+    pub(crate) fn contains(&self, word: &str) -> bool {
+        let w = word.as_bytes();
+        // The block holding `word`, if any: the last one whose first word
+        // is not after it.
+        let r = self.restarts.partition_point(|&pos| self.word_at(pos as usize) <= w);
+        let r = match r.checked_sub(1) {
+            Some(r) => r,
+            None => return false,
+        };
+        let mut found = false;
+        self.scan(r, |x| {
+            found = x == w;
+            x < w
+        });
+        found
+    }
+
+    #[cfg(test)]
+    fn words(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for r in 0..self.restarts.len() {
+            self.scan(r, |x| {
+                out.push(String::from_utf8(x.to_vec()).unwrap());
+                true
+            });
+        }
+        out
+    }
+}
+
+// Words that written English almost never capitalizes inside a sentence,
+// and words it almost always does (data/*.txt, from scripts/case-words.py).
+include!(concat!(env!("OUT_DIR"), "/case_words.rs"));
+
+/// The recognizer sometimes capitalizes ordinary words inside a sentence
+/// ("a cold Lucid indifference"), and now and then leaves a capital out
+/// ("my fellow americans"). A stray capital goes back to lower case unless
+/// the word starts a sentence or stands next to another capitalized word (a
+/// name or a title); a word that is all but always capitalized gets its
+/// capital.
+pub fn fix_capitals(text: &str) -> String {
+    // Word spans with whether each starts a sentence.
+    let mut spans: Vec<(usize, usize, bool)> = Vec::new();
+    let mut sentence_start = true;
+    let mut word_start: Option<usize> = None;
+    for (i, c) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
+        if c.is_alphanumeric() || c == '\'' {
+            word_start.get_or_insert(i);
+            continue;
+        }
+        if let Some(s) = word_start.take() {
+            spans.push((s, i, sentence_start));
+            sentence_start = false;
+        }
+        if matches!(c, '.' | '?' | '!' | '\n') {
+            sentence_start = true;
+        }
+    }
+    let capital = |k: usize| -> bool {
+        let w = &text[spans[k].0..spans[k].1];
+        w.chars().next().is_some_and(char::is_uppercase) && w != "I" && !w.starts_with("I'")
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    for k in 0..spans.len() {
+        let (s, e, start) = spans[k];
+        let w = &text[s..e];
+        let mut chars = w.chars();
+        let Some(first) = chars.next() else { continue };
+        let rest = chars.as_str();
+        if start || rest.is_empty() || rest.chars().any(char::is_uppercase) {
+            continue;
+        }
+        let fixed = if first.is_uppercase() {
+            // A capital beside another one is left alone; at a sentence
+            // start that one counts only if it is not an ordinary word
+            // ("Buffalo Place", but "The free choice").
+            let name_before = k > 0 && capital(k - 1) && {
+                let (ps, pe, p_start) = spans[k - 1];
+                !p_start || !LOWER_CASE_WORDS.contains(&text[ps..pe].to_lowercase())
+            };
+            if name_before || (k + 1 < spans.len() && capital(k + 1)) {
+                continue;
+            }
+            let lower = w.to_lowercase();
+            if !LOWER_CASE_WORDS.contains(&lower) {
+                continue;
+            }
+            lower
+        } else {
+            if !UPPER_CASE_WORDS.contains(w) {
+                continue;
+            }
+            first.to_uppercase().chain(rest.chars()).collect()
+        };
+        out.push_str(&text[copied..s]);
+        out.push_str(&fixed);
+        copied = e;
+    }
+    out.push_str(&text[copied..]);
     out
 }
 
@@ -189,7 +323,7 @@ impl LivePunctuator {
                 _ => {}
             }
         }
-        let formatted = interjection_commas(&gtscribe_text::format(&out, gtscribe_text::Format::default()));
+        let formatted = fix_capitals(&interjection_commas(&gtscribe_text::format(&out, gtscribe_text::Format::default())));
         if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
             formatted
         } else {
@@ -392,5 +526,32 @@ mod tests {
         // With no pauses the final text is exactly auto_format's.
         assert_eq!(LivePunctuator::new().finish("what time is it i think we should leave now"), auto_format("what time is it i think we should leave now"));
         assert_eq!(super::auto_format_timed("what time is it i think we should leave now", &[]), auto_format("what time is it i think we should leave now"));
+    }
+
+    #[test]
+    fn packed_word_lists_hold_exactly_the_listed_words() {
+        let plain = [include_str!("../data/lower-case-words.txt"), include_str!("../data/upper-case-words.txt")];
+        for (packed, plain) in [&super::LOWER_CASE_WORDS, &super::UPPER_CASE_WORDS].into_iter().zip(plain) {
+            let lines: Vec<&str> = plain.lines().collect();
+            assert_eq!(packed.words(), lines);
+            for w in &lines {
+                assert!(packed.contains(w), "{w}");
+                assert!(!packed.contains(&format!("{w}qz")));
+                assert_eq!(packed.contains(&w[..w.len() - 1]), lines.binary_search(&&w[..w.len() - 1]).is_ok());
+            }
+            assert!(!packed.contains("") && !packed.contains("aaaaaa") && !packed.contains("zzzzzzzz"));
+        }
+    }
+
+    #[test]
+    fn stray_capitals_are_lowered_and_missing_ones_added() {
+        assert_eq!(super::fix_capitals("we fly to paris on monday and back before christmas."), "we fly to Paris on Monday and back before Christmas.");
+        assert_eq!(super::fix_capitals("A cold indifference, the Free choice."), "A cold indifference, the free choice.");
+        // Sentence starts, names and titles beside another capital, and
+        // words that are often capitalized stay as they are.
+        assert_eq!(super::fix_capitals("Free at last. The Matrix is old. Grace came."), "Free at last. The Matrix is old. Grace came.");
+        assert_eq!(super::fix_capitals("I think Will Smith said I'm fine."), "I think Will Smith said I'm fine.");
+        assert_eq!(super::fix_capitals("NASA and iPhone stay"), "NASA and iPhone stay");
+        assert_eq!(super::fix_capitals("Buffalo Place sponsors it. The Free one."), "Buffalo Place sponsors it. The free one.");
     }
 }
