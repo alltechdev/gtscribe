@@ -25,9 +25,10 @@ session a connection skips certificate verification. With TLS 1.3 this
 saves CPU (most noticeable on low-end phones), not a network round trip.
 Verified offline for TLS 1.2 and 1.3 (`later_sessions_resume_the_tls_session`;
 the first session's two connections start together, so both are full
-handshakes). Whether Google resumes is reported by the live test
-`live_tls_resumption_between_sessions` and recorded in `Capture`
-(`down_tls_resumed`, `up_tls_resumed`).
+handshakes). Live, from a Windows runner Google resumed all 10 connections
+after the first session, from an Android emulator 5 of 10
+(`live_tls_resumption_between_sessions`; recorded per session in `Capture`
+as `down_tls_resumed`, `up_tls_resumed`).
 
 Pre-connect takes connection set-up out of the session altogether:
 `preconnect` (`gts_preconnect` in C, `Gtscribe.preconnect` in Java) opens
@@ -38,8 +39,10 @@ the same proxy takes them if they are still open and were opened less than
 20 s ago; otherwise it connects as usual, so a pre-connect that came too
 early costs nothing but the connections. `Capture` records whether a
 session used them (`down_preconnected`, `up_preconnected`). The time saved
-is reported live by `live_preconnect` (time to open the pair, and whole
-sessions with and without); not measured live yet.
+is reported live by `live_preconnect`: on a direct connection from a
+GitHub runner opening the pair took 17–20 ms (Windows) and 36–49 ms (an
+Android emulator), and every session used it. That is the time saved; it
+grows with the network round-trip time (mobile networks, proxies).
 
 ## Size
 

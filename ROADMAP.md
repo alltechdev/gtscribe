@@ -51,8 +51,8 @@ using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
 - [x] Cancellation and overall deadline (T and L)
 - [x] Push-style `StreamingSession` (T and L)
 - [x] Live JFK transcription (L: the live suite, 15 tests, passed on Linux,
-      Windows and the Android emulator; two more, the TLS resumption and
-      pre-connect reports, have not run live yet)
+      Windows and the Android emulator; 17 of 17 with the TLS resumption
+      and pre-connect reports on Windows and the emulator, run 47409778147)
 
 ## 2. Edge-case matrix
 
@@ -378,7 +378,7 @@ Measured live, reported as median and worst case over repeated runs.
 - [x] Baseline numbers in [docs/performance.md](docs/performance.md)
 - [x] Both connections opened in parallel: first partial 0.55 s → 0.41 s
       median over 40 live sessions each
-- [~] Pre-connect (`preconnect`, `gts_preconnect`, `Gtscribe.preconnect`):
+- [x] Pre-connect (`preconnect`, `gts_preconnect`, `Gtscribe.preconnect`):
       opens the next session's two connections (TCP, proxy tunnel, TLS)
       ahead of time; the next session to the same endpoint and proxy takes
       them if they are open and under 20 s old (`PRECONNECT_MAX_IDLE`),
@@ -388,16 +388,22 @@ Measured live, reported as median and worst case over repeated runs.
       opens no new connection, at most two are kept, connections the server
       closed are replaced, another server's are not used, a failure is
       reported and harmless, and TLS 1.3 session tickets waiting on a
-      pre-opened connection do not make it look used. Live:
-      `live_preconnect` (core), the C and Java live tests; first run
-      pending. The Android sample pre-connects when shown and after each
+      pre-opened connection do not make it look used. Live
+      (run 47409778147, direct connection): every session used the
+      pre-opened pair; opening it took 17–20 ms on the Windows runner and
+      36–49 ms on the Android emulator, which is what a session saves (too
+      little to show in whole-session times there; more over a mobile
+      network or a proxy, where each handshake round trip costs more). The C
+      and Java live checks passed on Windows. The Android sample pre-connects when shown and after each
       session
-- [~] TLS session resumption between sessions: one shared TLS config (and
+- [x] TLS session resumption between sessions: one shared TLS config (and
       session cache) per set of trusted roots; `Capture` records whether
       each connection resumed. Offline: TLS 1.2 and 1.3 sessions after the
       first resume both connections (E `later_sessions_resume_the_tls_session`).
-      Live: `live_tls_resumption_between_sessions` reports what Google
-      does; first live run pending
+      Live (`live_tls_resumption_between_sessions`, run 47409778147): on
+      the Windows runner Google resumed all 10 connections after the first
+      session; from the Android emulator 5 of 10 (the service does not
+      always resume, perhaps depending on which front end answers)
 - [ ] Chunk size tuning (20/50/100 ms) measured for latency vs accuracy
 - [ ] Zero-copy framing and no per-chunk allocations
 - [x] Footprint measured live on x86-64: 4.8 MB peak memory for the whole
@@ -444,12 +450,13 @@ Verified live on Linux with the release binary, 2026-12-04:
       `windows-latest` (run 47399749620)
 - [x] C ABI live on Windows: all checks passed (run 47401738185,
       `windows-latest`, direct connection)
-- [~] Java binding live on Windows: run 47406704189 failed one check:
+- [x] Java binding live on Windows: run 47406704189 failed one check:
       a cancel during `finish` returned after 4.5 s (limit 3 s; code
       CANCELLED as expected). `finish` waited for the session thread, which
       was held in a socket call that closing the socket did not interrupt.
       Now `finish` waits at most 0.5 s after a cancel or the deadline and
-      then returns without it (section 2). Next run pending
+      then returns without it (section 2). Run 47409778147: all checks
+      passed, the cancel returned in 632 ms
 - [x] Java binding live on Windows: all checks passed in run 47404457253
       (`windows-latest`, direct connection). The first run (47401738185)
       had two failures, both in the test: the non-ASCII check used literal
@@ -526,7 +533,11 @@ so the web path is a relay built from the same core.
       Run 47406704189: Linux passed in full (live core 15 of 15, C with
       profiles and fallback); Android passed in full (AAR and app built,
       live CLI, live core 15 of 15, sample app self-test); Windows passed
-      everything except the Java cancel timing (section 7), fixed
+      everything except the Java cancel timing (section 7), fixed.
+      Run 47409778147: Windows and Android passed in full (live core 17 of
+      17, C and Java with pre-connect, sample app self-test); Linux stopped
+      at an offline pre-connect test that read the fake server's accept
+      count too early (fixed: it now waits for the count to settle)
 
 ## 10. Handling changes to the undocumented API
 

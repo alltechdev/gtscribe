@@ -85,9 +85,10 @@ build-tools 35.0.0, Gradle 8.14.3, AGP 8.13.2, JDK 21:
 - The APK contains `lib/<abi>/libgtscribe_jni.so` for the three ABIs and
   `assets/public-jfk.pcm`.
 
-On the x86_64 API 30 emulator on GitHub Actions (run 47406704189): the
-app installs, loads the native library, and its self-test recognizes the
-bundled recording live (`Self-test PASSED in 3875 ms`, exact transcript).
+On the x86_64 API 30 emulator on GitHub Actions (runs 47406704189 and
+47409778147): the app installs, loads the native library, and its
+self-test recognizes the bundled recording live (`Self-test PASSED in
+3875 ms` and `2026 ms`, exact transcript).
 
 Not verified: nothing has been run on a phone. Microphone capture, the
 permission flow, cancel on destroy, pre-connect and keypad navigation are
