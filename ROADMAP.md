@@ -318,12 +318,14 @@ Must run on low-end phones and old desktops, so it is tiered:
 - [ ] Compare candidate models and pick by score, not by assumption
 - [x] Grammar correction in pure Rust (`crates/gtscribe-grammar`, no model,
       no data files): only certain fixes are applied, ambiguous ones are
-      left alone. 287/287 rows of `tests/fixtures/grammar-cases.tsv` (157
-      fixed, 115 correct and 15 ambiguous sentences unchanged); see
+      left alone. 291/291 rows of `tests/fixtures/grammar-cases.tsv` (157
+      fixed, 119 correct and 15 ambiguous sentences unchanged); see
       `docs/grammar.md`
 - [x] `--grammar` in the CLI and `auto_format_corrected` in `gtscribe-auto`
-- [ ] Grammar: false-change rate on a large corpus of real transcripts (the
-      287 rows were written alongside the rules)
+- [x] Grammar on unseen text: 2,620 real LibriSpeech transcripts (52,400
+      words): 1 line changed, correctly; the 3 wrong changes of the first
+      version were fixed and added as cases
+- [ ] Grammar on conversational transcripts, and compared with other checkers
 - [ ] Grammar in the C, Java and browser APIs
 - [ ] Incremental punctuation for partials without flicker
 - [ ] Results committed (`docs/text-quality.md`)
@@ -356,8 +358,9 @@ Measured live, reported as median and worst case over repeated runs.
       (`detect_end_of_speech`), verified live: a microphone left running
       after the 11 s recording is noticed at 12.15 s and the final text
       arrives at 12.29 s (L `live_end_of_speech_detection_stops_the_session`)
-- [~] `--auto-stop` in the CLI (written, live check running); not yet in
-      the relay, C or Java interfaces
+- [x] End-of-speech stop in the CLI (`--auto-stop`), relay, C and Java:
+      each run live on the JFK recording (the C and Java checks use 2 s of
+      quiet; the recording has a pause longer than 1 s at about 3 s)
 
 ## 6. CLI (`gtscribe`)
 

@@ -29,21 +29,32 @@ plausible fix ("she go yesterday": goes or went) is reported by
 
 ## Measured
 
-`tests/fixtures/grammar-cases.tsv`, 287 rows, run by
+`tests/fixtures/grammar-cases.tsv`, 291 rows, run by
 `cargo test -p gtscribe-grammar`:
 
 | Rows | Result |
 |---|---|
 | 157 with an error | 157 fixed exactly as expected |
-| 115 correct sentences | 115 unchanged |
+| 119 correct sentences | 119 unchanged |
 | 15 ambiguous sentences | 15 unchanged |
 
 A second pass over its own output changes nothing.
 
 These rows were written alongside the rules, so the score shows the rules
-do what they intend, not how they do on unseen text. Not yet measured:
-false-change rate on a large corpus of real transcripts, and comparison
-with other checkers.
+do what they intend, not how they do on unseen text.
+
+On unseen text: the 2,620 transcripts Google returned for LibriSpeech
+test-clean (52,400 words, `docs/evidence/librispeech-test-clean.jsonl`),
+run through `cargo run --release -p gtscribe-grammar --example scan`:
+
+| Run | Lines changed | Wrong changes |
+|---|---|---|
+| First version of the rules | 4 | 3 |
+| After fixing those three | 1 ("did he gave" → "did he give") | 0 |
+
+The three wrong changes are now rows in the case file. That corpus is read
+books, so it has few of the slips the rules target; conversational
+transcripts and a comparison with other checkers are not measured yet.
 
 ## Use
 
