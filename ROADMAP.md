@@ -396,13 +396,13 @@ Verified live on Linux with the release binary, 2026-12-04:
       `windows-latest` (run 47399749620)
 - [x] C ABI live on Windows: all checks passed (run 47401738185,
       `windows-latest`, direct connection)
-- [~] Java binding live on Windows (run 47401738185): 30 of 32 checks
-      passed. Both failures were in the test: the non-ASCII check used
-      literal characters, which `javac` on Windows reads in the ANSI code
-      page (now Unicode escapes), and the cancel-during-finish check gave a
-      fast direct connection time to return the result before the cancel
-      (now the whole recording with a 100 ms cancel; prints its outcome).
-      Rerun pending
+- [x] Java binding live on Windows: all checks passed in run 47404457253
+      (`windows-latest`, direct connection). The first run (47401738185)
+      had two failures, both in the test: the non-ASCII check used literal
+      characters, which `javac` on Windows reads in the ANSI code page (now
+      Unicode escapes), and the cancel-during-finish check gave a fast
+      direct connection time to return the result before the cancel (now
+      the whole recording with a 100 ms cancel; it prints its outcome)
 - [x] Java/Kotlin binding over JNI (`gtscribe_jni`, no Java dependencies) —
       live on a desktop JVM with `-Xcheck:jni` (`bindings/java/LiveTest.java`:
       28 checks incl. real-time session, cancel from another thread during
@@ -465,7 +465,9 @@ so the web path is a relay built from the same core.
       live passed except two wrong C checks and a stale count check in the
       workflow; both fixed. Run 47401738185: Linux and Android passed;
       Windows passed everything except two wrong Java checks (section 7),
-      fixed. Next run adds the AAR and sample app to the Android job
+      fixed. Run 47404457253: Linux and Windows passed in full; the
+      Android job's new AAR step failed before the emulator because the
+      runner's default JDK 25 is too new for Gradle 8.14 (now JDK 21)
 
 ## 10. Handling changes to the undocumented API
 
