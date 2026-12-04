@@ -117,6 +117,13 @@ held-out comma recall to 34 % and 38 % (F1 42.5 % and 43.9 %) but drop its
 precision to 57 % and 52 %; a wrong comma reads worse than a missing one, so
 0.75 stays.
 
+Lists were tried two ways and not kept. A comma feature marking runs of
+content words before "and"/"or" changed nothing. Repeating the 41,000
+training lines that hold a simple list (weight 2 or 5 on top of the rest)
+raised the category set's lists from 1 to 3 or 4 of 11, but cost about a
+point of exact matches and two of comma F1 on the 41,524 held-out
+utterances.
+
 `--init` continues from an existing model; `examples/merge.rs` blends two
 models instead (tried, worse than continuing); `examples/punctuate.rs`
 punctuates lines from standard input.
