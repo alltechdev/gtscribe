@@ -243,23 +243,6 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFree<'l>(_: JNIE
     }
 }
 
-fn auto_punctuate(raw: &str) -> String {
-    use std::sync::OnceLock;
-    static MODEL: OnceLock<gtscribe_punct::Model> = OnceLock::new();
-    let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
-    if raw.contains(['.', '?', '!', ',', ';', ':', '\n']) || gtscribe_text::has_protected_span(raw) {
-        return plain;
-    }
-    let punctuated = MODEL.get_or_init(gtscribe_punct::english).punctuate(raw);
-    let formatted = gtscribe_text::format(&punctuated, gtscribe_text::Format::default());
-    // Use the result only if it holds exactly the recognized words.
-    if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
-        formatted
-    } else {
-        plain
-    }
-}
-
 #[no_mangle]
 pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFormat<'l>(
     mut env: JNIEnv<'l>,
@@ -274,7 +257,7 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFormat<'l>(
         }
         let raw: String = env.get_string(&text)?.into();
         let out = match mode {
-            2 => auto_punctuate(&raw),
+            2 => gtscribe_auto::auto_format(&raw),
             0 | 1 => gtscribe_text::format(
                 &raw,
                 gtscribe_text::Format { commands: mode == 1, identifier: false, sentence_start: sentence_start != JNI_FALSE },

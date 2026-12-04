@@ -14,6 +14,6 @@ path = "src/main.rs"
 [dependencies]
 gtscribe-core = { path = "../gtscribe-core" }
 gtscribe-text = { path = "../gtscribe-text" }
-gtscribe-punct = { path = "../gtscribe-punct" }
+gtscribe-auto = { path = "../gtscribe-auto" }
 ctrlc = "3"
 serde_json = "1"

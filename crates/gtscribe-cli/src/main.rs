@@ -78,31 +78,13 @@ enum TextMode {
     Auto,
 }
 
-/// Automatic punctuation for a finished transcript. Text that already has
-/// punctuation or protected spans is only capitalized, and the result is
-/// used only if it contains exactly the recognized words.
-fn auto_punctuate(raw: &str) -> String {
-    let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
-    if raw.contains(['.', '?', '!', ',', ';', ':', '\n']) || gtscribe_text::has_protected_span(raw) {
-        return plain;
-    }
-    thread_local!(static MODEL: gtscribe_punct::Model = gtscribe_punct::english());
-    let punctuated = MODEL.with(|m| m.punctuate(raw));
-    let formatted = gtscribe_text::format(&punctuated, gtscribe_text::Format::default());
-    if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
-        formatted
-    } else {
-        plain
-    }
-}
-
 /// The `"text": ...` part of a record; adds `raw_text` when formatting is on.
 fn text_fields(raw: &str, mode: TextMode, identifier: bool) -> String {
     if mode == TextMode::Raw {
         return format!("\"text\": {}", json_str(raw));
     }
     if mode == TextMode::Auto && !identifier {
-        return format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&auto_punctuate(raw)));
+        return format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&gtscribe_auto::auto_format(raw)));
     }
     let options = gtscribe_text::Format { commands: mode == TextMode::Commands, identifier, sentence_start: true };
     format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&gtscribe_text::format(raw, options)))

@@ -1,0 +1,12 @@
+[package]
+name = "gtscribe-auto"
+description = "Automatic formatting of a finished transcript: punctuation plus capitalization, with a word-preservation guard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gtscribe-text = { path = "../gtscribe-text" }
+gtscribe-punct = { path = "../gtscribe-punct" }

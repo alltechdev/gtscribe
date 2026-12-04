@@ -325,8 +325,12 @@ Measured live, reported as median and worst case over repeated runs.
       binaries 1.3–2.6 MB
 - [~] Low-end device budgets (docs/performance.md): met on x86-64; to be
       confirmed on a low-end ARM phone
-- [ ] End-of-speech detection so the final arrives without waiting for a
-      manual stop
+- [x] End-of-speech detector (`SilenceDetector`): fires two seconds after
+      real speech ends, never during the recording, never on silence or
+      steady noise alone, works over background hiss (5 tests on the real
+      fixture)
+- [ ] End-of-speech detector wired into the CLI, relay and bindings as an
+      option, and tried live
 
 ## 6. CLI (`gtscribe`)
 
@@ -381,10 +385,13 @@ so the web path is a relay built from the same core.
       WebSocket client:** real-time session (24 partials, exact final), three
       parallel clients with formatting, client disconnect releases the
       upstream session (`crates/gtscribe-server/tests/relay.rs`)
-- [~] Browser client `gtscribe.js` (microphone → 16 kHz PCM in an
-      AudioWorklet → relay) and a test page served at `/`. Written; not yet
-      run in a browser
-- [ ] Live in Chrome and Firefox with real audio fed to the page
+- [x] Browser client `gtscribe.js` and the test page, **verified in real
+      Chrome**: Chrome's microphone plays the JFK recording, the page captures
+      and resamples it in an AudioWorklet, streams to the relay, and shows 19
+      live updates and then the exact final text
+      (`crates/gtscribe-server/tests/browser.rs`, Chrome driven from Rust
+      over DevTools)
+- [ ] The same in Firefox; the fallback capture path (no AudioWorklet)
 - [~] Discourse theme component (`discourse-gtscribe/`): mic button in the
       composer, live text at the cursor, relay URL and group settings.
       Written; not yet installed in a Discourse instance

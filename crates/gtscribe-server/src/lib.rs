@@ -37,6 +37,9 @@ pub struct Config {
     pub idle_seconds: u64,
     /// Capitalize sentences in results.
     pub format: bool,
+    /// Add punctuation to the final result automatically (implies `format`
+    /// for partial results).
+    pub punctuate: bool,
     /// Settings for the upstream recognition session.
     pub upstream: Options,
 }
@@ -49,6 +52,7 @@ impl Default for Config {
             max_seconds: 120,
             idle_seconds: 30,
             format: false,
+            punctuate: false,
             upstream: Options::default(),
         }
     }
@@ -72,9 +76,13 @@ fn json_str(s: &str) -> String {
     out
 }
 
-fn record(kind: &str, raw: &str, format: bool) -> String {
-    if format {
-        let text = gtscribe_text::format(raw, gtscribe_text::Format::default());
+fn record(kind: &str, raw: &str, format: bool, punctuate: bool) -> String {
+    if format || punctuate {
+        let text = if punctuate && kind == "final" {
+            gtscribe_auto::auto_format(raw)
+        } else {
+            gtscribe_text::format(raw, gtscribe_text::Format::default())
+        };
         format!("{{\"type\":\"{kind}\",\"raw_text\":{},\"text\":{}}}", json_str(raw), json_str(&text))
     } else {
         format!("{{\"type\":\"{kind}\",\"text\":{}}}", json_str(raw))
@@ -173,10 +181,10 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     upstream.cancel = gtscribe_core::CancelToken::new();
     let limit = Duration::from_secs(config.max_seconds.max(1));
     upstream.timeout = Some(upstream.timeout.map_or(limit, |t| t.min(limit)));
-    let format = config.format;
+    let (format, punctuate) = (config.format, config.punctuate);
     let on_partial = {
         let send = send.clone();
-        move |text: &str| send(record("partial", text, format))
+        move |text: &str| send(record("partial", text, format, punctuate))
     };
     let mut session = match StreamingSession::start(upstream, on_partial) {
         Ok(s) => s,
@@ -216,7 +224,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         }
     };
     match outcome {
-        Ok(text) => send(record("final", &text, format)),
+        Ok(text) => send(record("final", &text, format, punctuate)),
         Err(message) => send(format!("{{\"type\":\"error\",\"message\":{}}}", json_str(&message))),
     }
     let mut w = writer.lock().unwrap_or_else(|p| p.into_inner());

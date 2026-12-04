@@ -1,0 +1,77 @@
+# Android packaging
+
+Gradle project with two modules:
+
+- `gtscribe` — Android library (AAR): the Java binding from
+  `../bindings/java` (used in place, not copied) and `libgtscribe_jni.so` for
+  arm64-v8a, armeabi-v7a and x86_64. minSdk 21. Declares `INTERNET`.
+- `sample` — one-screen app in plain Java (no AndroidX, no Kotlin).
+  **Start/Stop** streams the microphone (`AudioRecord`, 16 kHz mono 16-bit)
+  into `Gtscribe.Session`, shows each partial in place of the previous one,
+  then the final text formatted with `FORMAT_AUTO`. **Test with built-in
+  recording** runs `Gtscribe.recognize` on `tests/fixtures/public-jfk.pcm`
+  (bundled as an asset at build time) and reports PASSED/FAILED, so a device
+  can be checked without speaking. Both are plain focusable buttons, so a
+  D-pad or keypad works.
+
+## Build
+
+Needs: Rust with the Android targets, the NDK (r27c tested), the Android SDK
+with `platforms;android-35` and `build-tools;35.0.0`, JDK 17 or 21, and
+Gradle 8.13 or newer (tested with 8.14.3; Android Gradle Plugin 8.13.2).
+
+```bash
+# from the repository root
+ANDROID_NDK_HOME=/path/to/ndk scripts/build-android.sh android/gtscribe/src/main
+
+cd android
+echo "sdk.dir=/path/to/android/sdk" > local.properties   # or export ANDROID_HOME
+gradle :gtscribe:assembleRelease :sample:assembleDebug
+```
+
+Outputs:
+
+- `gtscribe/build/outputs/aar/gtscribe-release.aar`
+- `sample/build/outputs/apk/debug/sample-debug.apk`
+
+`src/main/jniLibs/` is a build product (ignored by git); the library build
+stops with a clear message if any ABI is missing.
+
+## Use the AAR in another app
+
+Copy the AAR into the app's `libs/` and add
+`implementation files('libs/gtscribe-release.aar')`. The AAR carries its
+ProGuard/R8 keep rules. Do the work off the main thread:
+
+```java
+try (Gtscribe.Session s = new Gtscribe.Session(partial -> runOnUiThread(() -> view.setText(partial)))) {
+    byte[] buf = new byte[3200];                  // 100 ms of 16 kHz mono 16-bit
+    while (listening) {
+        int n = audioRecord.read(buf, 0, buf.length);
+        if (n > 0) s.write(buf, 0, n);
+    }
+    String text = Gtscribe.format(s.finish(), Gtscribe.FORMAT_AUTO, true);
+    runOnUiThread(() -> view.setText(text));
+}   // call s.cancel() from any thread (e.g. onDestroy) to abort
+```
+
+The app needs `RECORD_AUDIO` (runtime permission on Android 6+); `INTERNET`
+comes from the library manifest.
+
+## What was verified
+
+Built on Linux x86_64 on 2026-12-04 with NDK r27c, SDK platform 35,
+build-tools 35.0.0, Gradle 8.14.3, AGP 8.13.2, JDK 21:
+
+- `:gtscribe:assembleRelease` and `:sample:assembleDebug` build.
+- The AAR contains `classes.jar` with the binding classes (no `LiveTest`),
+  `jni/<abi>/libgtscribe_jni.so` for the three ABIs and the INTERNET
+  permission.
+- The APK contains `lib/<abi>/libgtscribe_jni.so` for the three ABIs and
+  `assets/public-jfk.pcm`.
+
+Not verified: nothing here has been installed or run on a phone or an
+emulator. Loading the native library on Android, microphone capture,
+the permission flow, live recognition, cancel on destroy and keypad
+navigation are all untested on a device. The release AAR is not minified
+and the consumer keep rules have not been exercised by an R8 build of an app.

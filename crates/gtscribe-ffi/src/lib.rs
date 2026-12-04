@@ -308,20 +308,7 @@ const FORMAT_AUTO: c_int = 2;
 
 #[cfg(feature = "punctuation")]
 fn auto_punctuate(raw: &str) -> String {
-    use std::sync::OnceLock;
-    static MODEL: OnceLock<gtscribe_punct::Model> = OnceLock::new();
-    let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
-    if raw.contains(['.', '?', '!', ',', ';', ':', '\n']) || gtscribe_text::has_protected_span(raw) {
-        return plain;
-    }
-    let punctuated = MODEL.get_or_init(gtscribe_punct::english).punctuate(raw);
-    let formatted = gtscribe_text::format(&punctuated, gtscribe_text::Format::default());
-    // Use the result only if it holds exactly the recognized words.
-    if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
-        formatted
-    } else {
-        plain
-    }
+    gtscribe_auto::auto_format(raw)
 }
 
 #[cfg(not(feature = "punctuation"))]
