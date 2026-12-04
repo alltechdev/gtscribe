@@ -185,14 +185,22 @@ struct Replay {
     overflowed: bool,
 }
 
-struct ReplaySource<'a> {
+struct ReplaySource<'a, 'e> {
     inner: &'a mut dyn PcmSource,
     replay: &'a mut Replay,
+    emitter: &'a Emitter<'e>,
 }
 
-impl PcmSource for ReplaySource<'_> {
+impl PcmSource for ReplaySource<'_, '_> {
     fn next_chunk(&mut self, control: &Control) -> Result<Option<Vec<u8>>> {
         let r = &mut *self.replay;
+        // Once the app has seen a result a retry is ruled out, so the copy
+        // of the audio is no longer needed: free it and stop keeping one.
+        if !r.overflowed && r.next == r.chunks.len() && self.emitter.emitted() {
+            r.overflowed = true;
+            r.chunks = Vec::new();
+            r.next = 0;
+        }
         if r.next < r.chunks.len() {
             r.next += 1;
             return Ok(Some(r.chunks[r.next - 1].clone()));
@@ -312,7 +320,7 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
     let result = loop {
         let replayed = replay.bytes as u64;
         replay.next = 0;
-        let mut src = ReplaySource { inner: source, replay: &mut replay };
+        let mut src = ReplaySource { inner: source, replay: &mut replay, emitter: &emitter };
         match attempt_once(&mut src, paced, replayed, opts, &control, &emitter, attempt == 0) {
             Ok(t) => break Ok(t),
             Err(Failed::Local(e)) => break Err(e),

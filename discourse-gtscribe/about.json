@@ -1,0 +1,9 @@
+{
+  "name": "gtscribe dictation",
+  "component": true,
+  "about_url": "https://github.com/alltechdev/gtscribe",
+  "license_url": "https://github.com/alltechdev/gtscribe",
+  "authors": "alltechdev",
+  "theme_version": "0.1.0",
+  "minimum_discourse_version": "3.2.0"
+}
