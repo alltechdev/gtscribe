@@ -1,0 +1,66 @@
+// Sample app: live microphone transcription plus a self-test on a bundled
+// recording. No AndroidX; the UI is built in code.
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dev.alltech.gtscribe.sample'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'dev.alltech.gtscribe.sample'
+        minSdk 21
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    buildFeatures {
+        buildConfig false
+    }
+
+    packaging {
+        jniLibs {
+            keepDebugSymbols += '**/libgtscribe_jni.so'
+        }
+    }
+}
+
+dependencies {
+    implementation project(':gtscribe')
+}
+
+// Bundle tests/fixtures/public-jfk.pcm as an asset without keeping a copy in
+// the source tree: it is copied into build/ and added as generated assets.
+abstract class CopyFixture extends DefaultTask {
+    @InputFile
+    abstract RegularFileProperty getSource()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void copy() {
+        File out = outputDir.get().asFile
+        out.deleteDir()
+        out.mkdirs()
+        File src = source.get().asFile
+        java.nio.file.Files.copy(src.toPath(), new File(out, src.name).toPath())
+    }
+}
+
+def copyFixture = tasks.register('copyFixture', CopyFixture) {
+    source = rootProject.file('../tests/fixtures/public-jfk.pcm')
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(copyFixture, { it.outputDir })
+    }
+}

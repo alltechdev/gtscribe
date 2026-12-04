@@ -103,10 +103,13 @@ impl DevTools {
     }
 }
 
+/// GET a small page; empty if the server is not answering yet.
 fn http_get(port: u16, path: &str) -> String {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    write!(s, "GET {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
+    let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) else { return String::new() };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+    if write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").is_err() {
+        return String::new();
+    }
     let mut out = String::new();
     let _ = s.read_to_string(&mut out);
     out
@@ -186,7 +189,8 @@ fn live_dictation_in_chrome() {
     let start = Instant::now();
     let page_path = loop {
         let list = http_get(devtools_port, "/json/list");
-        let body = list.split("\r\n\r\n").nth(1).unwrap_or("[]");
+        let body = list.find('[').map(|i| &list[i..]).unwrap_or("[]");
+        let body = body.rfind(']').map(|i| &body[..=i]).unwrap_or("[]");
         let targets: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
         let found = targets.as_array().and_then(|a| {
             a.iter().find(|t| t["type"] == "page" && t["url"].as_str().is_some_and(|u| u.contains(&relay.to_string())))

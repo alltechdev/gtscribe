@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+# Build products of scripts/build-android.sh
+gtscribe/src/main/jniLibs/

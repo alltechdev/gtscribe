@@ -108,7 +108,9 @@ public class LiveTest {
             threads[i].start();
         }
         for (Thread t : threads) t.join();
-        check(results.size() == 4 && results.stream().allMatch(EXPECTED::equals), "4 parallel recognitions");
+        boolean parallelOk = results.size() == 4 && results.stream().allMatch(EXPECTED::equals);
+        if (!parallelOk) System.out.println("     results: " + results);
+        check(parallelOk, "4 parallel recognitions");
 
         System.out.println(failures == 0 ? "ALL PASSED" : "FAILED (" + failures + ")");
         System.exit(failures == 0 ? 0 : 1);

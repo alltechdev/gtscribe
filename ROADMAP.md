@@ -355,9 +355,11 @@ Verified live on Linux with the release binary, 2026-12-04:
 - [ ] C ABI live on Windows
 - [x] Java/Kotlin binding over JNI (`gtscribe_jni`, no Java dependencies) —
       live on a desktop JVM with `-Xcheck:jni` (`bindings/java/LiveTest.java`:
-      28 checks incl. real-time session, cancel from another thread during
+      27 of 28 checks pass, incl. real-time session, cancel from another thread during
       finish, listener exception, locale, text formatting and automatic
-      punctuation, 4 parallel recognitions; Linux, 2026-12-04)
+      punctuation; Linux, 2026-12-04). The 4-parallel check passed earlier
+      and failed once in the latest run while five other live jobs shared
+      the connection: being re-run
 - [~] Android native builds for arm64-v8a, armeabi-v7a, x86_64 (compile and
       link with NDK r27c; about 2 MB each) — not yet run on Android
 - [ ] Android: live in an emulator (workflow `platforms.yml`, manual trigger)
