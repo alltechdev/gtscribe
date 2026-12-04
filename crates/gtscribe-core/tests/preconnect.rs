@@ -95,6 +95,21 @@ fn serve(idle_close: Option<Duration>) -> Server {
 
 const PCM: [u8; 6400] = [0x55; 6400];
 
+/// The number of connections the server has accepted, once it has stopped
+/// changing. A connect completes in the kernel before the server thread
+/// accepts it, so the count can lag behind for a moment.
+fn accepted(s: &Server) -> usize {
+    let mut last = s.accepted.load(Ordering::SeqCst);
+    loop {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = s.accepted.load(Ordering::SeqCst);
+        if now == last {
+            return now;
+        }
+        last = now;
+    }
+}
+
 fn run(opts: &Options) -> Capture {
     let capture = Arc::new(Mutex::new(Capture::default()));
     let opts = Options { capture: Some(capture.clone()), ..opts.clone() };
@@ -108,14 +123,14 @@ fn run(opts: &Options) -> Capture {
 fn session_after_preconnect_uses_the_open_connections() {
     let s = serve(None);
     preconnect(&s.opts).unwrap();
-    assert_eq!(s.accepted.load(Ordering::SeqCst), 2);
+    assert_eq!(accepted(&s), 2);
     let c = run(&s.opts);
     assert!(c.down_preconnected && c.up_preconnected);
-    assert_eq!(s.accepted.load(Ordering::SeqCst), 2, "no new connection was opened");
+    assert_eq!(accepted(&s), 2, "no new connection was opened");
     // They are used once: the next session connects as usual.
     let c = run(&s.opts);
     assert!(!c.down_preconnected && !c.up_preconnected);
-    assert_eq!(s.accepted.load(Ordering::SeqCst), 4);
+    assert_eq!(accepted(&s), 4);
 }
 
 #[test]
@@ -123,7 +138,7 @@ fn preconnect_keeps_at_most_two_connections() {
     let s = serve(None);
     preconnect(&s.opts).unwrap();
     preconnect(&s.opts).unwrap();
-    assert_eq!(s.accepted.load(Ordering::SeqCst), 2);
+    assert_eq!(accepted(&s), 2);
 }
 
 #[test]
@@ -133,12 +148,12 @@ fn connections_the_server_closed_are_replaced() {
     std::thread::sleep(Duration::from_millis(500));
     // A new pre-connect replaces the closed pair instead of counting it.
     preconnect(&s.opts).unwrap();
-    assert_eq!(s.accepted.load(Ordering::SeqCst), 4);
+    assert_eq!(accepted(&s), 4);
     std::thread::sleep(Duration::from_millis(500));
     // A session finds the pair closed and connects afresh.
     let c = run(&s.opts);
     assert!(!c.down_preconnected && !c.up_preconnected);
-    assert_eq!(s.accepted.load(Ordering::SeqCst), 6);
+    assert_eq!(accepted(&s), 6);
 }
 
 #[test]
@@ -147,7 +162,7 @@ fn preconnect_to_another_server_is_not_used() {
     preconnect(&a.opts).unwrap();
     let c = run(&b.opts);
     assert!(!c.down_preconnected && !c.up_preconnected);
-    assert_eq!(a.accepted.load(Ordering::SeqCst), 2);
+    assert_eq!(accepted(&a), 2);
 }
 
 #[test]
