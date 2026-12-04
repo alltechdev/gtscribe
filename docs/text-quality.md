@@ -111,6 +111,12 @@ cargo run --release -p gtscribe-punct --example train -- \
   --init crates/gtscribe-punct/model/en.bin --epochs 2 --lr 0.1
 ```
 
+The comma threshold is set for 75 % precision on the tuning text
+(`--comma-precision 0.75`). Lower targets were measured: 0.70 and 0.65 raise
+held-out comma recall to 34 % and 38 % (F1 42.5 % and 43.9 %) but drop its
+precision to 57 % and 52 %; a wrong comma reads worse than a missing one, so
+0.75 stays.
+
 `--init` continues from an existing model; `examples/merge.rs` blends two
 models instead (tried, worse than continuing); `examples/punctuate.rs`
 punctuates lines from standard input.
