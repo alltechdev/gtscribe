@@ -30,6 +30,12 @@ jobs:
       - name: Run canary (three tries, so one network blip is not an alarm)
         id: canary
         run: |
+          # A drill: when the marker file starts with "drill", expect a text
+          # the service never returns, to exercise the issue handling.
+          if head -1 .github/run-canary | grep -q "^drill"; then
+            EXPECT="drill: this is not what the recording says"
+            echo "drill=yes" >> "$GITHUB_OUTPUT"
+          fi
           code=4
           for try in 1 2 3; do
             set +e
@@ -56,7 +62,7 @@ jobs:
       - name: Open or update the issue
         if: steps.canary.outputs.code == '3' || steps.canary.outputs.new_fields != ''
         run: |
-          body="Class: \`${{ steps.canary.outputs.class }}\`
+          body="${{ steps.canary.outputs.drill == 'yes' && '**This is a drill** (the canary was told to expect the wrong text). ' || '' }}Class: \`${{ steps.canary.outputs.class }}\`
           New response fields: ${{ steps.canary.outputs.new_fields || 'none' }}
           Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (evidence attached there)
 
