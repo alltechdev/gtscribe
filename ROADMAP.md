@@ -244,9 +244,30 @@ Must run on low-end phones and old desktops, so it is tiered:
 - **Optional:** a large transformer model for capable devices and for the
   relay server, loaded only when the application asks for it.
 
-- [ ] Small punctuation model: trained in Rust on public punctuated English
-      (Tatoeba, 2.0 M sentences, plus prose), predicts none / comma / period /
-      question mark after each word
+- [x] Small punctuation model (`gtscribe-punct`), trained by a Rust trainer
+      on 2.0 M public sentences (Tatoeba): three linear classifiers (sentence
+      end, question, comma), **0.79 MB**, about **0.5 microseconds per
+      word**, no dependencies. On 40,724 held-out utterances of one to four
+      run-together sentences (786,000 words):
+
+      | Mark | Precision | Recall | F1 |
+      |---|---|---|---|
+      | period | 87.3 % | 83.9 % | 85.6 % |
+      | question mark | 71.4 % | 74.2 % | 72.8 % |
+      | comma | 48.9 % | 43.6 % | 46.1 % |
+      | sentence end, either mark | 88.3 % | 85.7 % | |
+
+      Words are never changed (3,000 random inputs). Wired into the CLI as
+      `--text-mode auto` and verified live: the JFK clip comes back as two
+      correctly split sentences, with two commas too many
+- [ ] Commas: raise precision (currently adds too many); more training text
+      beyond short sentences (prose, dialogue)
+- [ ] Use pauses between words from live partial timing as a sentence-end
+      signal (not available to text-only models)
+- [ ] Punctuation test set by category (statements, questions, lists,
+      numbers, names, slang, contractions, fragments)
+- [ ] Capitalization of names and acronyms that the recognizer returned in
+      lower case
 - [~] Large model candidate (`punctuation_fullstop_truecase_english`, Apache
       2.0, 209 MB): tokenizer ported to Rust and loads; inference through a
       pure-Rust ONNX runtime in progress
@@ -378,8 +399,11 @@ quickly, capture evidence, and make most fixes shippable as data.
       situations: healthy (exit 0), transcript differs (class
       `wrong-transcript`, exit 3), service unreachable (class `network`,
       exit 4). `--known` reports response fields not seen before
-- [ ] Request profile file (field values and paths as JSON; recovered
-      revision12 values built in as default); bindings expose the override
+- [~] Request profile (`wire::Profile`, `Options::profile`): locale, client
+      values, settings integers and both paths as data, parsed from
+      `key = value` text; the default reproduces the recovered bytes exactly
+      (tested). Not yet exposed in the CLI and bindings or tried live with
+      another locale
 - [~] Scheduled canary workflow (`canary.yml`, daily, about two runner
       minutes) that opens/updates/closes one GitHub issue and attaches the
       evidence. Written; first scheduled run not yet observed

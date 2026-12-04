@@ -406,3 +406,41 @@ fn mutated_real_response_never_panics() {
         let _ = decode(&data);
     }
 }
+
+#[test]
+fn default_profile_is_the_recovered_configuration() {
+    let id = vector("request_id");
+    assert_eq!(header_for(&Profile::default(), &id), header(&id));
+    assert_eq!(hex(&header_for(&Profile::parse("").unwrap(), &id)), vector("header_hex"));
+    assert_eq!(Profile::parse("# nothing\n\n  \n").unwrap(), Profile::default());
+}
+
+#[test]
+fn profile_changes_only_what_it_names() {
+    let id = vector("request_id");
+    let p = Profile::parse("locale = en_GB   # British English\nsettings = 3:5 5:1 7:0 13:0 20:1 21:1 22:1\n").unwrap();
+    assert_eq!(p.locale, "en_GB");
+    assert_eq!(p.settings.last(), Some(&(22, 1)));
+    let custom_bytes = header_for(&p, &id);
+    let default_bytes = header(&id);
+    let h = fields(&custom_bytes).unwrap();
+    let locale = fields(blobs(&fields(blobs(&h, 293_000)[0]).unwrap(), 2)[0]).unwrap();
+    assert_eq!(locale[0].value, Value::Bytes(b"en_GB"));
+    assert_eq!(fields(blobs(&h, 294_500)[0]).unwrap().len(), 7);
+    // Everything else is byte-identical to the default.
+    let d = fields(&default_bytes).unwrap();
+    for n in [1u32, 2, 293_100, 294_000, 27_423_252, 77_499_489] {
+        let a: Vec<_> = h.iter().filter(|f| f.number == n).map(|f| f.value).collect();
+        let b: Vec<_> = d.iter().filter(|f| f.number == n).map(|f| f.value).collect();
+        assert_eq!(a, b, "field {n}");
+    }
+    let custom = Profile::parse("up_path = /x/up\ndown_path=/x/down\nclient=a b\n").unwrap();
+    assert_eq!((custom.up_path.as_str(), custom.down_path.as_str(), custom.client.as_str()), ("/x/up", "/x/down", "a b"));
+}
+
+#[test]
+fn bad_profiles_rejected() {
+    for bad in ["nonsense", "colour = blue", "settings = 3", "settings = 0:1", "settings = a:b", "up_path = no-slash", "down_path = /a?b=c", "up_path = /a b"] {
+        assert!(Profile::parse(bad).is_err(), "{bad}");
+    }
+}

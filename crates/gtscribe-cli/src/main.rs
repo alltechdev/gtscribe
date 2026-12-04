@@ -23,8 +23,10 @@ usage:
       --timeout      overall deadline in seconds
       --no-partials  print only the final record
       --times        add elapsed seconds to every record
-      --text-mode M  raw (default), sentences (capitalize), or commands
-                     (also turn spoken words like comma or new line into symbols)
+      --text-mode M  raw (default), sentences (capitalize), commands (also
+                     turn spoken words like comma or new line into symbols),
+                     or auto (add punctuation automatically; partials are
+                     capitalized, the final result is punctuated)
       --identifier   never rewrite the text (codes, identifiers)
       --stats        report peak memory and CPU time on stderr (Linux, Android)
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS]
@@ -69,12 +71,34 @@ enum TextMode {
     Raw,
     Sentences,
     Commands,
+    Auto,
+}
+
+/// Automatic punctuation for a finished transcript. Text that already has
+/// punctuation or protected spans is only capitalized, and the result is
+/// used only if it contains exactly the recognized words.
+fn auto_punctuate(raw: &str) -> String {
+    let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
+    if raw.contains(['.', '?', '!', ',', ';', ':', '\n']) || gtscribe_text::has_protected_span(raw) {
+        return plain;
+    }
+    thread_local!(static MODEL: gtscribe_punct::Model = gtscribe_punct::english());
+    let punctuated = MODEL.with(|m| m.punctuate(raw));
+    let formatted = gtscribe_text::format(&punctuated, gtscribe_text::Format::default());
+    if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
+        formatted
+    } else {
+        plain
+    }
 }
 
 /// The `"text": ...` part of a record; adds `raw_text` when formatting is on.
 fn text_fields(raw: &str, mode: TextMode, identifier: bool) -> String {
     if mode == TextMode::Raw {
         return format!("\"text\": {}", json_str(raw));
+    }
+    if mode == TextMode::Auto && !identifier {
+        return format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&auto_punctuate(raw)));
     }
     let options = gtscribe_text::Format { commands: mode == TextMode::Commands, identifier, sentence_start: true };
     format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&gtscribe_text::format(raw, options)))
@@ -157,7 +181,8 @@ fn transcribe(args: &[String]) -> ExitCode {
                 Some("raw") => mode = TextMode::Raw,
                 Some("sentences") => mode = TextMode::Sentences,
                 Some("commands") => mode = TextMode::Commands,
-                _ => return usage_error("--text-mode needs raw, sentences or commands"),
+                Some("auto") => mode = TextMode::Auto,
+                _ => return usage_error("--text-mode needs raw, sentences, commands or auto"),
             },
             "--timeout" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
                 Some(s) if s.is_finite() && s > 0.0 => timeout = Some(Duration::from_secs_f64(s)),
@@ -181,7 +206,8 @@ fn transcribe(args: &[String]) -> ExitCode {
         if partials {
             let t = times.then(|| start.elapsed().as_secs_f64());
             let mut err = io::stderr().lock();
-            let _ = writeln!(err, "{}", partial_line(&text_fields(text, mode, identifier), t));
+            let live = if mode == TextMode::Auto { TextMode::Sentences } else { mode };
+            let _ = writeln!(err, "{}", partial_line(&text_fields(text, live, identifier), t));
         }
     };
 

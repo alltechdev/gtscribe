@@ -53,9 +53,94 @@ fn nested(build: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
     v
 }
 
+/// The values sent in the configuration message and the request paths.
+/// The default is exactly what the recovered revision12 implementation
+/// sends. If the service changes, or to try another locale, an application
+/// can supply different values as data instead of shipping new code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Profile {
+    /// Recognition locale, such as `en_US`.
+    pub locale: String,
+    /// Client metadata, fields 2, 8, 9, 11 and 16 of block 294000.
+    pub client: String,
+    pub os: String,
+    pub device: String,
+    pub model: String,
+    pub application: String,
+    /// Integer settings of block 294500 as (field number, value), in order.
+    pub settings: Vec<(u32, u64)>,
+    /// Request paths; `?pair=` is appended.
+    pub up_path: String,
+    pub down_path: String,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Profile {
+            locale: "en_US".into(),
+            client: "voice-access".into(),
+            os: "Android".into(),
+            device: "E4810 dictation test".into(),
+            model: "E4810".into(),
+            application: "com.google.android.apps.accessibility.voiceaccess".into(),
+            settings: vec![(3, 5), (5, 1), (7, 0), (13, 0), (20, 1), (21, 1)],
+            up_path: "/m/voice-search/up".into(),
+            down_path: "/m/voice-search/down".into(),
+        }
+    }
+}
+
+impl Profile {
+    /// Parse `key = value` lines (`#` starts a comment). Keys not given keep
+    /// their default. `settings` is a list such as `3:5 5:1 7:0`.
+    pub fn parse(text: &str) -> std::result::Result<Profile, String> {
+        let mut p = Profile::default();
+        for (number, line) in text.lines().enumerate() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            let (key, value) = line.split_once('=').ok_or(format!("line {}: expected key = value", number + 1))?;
+            let value = value.trim();
+            let safe = |v: &str| v.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '?' | '#'));
+            match key.trim() {
+                "locale" => p.locale = value.to_owned(),
+                "client" => p.client = value.to_owned(),
+                "os" => p.os = value.to_owned(),
+                "device" => p.device = value.to_owned(),
+                "model" => p.model = value.to_owned(),
+                "application" => p.application = value.to_owned(),
+                "up_path" | "down_path" if !(value.starts_with('/') && safe(value)) => {
+                    return Err(format!("line {}: a path must start with / and contain no spaces or ?", number + 1));
+                }
+                "up_path" => p.up_path = value.to_owned(),
+                "down_path" => p.down_path = value.to_owned(),
+                "settings" => {
+                    p.settings = value
+                        .split_whitespace()
+                        .map(|pair| {
+                            let (n, v) = pair.split_once(':')?;
+                            let n: u32 = n.parse().ok().filter(|n| (1..=536_870_911).contains(n))?;
+                            Some((n, v.parse().ok()?))
+                        })
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or(format!("line {}: settings must look like 3:5 5:1", number + 1))?;
+                }
+                other => return Err(format!("line {}: unknown key {other:?}", number + 1)),
+            }
+        }
+        Ok(p)
+    }
+}
+
 /// The configuration message with the exact revision12 field values.
 /// `request_id` is a dashed UUID v4 string (36 characters).
 pub fn header(request_id: &str) -> Vec<u8> {
+    header_for(&Profile::default(), request_id)
+}
+
+/// The configuration message for a given profile.
+pub fn header_for(profile: &Profile, request_id: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(232);
     put_blob(&mut out, 1, b"recognizer");
     put_integer(&mut out, 2, 1);
@@ -74,11 +159,11 @@ pub fn header(request_id: &str) -> Vec<u8> {
         294_000,
         &nested(|m| {
             put_blob(m, 1, b"");
-            put_blob(m, 2, b"voice-access");
-            put_blob(m, 8, b"Android");
-            put_blob(m, 9, b"E4810 dictation test");
-            put_blob(m, 11, b"E4810");
-            put_blob(m, 16, b"com.google.android.apps.accessibility.voiceaccess");
+            put_blob(m, 2, profile.client.as_bytes());
+            put_blob(m, 8, profile.os.as_bytes());
+            put_blob(m, 9, profile.device.as_bytes());
+            put_blob(m, 11, profile.model.as_bytes());
+            put_blob(m, 16, profile.application.as_bytes());
         }),
     );
     put_blob(
@@ -89,7 +174,7 @@ pub fn header(request_id: &str) -> Vec<u8> {
                 l,
                 2,
                 &nested(|inner| {
-                    put_blob(inner, 1, b"en_US");
+                    put_blob(inner, 1, profile.locale.as_bytes());
                     put_integer(inner, 2, 2);
                 }),
             );
@@ -99,8 +184,8 @@ pub fn header(request_id: &str) -> Vec<u8> {
         &mut out,
         294_500,
         &nested(|s| {
-            for (n, v) in [(3, 5), (5, 1), (7, 0), (13, 0), (20, 1), (21, 1)] {
-                put_integer(s, n, v);
+            for &(n, v) in &profile.settings {
+                put_integer(s, u64::from(n), v);
             }
         }),
     );
@@ -135,8 +220,13 @@ pub fn audio_frame(pcm: &[u8]) -> Result<Vec<u8>> {
 
 /// The opening of the `/up` body: preamble plus the framed header.
 pub fn upload_prefix(request_id: &str) -> Vec<u8> {
+    upload_prefix_for(&Profile::default(), request_id)
+}
+
+/// As [`upload_prefix`], for a given profile.
+pub fn upload_prefix_for(profile: &Profile, request_id: &str) -> Vec<u8> {
     let mut out = PREAMBLE.to_vec();
-    out.extend_from_slice(&frame(&header(request_id)).expect("header is small"));
+    out.extend_from_slice(&frame(&header_for(profile, request_id)).expect("header is small"));
     out
 }
 

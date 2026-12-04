@@ -110,6 +110,8 @@ pub struct Options {
     pub retries: u32,
     /// When set, the raw exchange is recorded here (see [`Capture`]).
     pub capture: Option<std::sync::Arc<std::sync::Mutex<Capture>>>,
+    /// Configuration values and request paths (locale, client metadata...).
+    pub profile: wire::Profile,
     pub endpoint: Endpoint,
 }
 
@@ -125,6 +127,7 @@ impl Default for Options {
             completion_timeout: Duration::from_secs(22),
             retries: 2,
             capture: None,
+            profile: wire::Profile::default(),
             endpoint: Endpoint::default(),
         }
     }
@@ -293,9 +296,9 @@ pub fn build_request<R: Read>(source: R, request_id: &str) -> Result<Vec<u8>> {
 
 // ------------------------------------------------------------ the session
 
-fn request_head(route: &str, pair: &str, host: &str, tail: &str) -> String {
+fn request_head(path: &str, pair: &str, host: &str, tail: &str) -> String {
     format!(
-        "POST /m/voice-search/{route}?pair={pair} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\n\
+        "POST {path}?pair={pair} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\n\
          Content-Type: application/octet-stream\r\nCache-Control: no-cache, no-store\r\n{tail}\r\n\r\n"
     )
 }
@@ -309,7 +312,7 @@ fn download(
 ) -> Result<String> {
     let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
     let mut conn = Conn::open(&opts.endpoint, &opts.proxy, control, &t)?;
-    conn.send(request_head("down", pair, &opts.endpoint.host, "Content-Length: 0").as_bytes())?;
+    conn.send(request_head(&opts.profile.down_path, pair, &opts.endpoint.host, "Content-Length: 0").as_bytes())?;
     // Signal after sending the empty request, before waiting for a response.
     let _ = sent.send(());
     drop(sent);
@@ -323,8 +326,9 @@ fn download(
 
 /// `replayed` bytes are audio being re-sent after a retry: they go out at
 /// once and pacing resumes after them.
-fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, replayed: u64, control: &Control, capture: &Shared) -> Result<()> {
-    let prefix = wire::upload_prefix(&new_request_id()?);
+fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, replayed: u64, control: &Control, opts: &Options) -> Result<()> {
+    let capture = &opts.capture;
+    let prefix = wire::upload_prefix_for(&opts.profile, &new_request_id()?);
     with_capture(capture, |c| Capture::push(&mut c.up_request, &prefix));
     conn.send_chunk(&prefix)?;
     let start = Instant::now();
@@ -481,10 +485,10 @@ fn attempt_once(
                 Ok(c) => c.map_err(up)?,
                 Err(_) => return Err(up(Error::protocol("upload connection thread ended"))),
             };
-            conn.send(request_head("up", &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(up)?;
+            conn.send(request_head(&opts.profile.up_path, &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(up)?;
             let mut source_failed = false;
             let mut tracked = Tracked { inner: source, failed: &mut source_failed };
-            let uploaded = upload(&mut conn, &mut tracked, paced, replayed, control, &opts.capture);
+            let uploaded = upload(&mut conn, &mut tracked, paced, replayed, control, opts);
             let head = match uploaded {
                 Ok(()) => conn.read_head().map_err(up)?,
                 Err(e) if source_failed => return Err(Failed::Local(e)),
