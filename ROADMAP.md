@@ -394,9 +394,15 @@ Verified live on Linux with the release binary, 2026-12-04:
       NULL/odd/bad-proxy errors; 2026-12-04)
 - [x] Windows: native build, offline suite and release build pass on
       `windows-latest` (run 47399749620)
-- [~] C ABI live on Windows: ran, all checks passed except the two
-      end-of-speech checks that were wrong in the test itself (fixed since);
-      rerun pending. Java on Windows did not run (step comes after C)
+- [x] C ABI live on Windows: all checks passed (run 47401738185,
+      `windows-latest`, direct connection)
+- [~] Java binding live on Windows (run 47401738185): 30 of 32 checks
+      passed. Both failures were in the test: the non-ASCII check used
+      literal characters, which `javac` on Windows reads in the ANSI code
+      page (now Unicode escapes), and the cancel-during-finish check gave a
+      fast direct connection time to return the result before the cancel
+      (now the whole recording with a 100 ms cancel; prints its outcome).
+      Rerun pending
 - [x] Java/Kotlin binding over JNI (`gtscribe_jni`, no Java dependencies) —
       live on a desktop JVM with `-Xcheck:jni` (`bindings/java/LiveTest.java`:
       28 checks incl. real-time session, cancel from another thread during
@@ -409,7 +415,8 @@ Verified live on Linux with the release binary, 2026-12-04:
       link with NDK r27c; about 2 MB each) — not yet run on Android
 - [x] Android: live in an x86_64 emulator, API 30 (run 47399749620): CLI
       from a file and from stdin, and the core live suite 15 of 15. The job
-      itself was marked failed by a stale pass-count check (fixed since)
+      itself was marked failed by a stale pass-count check (fixed since);
+      the job passed in full in run 47401738185
 - [~] Android AAR and sample app (`android/`): both build here
       (`gtscribe-release.aar` 4.4 MB with arm64-v8a, armeabi-v7a and x86_64;
       `sample-debug.apk` 4.9 MB). Not run yet: the emulator job now installs
@@ -448,14 +455,17 @@ so the web path is a relay built from the same core.
 
 - [x] `scripts/ci-local.sh`: offline part passes (tests, release build, CLI,
       header as C99 and C++, C test builds shared + static)
-- [~] `scripts/ci-local.sh --live`: each live step has passed on its own;
-      not yet run end to end through the script
+- [x] `scripts/ci-local.sh --live` end to end on a GitHub Linux runner
+      (run 47401738185: offline suite, release build, live core 15 of 15,
+      live CLI, live C shared and static)
 - [~] GitHub Actions `platforms.yml` (runs when `.github/run-platforms`
       changes): Linux (`ci-local.sh --live`), Windows (offline + live
       core/CLI/C/Java) and the Android emulator (live CLI + live test
       binary). Run 47399749620 (Windows, Android): everything
       live passed except two wrong C checks and a stale count check in the
-      workflow; both fixed. A third run including Linux is pending.
+      workflow; both fixed. Run 47401738185: Linux and Android passed;
+      Windows passed everything except two wrong Java checks (section 7),
+      fixed. Next run adds the AAR and sample app to the Android job
 
 ## 10. Handling changes to the undocumented API
 

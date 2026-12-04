@@ -89,6 +89,9 @@ jobs:
           cargo test --release -p gtscribe-core --test live --target x86_64-linux-android --no-run 2>&1 | tee build.log
           cp "$(sed -n 's/.*Executable tests\/live.rs (\(.*\))$/\1/p' build.log | head -1)" live-tests
           ls -la live-tests target/x86_64-linux-android/release/gtscribe target/x86_64-linux-android/release/libgtscribe.so
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
       - name: Build the AAR and the sample app
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi

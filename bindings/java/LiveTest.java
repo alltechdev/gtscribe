@@ -59,15 +59,22 @@ public class LiveTest {
         check(codeOf(() -> Gtscribe.recognize(pcm, true, 2, null, null)) == GtscribeException.TIMEOUT, "deadline");
         check((System.nanoTime() - t0) < 4_000_000_000L, "deadline returned promptly");
 
+        // The whole recording, unpaced: Google needs about 2.5 s to answer it,
+        // so a cancel 100 ms into finish() always lands while finish() waits.
+        // (With 2 s of audio and a 500 ms delay, a fast direct connection got
+        // the final result before the cancel, as on the Windows runner.)
         Gtscribe.Session c = new Gtscribe.Session(60, null, null);
-        c.write(pcm, 0, 64000);
+        c.write(pcm);
         new Thread(() -> {
-            try { Thread.sleep(500); } catch (InterruptedException e) { }
+            try { Thread.sleep(100); } catch (InterruptedException e) { }
             c.cancel();
         }).start();
         t0 = System.nanoTime();
-        check(codeOf(c::finish) == GtscribeException.CANCELLED, "cancel from another thread during finish");
-        check((System.nanoTime() - t0) < 3_000_000_000L, "cancel returned promptly");
+        int cancelCode = codeOf(c::finish);
+        long cancelMs = (System.nanoTime() - t0) / 1_000_000L;
+        check(cancelCode == GtscribeException.CANCELLED,
+                "cancel from another thread during finish (code " + cancelCode + ", " + cancelMs + " ms)");
+        check(cancelMs < 3_000, "cancel returned promptly");
         c.close();
         c.close();
         check(codeOf(() -> c.write(pcm, 0, 2)) == GtscribeException.ARGUMENT, "write after close rejected");
@@ -110,7 +117,11 @@ public class LiveTest {
                 Gtscribe.format("what time is it i think we should leave now", Gtscribe.FORMAT_AUTO, true)), "automatic punctuation");
         check("They were late and I have gone home.".equals(
                 Gtscribe.format("they was late and i have went home", Gtscribe.FORMAT_AUTO_GRAMMAR, true)), "grammar correction");
-        check("Ünïcode 🙂 ok".equals(Gtscribe.format("ünïcode 🙂 ok", Gtscribe.FORMAT_SENTENCES, true)), "format keeps non-ASCII text");
+        // Escapes, not literal characters: javac on Windows reads sources in the
+        // ANSI code page unless told otherwise, which broke this check there.
+        check("\u00dcn\u00efcode \ud83d\ude42 ok".equals(
+                Gtscribe.format("\u00fcn\u00efcode \ud83d\ude42 ok", Gtscribe.FORMAT_SENTENCES, true)),
+                "format keeps non-ASCII text");
         check(codeOf(() -> Gtscribe.format(null, 0, true)) == GtscribeException.ARGUMENT, "format null");
         check(codeOf(() -> Gtscribe.format("x", 99, true)) == GtscribeException.ARGUMENT, "format bad mode");
 
