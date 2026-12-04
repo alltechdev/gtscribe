@@ -1,0 +1,36 @@
+# Native ARM64 Linux: the same checks as on the development machine, live,
+# and the footprint on ARM. Runs only when .github/run-arm changes or from
+# the "Run workflow" button.
+name: arm
+on:
+  push:
+    paths:
+      - .github/run-arm
+  workflow_dispatch:
+
+jobs:
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Machine
+        run: |
+          uname -m
+          grep -m1 -E 'model name|CPU part' /proc/cpuinfo || true
+          nproc
+      - name: Offline and live checks (same script as on the dev machine)
+        run: scripts/ci-local.sh --live
+      - name: Footprint
+        run: ls -la target/release/gtscribe target/release/libgtscribe.so target/release/libgtscribe_jni.so target/release/gtscribe-server
+      - name: Memory and CPU of a session
+        run: |
+          for mode in "" "--paced" "--text-mode auto --grammar"; do
+            echo "== transcribe $mode"
+            target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --no-partials --stats $mode | tail -2 | cut -c1-300
+          done
+      - name: Punctuation speed
+        run: |
+          cut -f2 tests/fixtures/punctuation-cases.tsv > "$RUNNER_TEMP/cases.txt"
+          cargo run -q --release -p gtscribe-punct --example eval -- tests/fixtures/punctuation-cases.tsv "$RUNNER_TEMP/cases.txt" | grep "microseconds per word"
