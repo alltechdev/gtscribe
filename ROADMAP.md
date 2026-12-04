@@ -359,7 +359,12 @@ Measured live, reported as median and worst case over repeated runs.
 - [x] Both connections opened in parallel: first partial 0.55 s → 0.41 s
       median over 40 live sessions each
 - [ ] Pre-connect (warm TCP+TLS before the user starts speaking)
-- [ ] TLS session resumption between sessions
+- [~] TLS session resumption between sessions: one shared TLS config (and
+      session cache) per set of trusted roots; `Capture` records whether
+      each connection resumed. Offline: TLS 1.2 and 1.3 sessions after the
+      first resume both connections (E `later_sessions_resume_the_tls_session`).
+      Live: `live_tls_resumption_between_sessions` reports what Google
+      does; first live run pending
 - [ ] Chunk size tuning (20/50/100 ms) measured for latency vs accuracy
 - [ ] Zero-copy framing and no per-chunk allocations
 - [x] Footprint measured live on x86-64: 4.8 MB peak memory for the whole

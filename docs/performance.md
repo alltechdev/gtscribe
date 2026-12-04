@@ -19,6 +19,16 @@ A direct connection should be somewhat faster.
 Opening `/up` and `/down` at the same time instead of one after the other
 cut the time to first partial by about a quarter.
 
+TLS sessions are resumed between recognition sessions: every connection
+shares one TLS configuration and its session cache, so after the first
+session a connection skips certificate verification. With TLS 1.3 this
+saves CPU (most noticeable on low-end phones), not a network round trip.
+Verified offline for TLS 1.2 and 1.3 (`later_sessions_resume_the_tls_session`;
+the first session's two connections start together, so both are full
+handshakes). Whether Google resumes is reported by the live test
+`live_tls_resumption_between_sessions` and recorded in `Capture`
+(`down_tls_resumed`, `up_tls_resumed`).
+
 ## Size
 
 | Artifact | Size |

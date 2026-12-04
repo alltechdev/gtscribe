@@ -362,6 +362,26 @@ fn full_session_over_tls13_and_tls12() {
 }
 
 #[test]
+fn later_sessions_resume_the_tls_session() {
+    for versions in [&[&rustls::version::TLS13][..], &[&rustls::version::TLS12][..]] {
+        let (cfg, cert) = tls_server_config(versions);
+        let (port, _) = spawn(empty(), hello(), Some(cfg));
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
+            let opts = Options { capture: Some(capture.clone()), ..tls_opts(port, "localhost", vec![cert.clone()]) };
+            assert_eq!(recognize(PCM, false, &opts, |_| {}).unwrap().text, "hello");
+            let c = capture.lock().unwrap();
+            seen.push((c.down_tls_resumed, c.up_tls_resumed));
+        }
+        // The first session's two connections start together, before any
+        // session exists to resume; every later connection resumes.
+        assert_eq!(seen[0], (Some(false), Some(false)), "{versions:?}");
+        assert_eq!(seen[1..], [(Some(true), Some(true)); 2], "{versions:?}");
+    }
+}
+
+#[test]
 fn untrusted_certificate_rejected() {
     let (cfg, _) = tls_server_config(rustls::ALL_VERSIONS);
     let (port, log) = spawn(empty(), hello(), Some(cfg));

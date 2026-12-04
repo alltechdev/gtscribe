@@ -232,6 +232,27 @@ fn live_many_sessions_back_to_back() {
     }
 }
 
+/// Whether Google lets later sessions resume the TLS session (no
+/// certificate verification). Reported, not required: it is the server's
+/// choice, and a proxy in between can hide it.
+#[test]
+fn live_tls_resumption_between_sessions() {
+    if !live() {
+        return;
+    }
+    let audio = pcm();
+    let mut seen = Vec::new();
+    for i in 0..5 {
+        let capture = std::sync::Arc::new(std::sync::Mutex::new(gtscribe_core::Capture::default()));
+        let o = Options { capture: Some(capture.clone()), ..opts() };
+        assert_eq!(recognize(&audio[..], false, &o, |_| {}).unwrap().text, EXPECTED, "session {i}");
+        let c = capture.lock().unwrap();
+        seen.push((c.down_tls_resumed, c.up_tls_resumed));
+    }
+    eprintln!("TLS resumed (down, up) per session: {seen:?}");
+    assert!(seen.iter().all(|(d, u)| d.is_some() && u.is_some()), "every connection is TLS");
+}
+
 #[test]
 fn live_slow_uplink_half_real_time() {
     if !live() {

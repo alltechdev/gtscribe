@@ -51,6 +51,10 @@ pub struct Capture {
     pub unused_fields: std::collections::BTreeSet<(u8, u32, u8)>,
     /// How many sessions were started (more than one means a retry).
     pub attempts: u32,
+    /// For TLS connections: whether each one resumed an earlier TLS
+    /// session (no certificate verification) or made a full handshake.
+    pub down_tls_resumed: Option<bool>,
+    pub up_tls_resumed: Option<bool>,
 }
 
 impl Capture {
@@ -334,6 +338,7 @@ fn download(
 ) -> Result<String> {
     let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
     let mut conn = Conn::open(&opts.endpoint, &opts.proxy, control, &t)?;
+    with_capture(&opts.capture, |c| c.down_tls_resumed = conn.resumed);
     conn.send(request_head(&opts.profile.down_path, pair, &opts.endpoint.host, "Content-Length: 0").as_bytes())?;
     // Signal after sending the empty request, before waiting for a response.
     let _ = sent.send(());
@@ -572,6 +577,7 @@ fn attempt_once(
                 Ok(c) => c.map_err(up)?,
                 Err(_) => return Err(up(Error::protocol("upload connection thread ended"))),
             };
+            with_capture(&opts.capture, |c| c.up_tls_resumed = conn.resumed);
             conn.send(request_head(&opts.profile.up_path, &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(up)?;
             let mut source_failed = false;
             let mut tracked = Tracked { inner: source, failed: &mut source_failed };

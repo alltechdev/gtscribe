@@ -98,13 +98,26 @@ fn build_tls_config(extra_roots: &[Vec<u8>]) -> std::result::Result<Arc<ClientCo
     Ok(Arc::new(config))
 }
 
+/// One shared config per set of trusted roots. Sharing it also shares its
+/// TLS session cache, so later connections resume earlier sessions instead
+/// of verifying the certificate chain again.
 fn tls_config(extra_roots: &[Vec<u8>]) -> Result<Arc<ClientConfig>> {
     static CONFIG: OnceLock<std::result::Result<Arc<ClientConfig>, String>> = OnceLock::new();
+    static WITH_ROOTS: std::sync::Mutex<Vec<(Vec<Vec<u8>>, Arc<ClientConfig>)>> = std::sync::Mutex::new(Vec::new());
     if extra_roots.is_empty() {
-        CONFIG.get_or_init(|| build_tls_config(&[])).clone().map_err(Error::Tls)
-    } else {
-        build_tls_config(extra_roots).map_err(Error::Tls)
+        return CONFIG.get_or_init(|| build_tls_config(&[])).clone().map_err(Error::Tls);
     }
+    let mut cached = WITH_ROOTS.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((_, c)) = cached.iter().find(|(r, _)| r == extra_roots) {
+        return Ok(c.clone());
+    }
+    let config = build_tls_config(extra_roots).map_err(Error::Tls)?;
+    // A handful of endpoints at most (tests); bound it all the same.
+    if cached.len() >= 16 {
+        cached.remove(0);
+    }
+    cached.push((extra_roots.to_vec(), config.clone()));
+    Ok(config)
 }
 
 fn base64(input: &[u8]) -> String {
@@ -184,6 +197,8 @@ pub(crate) struct Conn {
     stream: Stream,
     buf: Vec<u8>,
     pos: usize,
+    /// For TLS: whether the handshake resumed an earlier session.
+    pub resumed: Option<bool>,
 }
 
 pub(crate) struct Head {
@@ -206,6 +221,7 @@ impl Conn {
         if let Some(p) = &proxy {
             connect_tunnel(&tcp, endpoint, p)?;
         }
+        let mut resumed = None;
         let stream = if endpoint.tls {
             let name = ServerName::try_from(endpoint.host.clone()).map_err(|e| Error::Tls(e.to_string()))?;
             let tls = ClientConnection::new(tls_config(&endpoint.extra_roots)?, name).map_err(|e| Error::Tls(e.to_string()))?;
@@ -217,11 +233,12 @@ impl Conn {
                     _ => Error::from(e),
                 })?;
             }
+            resumed = Some(s.conn.handshake_kind() == Some(rustls::HandshakeKind::Resumed));
             Stream::Tls(Box::new(s))
         } else {
             Stream::Plain(tcp)
         };
-        Ok(Conn { stream, buf: Vec::new(), pos: 0 })
+        Ok(Conn { stream, buf: Vec::new(), pos: 0, resumed })
     }
 
     pub fn send(&mut self, bytes: &[u8]) -> Result<()> {
