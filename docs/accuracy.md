@@ -201,9 +201,10 @@ Unchanged, these clips score 6.5 %.
 | Speed × 1.5 | 14.2 % | 19.5 % |
 | Speed × 2 | 66.5 % | 3.0 % |
 
-What holds up: telephone quality, low-bitrate codecs, light echo, 8-bit
-audio, long silences, and noise 20 dB below the speech all stay within
-about one point of the clean score. What does not: a second voice (even a
+What holds up: telephone band, MP3 at 32 kbit/s, Opus at 12 kbit/s, light
+echo, 8-bit audio, long silences, and noise 20 dB below the speech all stay
+within about one point of the clean score; GSM, MP3 at 16 kbit/s and Opus
+at 6 kbit/s cost two to four points. What does not: a second voice (even a
 quieter one costs 13 points; an equally loud one leaves almost nothing),
 noise within 5 dB of the speech, a reverberant room, and speech sped up by
 half or more. At twice the speed and with a second talker most of the

@@ -293,8 +293,8 @@ reference transcripts, with every transcript retained as evidence.
       the gain before the speech is heard); documented for applications
 - [x] Noise, second talker, speed, telephone, codecs, echo: 24 conditions
       of the same 200 clips (4,800 sessions, 1 failed). Within a point of
-      clean: telephone band, GSM-to-Opus codecs at sane bitrates, light
-      echo, 8-bit, noise 20 dB down. Hard: second talker (19.6 % at −10 dB,
+      clean: telephone band, MP3 32k, Opus 12k, light echo, 8-bit, noise
+      20 dB down (GSM, MP3 16k, Opus 6k: two to four points). Hard: second talker (19.6 % at −10 dB,
       84 % equally loud), noise as loud as speech (23 to 27 %), heavy echo
       (44 %), double speed (67 %). Table in docs/accuracy.md
 - [~] LibriSpeech test-other: run in progress
