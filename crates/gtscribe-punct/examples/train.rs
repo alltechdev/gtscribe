@@ -16,7 +16,8 @@
 //! Options: --bits-boundary/--bits-question/--bits-comma N (table sizes,
 //! default --bits), --wbits 4|8 (weight bits), --opt adagrad|sgd, --lr X,
 //! --comma-precision P (precision the comma threshold aims for; 0 chooses
-//! the best F1), --end-precision P (same for sentence ends).
+//! the best F1), --end-precision P (same for sentence ends), --init M (start
+//! from the weights of model M instead of zero).
 
 #[path = "common/mod.rs"]
 mod common;
@@ -240,6 +241,26 @@ fn main() {
     eprintln!("vocabulary: {} words", vocab.words.len());
 
     let mut learners = [Learner::new(table_bits[0], adagrad), Learner::new(table_bits[1], adagrad), Learner::new(table_bits[2], adagrad)];
+    // --init: continue from an existing model's weights (folded or repeated
+    // to this size), so what it learned from text not available now is kept
+    // as a starting point.
+    if let Some(path) = args.iter().position(|a| a == "--init").and_then(|i| args.get(i + 1)) {
+        let data = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let init = Model::from_bytes(&data).unwrap_or_else(|e| panic!("{path}: {e}")).logit_tables();
+        for (l, (w, _)) in learners.iter_mut().zip(&init) {
+            let n = l.w.len();
+            if w.len() >= n {
+                for (i, x) in w.iter().enumerate() {
+                    l.w[i % n] += x;
+                }
+            } else {
+                for i in 0..n {
+                    l.w[i] = w[i % w.len()];
+                }
+            }
+        }
+        eprintln!("starting from {path}");
+    }
     let mut feats = Vec::new();
     let mut refs: Vec<&str> = Vec::new();
     for epoch in 0..epochs {

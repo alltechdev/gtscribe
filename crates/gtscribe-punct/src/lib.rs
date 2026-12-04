@@ -324,6 +324,15 @@ impl Model {
         out
     }
 
+    /// Every table as float weights and threshold in logit units, for
+    /// tools that combine models (see `examples/merge.rs`).
+    pub fn logit_tables(&self) -> Vec<(Vec<f32>, f32)> {
+        self.tables
+            .iter()
+            .map(|t| (t.weights.iter().map(|&w| f32::from(w) * t.unit).collect(), t.threshold as f32 * t.unit))
+            .collect()
+    }
+
     /// Size of the model file in bytes.
     pub fn size_bytes(&self) -> usize {
         self.size
