@@ -55,15 +55,36 @@
     });
 
     const context = new (root.AudioContext || root.webkitAudioContext)();
-    const module = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
-    await context.audioWorklet.addModule(module);
-    URL.revokeObjectURL(module);
     const source = context.createMediaStreamSource(stream);
-    const node = new AudioWorkletNode(context, "gtscribe-capture");
-    node.port.onmessage = (event) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(event.data);
+    const send = (buffer) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(buffer);
     };
-    source.connect(node);
+    let node;
+    try {
+      const module = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+      await context.audioWorklet.addModule(module);
+      URL.revokeObjectURL(module);
+      node = new AudioWorkletNode(context, "gtscribe-capture");
+      node.port.onmessage = (event) => send(event.data);
+      source.connect(node);
+    } catch (error) {
+      // Pages whose security policy forbids worklets from blob: URLs (and
+      // old browsers) fall back to the main-thread capture node.
+      const ratio = context.sampleRate / 16000;
+      node = context.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = (event) => {
+        const input = event.inputBuffer.getChannelData(0);
+        const out = new Int16Array(Math.floor(input.length / ratio));
+        for (let i = 0; i < out.length; i++) {
+          const position = i * ratio, k = Math.floor(position), f = position - k;
+          const sample = input[k] * (1 - f) + (input[k + 1] === undefined ? input[k] : input[k + 1]) * f;
+          out[i] = Math.max(-32768, Math.min(32767, Math.round(sample * 32767)));
+        }
+        send(out.buffer);
+      };
+      source.connect(node);
+      node.connect(context.destination);
+    }
 
     let settle;
     const done = new Promise((resolve, reject) => { settle = { resolve, reject }; });
@@ -78,7 +99,8 @@
 
     function stopCapture() {
       source.disconnect();
-      node.port.onmessage = null;
+      if (node.port) node.port.onmessage = null;
+      else node.onaudioprocess = null;
       if (!options.stream) stream.getTracks().forEach((track) => track.stop());
       context.close();
     }

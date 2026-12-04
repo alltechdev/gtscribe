@@ -33,6 +33,61 @@ pub struct Transcript {
     pub channel: Channel,
 }
 
+/// A raw record of one session, for diagnosing a change in the service.
+/// The byte buffers are capped at [`Capture::LIMIT`] each.
+#[derive(Debug, Default, Clone)]
+pub struct Capture {
+    /// The `/up` request body exactly as sent (it contains the audio).
+    pub up_request: Vec<u8>,
+    pub up_status: Option<u16>,
+    pub up_response: Vec<u8>,
+    pub down_status: Option<u16>,
+    pub down_response: Vec<u8>,
+    /// Response fields the decoder did not use: (level, number, wire type).
+    pub unused_fields: std::collections::BTreeSet<(u8, u32, u8)>,
+    /// How many sessions were started (more than one means a retry).
+    pub attempts: u32,
+}
+
+impl Capture {
+    pub const LIMIT: usize = 8 << 20;
+
+    fn push(buf: &mut Vec<u8>, data: &[u8]) {
+        let room = Self::LIMIT.saturating_sub(buf.len());
+        buf.extend_from_slice(&data[..data.len().min(room)]);
+    }
+}
+
+type Shared = Option<std::sync::Arc<std::sync::Mutex<Capture>>>;
+
+fn with_capture(c: &Shared, f: impl FnOnce(&mut Capture)) {
+    if let Some(c) = c {
+        f(&mut c.lock().unwrap_or_else(|p| p.into_inner()));
+    }
+}
+
+/// Copies everything read from a response body into the capture.
+struct Tee<'a, R> {
+    inner: R,
+    capture: &'a Shared,
+    down: bool,
+}
+
+impl<R: Read> Read for Tee<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        with_capture(self.capture, |c| Capture::push(if self.down { &mut c.down_response } else { &mut c.up_response }, &buf[..n]));
+        Ok(n)
+    }
+}
+
+fn decode(src: &mut dyn Read, capture: &Shared, emitter: &Emitter<'_>) -> Result<String> {
+    let mut decoder = wire::ResultDecoder::new();
+    let r = wire::read_results_into(src, &mut decoder, &mut |t| emitter.emit(t));
+    with_capture(capture, |c| c.unused_fields.extend(decoder.unused_fields.iter().copied()));
+    r
+}
+
 /// Session settings. `Options::default()` matches the reference client.
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -53,6 +108,8 @@ pub struct Options {
     /// is dropped before any result was delivered. Audio already sent is
     /// replayed, so nothing is lost or duplicated. Default 2; 0 disables.
     pub retries: u32,
+    /// When set, the raw exchange is recorded here (see [`Capture`]).
+    pub capture: Option<std::sync::Arc<std::sync::Mutex<Capture>>>,
     pub endpoint: Endpoint,
 }
 
@@ -67,6 +124,7 @@ impl Default for Options {
             startup_timeout: Duration::from_secs(10),
             completion_timeout: Duration::from_secs(22),
             retries: 2,
+            capture: None,
             endpoint: Endpoint::default(),
         }
     }
@@ -256,16 +314,19 @@ fn download(
     let _ = sent.send(());
     drop(sent);
     let head = conn.read_head()?;
+    with_capture(&opts.capture, |c| c.down_status = Some(head.status));
     if head.status != 200 {
         return Err(Error::Http { route: "down", status: head.status });
     }
-    wire::read_results(&mut conn.body(&head), &mut |t| emitter.emit(t))
+    decode(&mut Tee { inner: conn.body(&head), capture: &opts.capture, down: true }, &opts.capture, emitter)
 }
 
 /// `replayed` bytes are audio being re-sent after a retry: they go out at
 /// once and pacing resumes after them.
-fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, replayed: u64, control: &Control) -> Result<()> {
-    conn.send_chunk(&wire::upload_prefix(&new_request_id()?))?;
+fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, replayed: u64, control: &Control, capture: &Shared) -> Result<()> {
+    let prefix = wire::upload_prefix(&new_request_id()?);
+    with_capture(capture, |c| Capture::push(&mut c.up_request, &prefix));
+    conn.send_chunk(&prefix)?;
     let start = Instant::now();
     let mut sent: u64 = 0;
     let pace = |sent: u64| -> Result<()> {
@@ -277,11 +338,14 @@ fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, replayed: u6
     };
     while let Some(pcm) = source.next_chunk(control)? {
         pace(sent)?;
-        conn.send_chunk(&wire::audio_frame(&pcm)?)?;
+        let frame = wire::audio_frame(&pcm)?;
+        with_capture(capture, |c| Capture::push(&mut c.up_request, &frame));
+        conn.send_chunk(&frame)?;
         sent += pcm.len() as u64;
     }
     pace(sent)?;
     control.check()?;
+    with_capture(capture, |c| Capture::push(&mut c.up_request, &END_FRAME));
     conn.send_chunk(&END_FRAME)?;
     conn.send(b"0\r\n\r\n")
 }
@@ -355,6 +419,10 @@ fn attempt_once(
     first: bool,
 ) -> std::result::Result<Transcript, Failed> {
     let pair = hex(&uuid_v4().map_err(Failed::Local)?);
+    // Each attempt records from scratch; only the count carries over.
+    with_capture(&opts.capture, |c| {
+        *c = Capture { attempts: c.attempts + 1, ..Capture::default() };
+    });
     let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
     // Cancel and deadline always win over whatever low-level error they caused.
     let remote = |e: Error| match control.aborted() {
@@ -416,7 +484,7 @@ fn attempt_once(
             conn.send(request_head("up", &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(up)?;
             let mut source_failed = false;
             let mut tracked = Tracked { inner: source, failed: &mut source_failed };
-            let uploaded = upload(&mut conn, &mut tracked, paced, replayed, control);
+            let uploaded = upload(&mut conn, &mut tracked, paced, replayed, control, &opts.capture);
             let head = match uploaded {
                 Ok(()) => conn.read_head().map_err(up)?,
                 Err(e) if source_failed => return Err(Failed::Local(e)),
@@ -428,6 +496,7 @@ fn attempt_once(
                 },
                 Err(e) => return Err(up(e)),
             };
+            with_capture(&opts.capture, |c| c.up_status = Some(head.status));
             if head.status != 200 {
                 return Err(remote(Error::Http { route: "up", status: head.status }));
             }
@@ -440,8 +509,9 @@ fn attempt_once(
                 }
             };
             if n == 1 {
-                let mut src = io::Cursor::new(first_byte).chain(body);
-                let text = wire::read_results(&mut src, &mut |t| emitter.emit(t)).map_err(up)?;
+                with_capture(&opts.capture, |c| Capture::push(&mut c.up_response, &first_byte));
+                let mut src = io::Cursor::new(first_byte).chain(Tee { inner: body, capture: &opts.capture, down: false });
+                let text = decode(&mut src, &opts.capture, emitter).map_err(up)?;
                 control.check().map_err(Failed::Local)?;
                 return Ok(Transcript { text, channel: Channel::Up });
             }

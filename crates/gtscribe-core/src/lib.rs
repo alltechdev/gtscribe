@@ -18,7 +18,7 @@ mod error;
 mod http;
 pub mod wire;
 
-pub use client::{build_request, new_request_id, recognize, Channel, Options, StreamingSession, Transcript};
+pub use client::{build_request, new_request_id, recognize, Capture, Channel, Options, StreamingSession, Transcript};
 pub use control::CancelToken;
 pub use error::{Error, Result};
 pub use http::{Endpoint, Proxy};

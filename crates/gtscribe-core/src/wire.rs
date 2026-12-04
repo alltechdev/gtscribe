@@ -244,6 +244,11 @@ fn first_text(message: &[Field<'_>], number: u32) -> Result<String> {
 pub struct ResultDecoder {
     committed: Vec<String>,
     empty_frames: u32,
+    /// Response fields this decoder does not use, as (nesting level, field
+    /// number, wire type). Level 0 is the frame, 1 the recognition envelope,
+    /// 2 an event, 3 a committed segment or partial block. New entries
+    /// appearing over time show the service adding fields.
+    pub unused_fields: std::collections::BTreeSet<(u8, u32, u8)>,
 }
 
 impl ResultDecoder {
@@ -269,11 +274,23 @@ impl ResultDecoder {
         }
         self.empty_frames = 0;
         let message = fields(payload)?;
+        let mut note = |level: u8, list: &[Field<'_>], used: &[u32]| {
+            for f in list {
+                if !used.contains(&f.number) {
+                    self.unused_fields.insert((level, f.number, f.wire));
+                }
+            }
+        };
+        note(0, &message, &[1, 1_253_625]);
         for recognition in blobs(&message, 1_253_625) {
-            for event in blobs(&fields(recognition)?, 1) {
+            let envelope = fields(recognition)?;
+            note(1, &envelope, &[1]);
+            for event in blobs(&envelope, 1) {
                 let result = fields(event)?;
+                note(2, &result, &[3, 4]);
                 for segment in blobs(&result, 3) {
                     let segment = fields(segment)?;
+                    note(3, &segment, &[3]);
                     if let Some(first) = blobs(&segment, 3).first() {
                         let text = first_text(&fields(first)?, 1)?;
                         let text = text.trim();
@@ -329,7 +346,16 @@ fn read_exact_or_incomplete<R: Read + ?Sized>(src: &mut R, buf: &mut [u8]) -> Re
 /// Read framed responses from `src` until completion. EOF before a
 /// completion status is an error.
 pub fn read_results<R: Read + ?Sized>(src: &mut R, on_partial: &mut dyn FnMut(&str) -> Result<()>) -> Result<String> {
-    let mut decoder = ResultDecoder::new();
+    read_results_into(src, &mut ResultDecoder::new(), on_partial)
+}
+
+/// As [`read_results`], keeping the decoder so its `unused_fields` can be
+/// inspected afterwards (also after an error).
+pub fn read_results_into<R: Read + ?Sized>(
+    src: &mut R,
+    decoder: &mut ResultDecoder,
+    on_partial: &mut dyn FnMut(&str) -> Result<()>,
+) -> Result<String> {
     let mut len = [0u8; 4];
     let mut payload = Vec::new();
     loop {

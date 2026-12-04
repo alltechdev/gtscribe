@@ -40,6 +40,33 @@ impl Error {
         }
     }
 
+    /// A coarse class for monitoring whether the undocumented API changed:
+    /// `http-status`, `framing`, `protobuf`, `rejected-status`,
+    /// `no-completion` point at the service; `network`, `cancelled` and
+    /// `local` do not.
+    pub fn drift_class(&self) -> &'static str {
+        match self {
+            Error::Http { .. } => "http-status",
+            Error::Protocol(m) => {
+                let m = m.to_ascii_lowercase();
+                if m.contains("rejected recognition") {
+                    "rejected-status"
+                } else if m.contains("frame size") || m.contains("flood") || m.contains("http") && !m.contains("before http") {
+                    "framing"
+                } else if m.contains("protobuf") || m.contains("utf-8") {
+                    "protobuf"
+                } else if m.contains("eof before completion") || m.contains("connection closed") || m.contains("without a result") {
+                    "no-completion"
+                } else {
+                    "local"
+                }
+            }
+            Error::Io(_) | Error::Tls(_) | Error::Proxy(_) | Error::Timeout(_) => "network",
+            Error::Cancelled => "cancelled",
+            Error::Callback => "local",
+        }
+    }
+
     /// True for cancellation (CLI exit status 130).
     pub fn is_cancelled(&self) -> bool {
         matches!(self, Error::Cancelled)

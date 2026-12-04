@@ -1,8 +1,8 @@
 //! Small automatic punctuation for unpunctuated recognized speech.
 //!
-//! After each word the model chooses one of: nothing, comma, period,
-//! question mark. It is a linear classifier over hashed word features with
-//! 8-bit weights: a few hundred kilobytes, microseconds per word, no
+//! Three tiny linear classifiers over hashed word features, with 8-bit
+//! weights: where sentences end, whether a sentence is a question, and
+//! where commas go. Under a megabyte, about a microsecond per word, no
 //! dependencies, so it runs on any phone or desktop. It never changes,
 //! removes or adds a word.
 
@@ -16,9 +16,12 @@ pub enum Mark {
     Question = 3,
 }
 
-pub const CLASSES: usize = 4;
-const MARKS: [Mark; CLASSES] = [Mark::None, Mark::Comma, Mark::Period, Mark::Question];
-const MAGIC: &[u8; 8] = b"GTSPUNC1";
+const MAGIC: &[u8; 8] = b"GTSPUNC2";
+/// The three classifiers, in file order.
+pub const TABLES: usize = 3;
+pub const BOUNDARY: usize = 0;
+pub const QUESTION: usize = 1;
+pub const COMMA: usize = 2;
 
 /// FNV-1a over a feature template id and its strings.
 fn hash(template: u8, parts: &[&str]) -> u64 {
@@ -50,10 +53,15 @@ fn bucket(n: usize) -> &'static str {
     }
 }
 
-/// Feature hashes for the gap after `words[i]`, given where the current
-/// sentence started (`start`, an index into `words`). Shared by training
-/// and inference so the two can never drift apart.
-pub fn features(words: &[&str], i: usize, start: usize, out: &mut Vec<u64>) {
+fn suffix(s: &str) -> String {
+    let n = s.chars().count();
+    s.chars().skip(n.saturating_sub(3)).collect()
+}
+
+/// Features for the gap after `words[i]`, in a sentence that began at
+/// `start`. Used for both the sentence-end and the comma classifier.
+/// Shared by training and inference so the two cannot drift apart.
+pub fn gap_features(words: &[&str], i: usize, start: usize, out: &mut Vec<u64>) {
     out.clear();
     let w = |k: isize| -> &str {
         let j = i as isize + k;
@@ -86,89 +94,122 @@ pub fn features(words: &[&str], i: usize, start: usize, out: &mut Vec<u64>) {
     out.push(hash(15, &[len]));
     out.push(hash(16, &[left]));
     out.push(hash(17, &[first, len]));
-    out.push(hash(18, &[first, left]));
-    out.push(hash(19, &[c, left]));
-    out.push(hash(20, &[first, second, n1]));
-    out.push(hash(21, &[len, n1]));
+    out.push(hash(18, &[c, left]));
+    out.push(hash(19, &[len, n1]));
+    out.push(hash(20, &[p1, c, n1, n2]));
     // Suffixes help with unseen words (-ing, -ly, -ed ...).
-    let suffix = |s: &str| -> String { s.chars().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect() };
     let (cs, ns) = (suffix(c), suffix(n1));
     out.push(hash(22, &[&cs]));
     out.push(hash(23, &[&ns]));
     out.push(hash(24, &[&cs, n1]));
+    out.push(hash(25, &[c, &ns]));
 }
 
-/// A trained model: `2^bits` rows of four 8-bit weights.
+/// Features describing a whole sentence, for question detection.
+pub fn sentence_features(sentence: &[&str], out: &mut Vec<u64>) {
+    out.clear();
+    let at = |k: usize| sentence.get(k).copied().unwrap_or("</s>");
+    let n = sentence.len();
+    let last = at(n.saturating_sub(1));
+    let before_last = if n >= 2 { at(n - 2) } else { "<s>" };
+    out.push(hash(40, &[]));
+    out.push(hash(41, &[at(0)]));
+    out.push(hash(42, &[at(0), at(1)]));
+    out.push(hash(43, &[at(0), at(1), at(2)]));
+    out.push(hash(44, &[at(1)]));
+    out.push(hash(45, &[at(1), at(2)]));
+    out.push(hash(46, &[last]));
+    out.push(hash(47, &[before_last, last]));
+    out.push(hash(48, &[bucket(n)]));
+    out.push(hash(49, &[at(0), bucket(n)]));
+    out.push(hash(50, &[at(0), last]));
+    out.push(hash(51, &[at(2)]));
+    // Every word once, and where a question word or auxiliary sits.
+    for (k, word) in sentence.iter().enumerate().take(40) {
+        out.push(hash(52, &[word]));
+        if k < 4 {
+            out.push(hash(53, &[word, bucket(k)]));
+        }
+        if k > 0 {
+            out.push(hash(54, &[sentence[k - 1], word]));
+        }
+    }
+}
+
+/// A trained model: three tables of `2^bits` 8-bit weights and a decision
+/// threshold for each.
 pub struct Model {
     bits: u32,
+    thresholds: [i32; TABLES],
     weights: Vec<i8>,
 }
 
 impl Model {
     /// Parse a model file produced by the trainer.
     pub fn from_bytes(data: &[u8]) -> Result<Model, &'static str> {
-        if data.len() < 12 || &data[..8] != MAGIC {
+        const HEAD: usize = 8 + 4 + 4 * TABLES;
+        if data.len() < HEAD || &data[..8] != MAGIC {
             return Err("not a gtscribe punctuation model");
         }
-        let bits = u32::from_le_bytes([data[8], data[9], data[10], data[11]]);
-        if !(8..=24).contains(&bits) || data.len() != 12 + (CLASSES << bits) {
+        let int = |at: usize| i32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+        let bits = int(8) as u32;
+        if !(8..=24).contains(&bits) || data.len() != HEAD + (TABLES << bits) {
             return Err("punctuation model is truncated or corrupt");
         }
-        Ok(Model { bits, weights: data[12..].iter().map(|&b| b as i8).collect() })
+        let mut thresholds = [0; TABLES];
+        for (k, t) in thresholds.iter_mut().enumerate() {
+            *t = int(12 + 4 * k);
+        }
+        Ok(Model { bits, thresholds, weights: data[HEAD..].iter().map(|&b| b as i8).collect() })
     }
 
-    /// Serialize float weights (row-major, four per row) with 8-bit quantization.
-    pub fn quantize(bits: u32, weights: &[f32]) -> Vec<u8> {
-        assert_eq!(weights.len(), CLASSES << bits);
-        // Clip at a high percentile so a few large weights do not waste range.
-        let mut mags: Vec<f32> = weights.iter().map(|w| w.abs()).filter(|w| *w > 0.0).collect();
-        mags.sort_by(|a, b| a.total_cmp(b));
-        let clip = mags.get(mags.len().saturating_sub(1).min(mags.len() * 9995 / 10_000)).copied().unwrap_or(1.0).max(1e-6);
+    /// Serialize three float weight tables with 8-bit quantization.
+    /// `thresholds` are in the same units as the float scores.
+    pub fn quantize(bits: u32, tables: [&[f32]; TABLES], thresholds: [f32; TABLES]) -> Vec<u8> {
         let mut out = MAGIC.to_vec();
-        out.extend_from_slice(&bits.to_le_bytes());
-        out.extend(weights.iter().map(|w| ((w / clip * 127.0).round().clamp(-127.0, 127.0) as i8) as u8));
+        out.extend_from_slice(&(bits as i32).to_le_bytes());
+        let mut body = Vec::with_capacity(TABLES << bits);
+        for (table, threshold) in tables.iter().zip(thresholds) {
+            assert_eq!(table.len(), 1 << bits);
+            // Clip at a high percentile so a few large weights do not waste range.
+            let mut mags: Vec<f32> = table.iter().map(|w| w.abs()).filter(|w| *w > 0.0).collect();
+            mags.sort_by(|a, b| a.total_cmp(b));
+            let clip = mags.get(mags.len().saturating_sub(1).min(mags.len() * 9995 / 10_000)).copied().unwrap_or(1.0).max(1e-6);
+            let scale = 127.0 / clip;
+            out.extend_from_slice(&((threshold * scale).round() as i32).to_le_bytes());
+            body.extend(table.iter().map(|w| ((w * scale).round().clamp(-127.0, 127.0) as i8) as u8));
+        }
+        out.extend(body);
         out
     }
 
     pub fn size_bytes(&self) -> usize {
-        self.weights.len() + 12
+        self.weights.len() + 8 + 4 + 4 * TABLES
     }
 
-    fn scores(&self, feats: &[u64]) -> [i32; CLASSES] {
+    /// Score of `feats` under one classifier, relative to its threshold:
+    /// positive means "yes".
+    pub fn score(&self, table: usize, feats: &[u64]) -> i32 {
         let mask = (1u64 << self.bits) - 1;
-        let mut s = [0i32; CLASSES];
-        for f in feats {
-            let row = ((f & mask) as usize) * CLASSES;
-            for (k, v) in s.iter_mut().enumerate() {
-                *v += i32::from(self.weights[row + k]);
-            }
-        }
-        s
+        let base = table << self.bits;
+        feats.iter().map(|f| i32::from(self.weights[base + (f & mask) as usize])).sum::<i32>() - self.thresholds[table]
     }
 
-    /// Decide the mark after every word. The last word always ends a
-    /// sentence (period unless the model prefers a question mark).
+    /// Decide the mark after every word. The last word always ends a sentence.
     pub fn predict(&self, words: &[&str]) -> Vec<Mark> {
-        let mut marks = Vec::with_capacity(words.len());
-        let mut feats = Vec::with_capacity(32);
+        let mut marks = vec![Mark::None; words.len()];
+        let mut feats = Vec::with_capacity(96);
         let mut start = 0;
         for i in 0..words.len() {
-            features(words, i, start, &mut feats);
-            let s = self.scores(&feats);
+            gap_features(words, i, start, &mut feats);
             let last = i + 1 == words.len();
-            let best = if last {
-                if s[Mark::Question as usize] > s[Mark::Period as usize] {
-                    Mark::Question
-                } else {
-                    Mark::Period
-                }
-            } else {
-                MARKS[(0..CLASSES).max_by_key(|&k| (s[k], std::cmp::Reverse(k))).unwrap()]
-            };
-            if matches!(best, Mark::Period | Mark::Question) {
+            if last || self.score(BOUNDARY, &feats) > 0 {
+                sentence_features(&words[start..=i], &mut feats);
+                marks[i] = if self.score(QUESTION, &feats) > 0 { Mark::Question } else { Mark::Period };
                 start = i + 1;
+            } else if self.score(COMMA, &feats) > 0 {
+                marks[i] = Mark::Comma;
             }
-            marks.push(best);
         }
         marks
     }

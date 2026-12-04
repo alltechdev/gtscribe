@@ -364,15 +364,22 @@ so the web path is a relay built from the same core.
 Google can change or remove these endpoints without notice. Detect it
 quickly, capture evidence, and make most fixes shippable as data.
 
-- [ ] Failure classification: `http-status`, `framing`, `protobuf`,
-      `rejected-status`, `no-completion`, `wrong-transcript-for-known-audio`,
-      `network` (not API drift)
-- [ ] Evidence capture: raw `/up` request and both raw response bodies,
-      replayable offline through `gtscribe decode`
-- [ ] Unknown-field counting in the decoder
+- [x] Failure classification in the core (`Error::drift_class`):
+      `http-status`, `framing`, `protobuf`, `rejected-status`,
+      `no-completion` point at the service; `network`, `cancelled`, `local`
+      do not
+- [x] Evidence capture (`Options::capture`): the exact `/up` request, both
+      HTTP statuses and both raw response bodies. Verified live: the captured
+      `/down` body replays through `gtscribe decode` to the same transcript
+- [x] Unused-field tracking: the decoder records every response field it
+      does not use, by nesting level. Today's baseline (11 kinds) is in
+      `docs/evidence/known-response-fields.txt`
+- [x] `gtscribe canary`: live known-audio check. Verified live in three
+      situations: healthy (exit 0), transcript differs (class
+      `wrong-transcript`, exit 3), service unreachable (class `network`,
+      exit 4). `--known` reports response fields not seen before
 - [ ] Request profile file (field values and paths as JSON; recovered
       revision12 values built in as default); bindings expose the override
-- [ ] `gtscribe canary`: live known-audio check with classification + evidence
 - [ ] Scheduled canary that opens/updates/closes one GitHub issue
 - [ ] Fallback profiles tried in order
 - [ ] Runbook `docs/api-drift.md`

@@ -304,6 +304,17 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
             percentile(&first, 0.5), percentile(&first, 0.9), percentile(&first, 1.0)
         );
     }
+    // Only meaningful for real-time (paced) runs, where a session cannot
+    // finish before its audio does.
+    let mut after: Vec<f64> = tail.iter().copied().filter(|t| *t >= 0.0).collect();
+    if !after.is_empty() && after.len() * 10 >= tail.len() * 9 {
+        after.sort_by(|a, b| a.total_cmp(b));
+        let _ = writeln!(
+            out,
+            "final result after the end of audio: median {:.2} s, p90 {:.2} s, max {:.2} s",
+            percentile(&after, 0.5), percentile(&after, 0.9), percentile(&after, 1.0)
+        );
+    }
     for f in failed.iter().take(20) {
         let _ = writeln!(out, "FAILED {f}");
     }

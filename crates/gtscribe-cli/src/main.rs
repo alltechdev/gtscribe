@@ -32,6 +32,15 @@ usage:
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
       to the manifest. One JSON line per clip is appended to the results.
       --retries N    automatic retries per clip (default 2)
+  gtscribe canary <audio.pcm> --expect TEXT [--evidence DIR] [--known FILE] [--timeout SECONDS]
+      Check that the service still behaves as this client expects: transcribe
+      known audio live and compare with the expected text. Prints one JSON
+      record with a class (ok, wrong-transcript, http-status, framing,
+      protobuf, rejected-status, no-completion, network). --evidence saves
+      the raw request and responses for replay with `decode`. --known lists
+      response fields already seen (one line each: level number wiretype);
+      fields not in it are reported as new_fields.
+      Exit: 0 ok, 3 the service appears to have changed, 4 network problem.
   gtscribe score <manifest.tsv> <results.jsonl> [--by speaker|length|tag] [--worst N] [--confusions N]
       Word error rate of bench results against the manifest's third column.
 ";
@@ -379,6 +388,94 @@ fn usage_line(wall: f64) -> String {
     )
 }
 
+fn canary(args: &[String]) -> ExitCode {
+    use std::sync::{Arc, Mutex};
+    let (mut pcm, mut expect, mut evidence, mut known, mut timeout) = (None, None, None, None, 60.0f64);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--expect" => expect = it.next().cloned(),
+            "--evidence" => evidence = it.next().cloned(),
+            "--known" => known = it.next().cloned(),
+            "--timeout" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
+                Some(s) if s.is_finite() && s > 0.0 => timeout = s,
+                _ => return usage_error("--timeout needs a positive number of seconds"),
+            },
+            s if s.starts_with("--") => return usage_error(&format!("unknown option {s}")),
+            s if pcm.is_none() => pcm = Some(s.to_owned()),
+            _ => return usage_error("only one input is accepted"),
+        }
+    }
+    let (Some(pcm), Some(expect)) = (pcm, expect) else { return usage_error("canary needs a PCM file and --expect") };
+    let audio = match std::fs::read(&pcm) {
+        Ok(a) => a,
+        Err(e) => return fail(&Error::Io(e)),
+    };
+    let known_fields: Option<std::collections::BTreeSet<(u8, u32, u8)>> = match &known {
+        None => None,
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(text) => Some(
+                text.lines()
+                    .filter_map(|l| {
+                        let mut f = l.split_whitespace();
+                        Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?, f.next()?.parse().ok()?))
+                    })
+                    .collect(),
+            ),
+            Err(e) => return fail(&Error::Io(e)),
+        },
+    };
+    let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
+    let options = Options { timeout: Some(Duration::from_secs_f64(timeout)), capture: Some(capture.clone()), ..Options::default() };
+    let start = Instant::now();
+    let mut partials = 0u32;
+    let result = gtscribe_core::recognize(&audio[..], true, &options, |_| partials += 1);
+    let took = start.elapsed().as_secs_f64();
+    let cap = capture.lock().unwrap().clone();
+
+    let same = |a: &str, b: &str| score::normalize(a) == score::normalize(b);
+    let (class, detail, text) = match &result {
+        Ok(t) if same(&t.text, &expect) => ("ok", String::new(), t.text.clone()),
+        Ok(t) if t.text.is_empty() => ("wrong-transcript", "empty transcript for known audio".to_owned(), String::new()),
+        Ok(t) => ("wrong-transcript", "transcript differs from the expected text".to_owned(), t.text.clone()),
+        Err(e) => (e.drift_class(), e.to_string(), String::new()),
+    };
+    let new_fields: Vec<String> = match &known_fields {
+        Some(k) => cap.unused_fields.iter().filter(|f| !k.contains(f)).map(|(l, n, w)| format!("\"{l} {n} {w}\"")).collect(),
+        None => Vec::new(),
+    };
+    println!(
+        "{{\"type\": \"canary\", \"ok\": {}, \"class\": \"{class}\", \"detail\": {}, \"text\": {}, \"took_s\": {took:.2}, \"partials\": {partials}, \"attempts\": {}, \"up_status\": {}, \"down_status\": {}, \"unused_fields\": {}, \"new_fields\": [{}]}}",
+        class == "ok",
+        json_str(&detail),
+        json_str(&text),
+        cap.attempts,
+        cap.up_status.map_or("null".to_owned(), |s| s.to_string()),
+        cap.down_status.map_or("null".to_owned(), |s| s.to_string()),
+        cap.unused_fields.len(),
+        new_fields.join(", ")
+    );
+    if let Some(dir) = evidence {
+        let write = || -> std::io::Result<()> {
+            std::fs::create_dir_all(&dir)?;
+            let d = std::path::Path::new(&dir);
+            std::fs::write(d.join("up-request.bin"), &cap.up_request)?;
+            std::fs::write(d.join("up-response.bin"), &cap.up_response)?;
+            std::fs::write(d.join("down-response.bin"), &cap.down_response)?;
+            let fields: String = cap.unused_fields.iter().map(|(l, n, w)| format!("{l} {n} {w}\n")).collect();
+            std::fs::write(d.join("unused-fields.txt"), fields)
+        };
+        if let Err(e) = write() {
+            eprintln!("error: cannot write evidence: {e}");
+        }
+    }
+    match class {
+        "ok" => ExitCode::SUCCESS,
+        "network" | "cancelled" | "local" => ExitCode::from(4),
+        _ => ExitCode::from(3),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -386,6 +483,7 @@ fn main() -> ExitCode {
         Some("build-request") if args.len() == 3 => build_request(&args[1], &args[2]),
         Some("transcribe") => transcribe(&args[1..]),
         Some("bench") => bench(&args[1..]),
+        Some("canary") => canary(&args[1..]),
         Some("score") => {
             let mut a = score::ScoreArgs { manifest: String::new(), results: String::new(), by: None, worst: 0, confusions: 0 };
             let mut pos = Vec::new();
