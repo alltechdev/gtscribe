@@ -36,9 +36,18 @@
     try {
       status.textContent = "starting";
       const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
-      session = await Gtscribe.start({ url, onPartial: (t) => { text.textContent = t; } });
+      const started = await Gtscribe.start({ url, onPartial: (t) => { text.textContent = t; } });
+      session = started;
       status.textContent = "listening";
       toggle.textContent = "Stop";
+      // The relay may end the session by itself when the speaker stops.
+      started.result.then((final) => {
+        if (session !== started) return;
+        session = null;
+        text.textContent = final;
+        status.textContent = "done";
+        toggle.textContent = "Start dictation";
+      }, () => {});
     } catch (error) {
       status.textContent = "error: " + error.message;
     }

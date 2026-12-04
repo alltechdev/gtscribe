@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-sessions N]
-                       [--max-seconds N] [--idle-seconds N] [--format] [--punctuate]
+                       [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--auto-stop S]
 
   --listen ADDR        address to bind (default 127.0.0.1:8787)
   --allow-origin O     allow pages from this origin, e.g. https://forum.example
@@ -15,6 +15,8 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
   --idle-seconds N     drop a session that sends nothing for N seconds (default 30)
   --format             capitalize sentences in results
   --punctuate          also add punctuation to the final result
+  --auto-stop S        finish a session by itself after S seconds of quiet
+                       following speech
 
 Serves a test page at /, the browser client at /gtscribe.js and the WebSocket
 at /ws. Put a TLS-terminating reverse proxy in front for anything but localhost:
@@ -40,6 +42,12 @@ fn main() -> ExitCode {
                 config.format = true;
                 Ok(())
             }
+            "--auto-stop" => args
+                .next()
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|s| s.is_finite() && *s >= 0.2)
+                .map(|s| config.auto_stop_seconds = s)
+                .ok_or("--auto-stop needs seconds (0.2 or more)".to_owned()),
             "--punctuate" => {
                 config.punctuate = true;
                 Ok(())

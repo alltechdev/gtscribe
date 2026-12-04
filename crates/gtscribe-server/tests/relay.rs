@@ -213,3 +213,42 @@ fn live_punctuated_final_result() {
     assert!(last.contains("for your country.\"}"), "{last}");
     assert!(last.contains("\"text\":\"And so my fellow Americans"), "{last}");
 }
+
+#[test]
+fn live_auto_stop_finishes_without_being_asked() {
+    if !live() {
+        return;
+    }
+    // The page keeps sending (silence) after the speaker stops and never
+    // sends "finish": the relay must deliver the final result by itself.
+    let port = start(Config { auto_stop_seconds: 2.0, ..Config::default() });
+    let mut c = upgrade(port, None).unwrap();
+    let audio = pcm();
+    let silence = vec![0u8; 1600];
+    let start = Instant::now();
+    let reader = {
+        let mut clone = Client { reader: BufReader::new(c.reader.get_ref().try_clone().unwrap()) };
+        std::thread::spawn(move || loop {
+            match ws::read_message(&mut clone, false) {
+                Ok(ws::Message::Text(t)) if t.contains("\"type\":\"final\"") => break Some((t, Instant::now())),
+                Ok(ws::Message::Text(_)) => {}
+                _ => break None,
+            }
+        })
+    };
+    let mut i = 0usize;
+    while !reader.is_finished() && start.elapsed() < Duration::from_secs(25) {
+        let due = start + Duration::from_millis(50 * i as u64);
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        let chunk = audio.chunks(1600).nth(i).unwrap_or(&silence);
+        if ws::write_frame(&mut c, 0x2, chunk, true).is_err() {
+            break;
+        }
+        i += 1;
+    }
+    let (last, at) = reader.join().unwrap().expect("no final result arrived");
+    let took = at.duration_since(start);
+    eprintln!("auto-stop final after {took:?}: {last}");
+    assert_eq!(last, format!("{{\"type\":\"final\",\"text\":\"{EXPECTED}\"}}"));
+    assert!(took > Duration::from_secs(12) && took < Duration::from_secs(15), "{took:?}");
+}

@@ -6,6 +6,7 @@
 //! * client → server, binary: raw s16le 16 kHz mono PCM, any chunk size
 //! * client → server, text `finish`: no more audio, send the final result
 //! * client → server, text `cancel` (or closing the socket): abort
+//! * with auto-stop on, the server finishes by itself when the speaker stops
 //! * server → client, text JSON: `{"type":"partial","text":…}`,
 //!   `{"type":"final","text":…}` or `{"type":"error","message":…}`
 //!
@@ -40,6 +41,9 @@ pub struct Config {
     /// Add punctuation to the final result automatically (implies `format`
     /// for partial results).
     pub punctuate: bool,
+    /// Finish a session by itself once speech is followed by this many
+    /// seconds of quiet (0 disables; the page then has to send `finish`).
+    pub auto_stop_seconds: f64,
     /// Settings for the upstream recognition session.
     pub upstream: Options,
 }
@@ -53,6 +57,7 @@ impl Default for Config {
             idle_seconds: 30,
             format: false,
             punctuate: false,
+            auto_stop_seconds: 0.0,
             upstream: Options::default(),
         }
     }
@@ -190,6 +195,9 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         Ok(s) => s,
         Err(e) => return send(format!("{{\"type\":\"error\",\"message\":{}}}", json_str(&e.to_string()))),
     };
+    if config.auto_stop_seconds >= 0.2 {
+        session.detect_end_of_speech(Duration::from_secs_f64(config.auto_stop_seconds));
+    }
     // Frames are read from the buffered reader (it may already hold bytes
     // that followed the handshake); pongs go out through the shared writer.
     struct Duplex<'a>(&'a mut BufReader<TcpStream>, &'a Mutex<TcpStream>);
@@ -211,6 +219,10 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
             Ok(ws::Message::Binary(pcm)) => {
                 if let Err(e) = session.write(&pcm) {
                     break Err(e.to_string());
+                }
+                // The speaker stopped: deliver the final result unasked.
+                if session.speech_ended() {
+                    break session.finish().map(|t| t.text).map_err(|e| e.to_string());
                 }
             }
             Ok(ws::Message::Text(t)) if t.trim() == "finish" => {

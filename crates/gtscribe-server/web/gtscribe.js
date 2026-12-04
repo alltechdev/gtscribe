@@ -6,6 +6,9 @@
 //   });
 //   const text = await session.finish();            // or session.cancel()
 //
+// If the relay runs with --auto-stop it ends the session by itself when the
+// speaker stops; `session.result` resolves with the final text either way.
+//
 // Captures the microphone, converts to 16 kHz mono 16-bit PCM in an
 // AudioWorklet and streams it to the relay.
 (function (root) {
@@ -92,12 +95,15 @@
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data);
       if (message.type === "partial") onPartial(message.text, message);
-      else if (message.type === "final") settle.resolve(message.text);
+      else if (message.type === "final") { stopCapture(); settle.resolve(message.text); }
       else if (message.type === "error") settle.reject(new Error(message.message));
     };
     socket.onclose = () => settle.reject(new Error("speech session closed"));
 
+    let capturing = true;
     function stopCapture() {
+      if (!capturing) return;
+      capturing = false;
       source.disconnect();
       if (node.port) node.port.onmessage = null;
       else node.onaudioprocess = null;
