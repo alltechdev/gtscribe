@@ -1,0 +1,15 @@
+[package]
+name = "gtscribe-ffi"
+description = "C ABI for gtscribe: the stable boundary every language binding uses"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "gtscribe"
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+gtscribe-core = { path = "../gtscribe-core" }

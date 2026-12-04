@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/gtscribe-core", "crates/gtscribe-cli"]
+members = ["crates/gtscribe-core", "crates/gtscribe-cli", "crates/gtscribe-ffi"]
 
 [workspace.package]
 version = "0.1.0"

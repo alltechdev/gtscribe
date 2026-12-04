@@ -169,11 +169,12 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Paced file, exact transcript, partials | L `live_paced_file` (11.5 s, 24 partials) |
 | [x] | Unpaced file | L `live_unpaced_file` (2.5 s) |
 | [x] | Two seconds of digital silence completes with empty text | L `live_silence_completes_with_empty_text` |
+| [ ] | Connection dropped by the far side before any response (seen in 6 of 120 fast back-to-back clips): diagnose and handle | |
 | [ ] | No audio at all (header + end marker only) | |
 | [ ] | Very short audio (100 ms, 300 ms) | |
 | [ ] | Audio longer than 30 s and longer than 60 s on the continuous path | |
 | [ ] | Long silence in the middle of speech | |
-| [ ] | Several sessions in parallel | |
+| [x] | Several sessions in parallel | Python `test_parallel_sessions` (4 at once) |
 | [ ] | Many sessions back to back (rate limiting behaviour) | |
 | [ ] | Slow network (throttled upload) | |
 | [ ] | Connection dropped mid-session | |
@@ -254,10 +255,16 @@ Verified live on Linux with the release binary, 2026-12-04:
 
 ## 7. Bindings
 
-- [ ] C ABI + header — live on Linux and Windows
-- [ ] Python (UniFFI) — live on Linux and Windows
-- [ ] Kotlin/JVM (UniFFI) — live on desktop JVM
-- [ ] Kotlin/Android (UniFFI + JNA), AAR for arm64/armv7/x86_64 — live in an
+- [x] C ABI + header, shared and static library — live on Linux
+      (`bindings/c/live_test.c`: 13 checks incl. one-shot, session, deadline,
+      cancel, NULL/odd/bad-proxy errors; 2026-12-04)
+- [ ] C ABI live on Windows
+- [x] Python binding (single file, ctypes, no dependencies) — live on Linux
+      (`bindings/python/test_live.py`: 10 tests incl. real-time session,
+      cancel from another thread, callback exception, 4 parallel sessions)
+- [ ] Python live on Windows
+- [ ] Kotlin/JVM (JNA over the C ABI) — live on desktop JVM
+- [ ] Kotlin/Android (same wrapper), AAR for arm64/armv7/x86_64 — live in an
       Android emulator and on a real phone
 - [ ] C# / .NET wrapper over the C ABI — live on Windows
 

@@ -1,0 +1,106 @@
+/* Live test of the C API. usage: live_test <jfk.pcm>
+ * Sends the public JFK recording to Google. Exit 0 only if everything passes. */
+#include "gtscribe.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *EXPECTED =
+    "and so my fellow Americans ask not what your country can do for you ask "
+    "what you can do for your country";
+
+static int failures = 0;
+#define CHECK(cond, what)                                                      \
+  do {                                                                         \
+    if (cond) printf("ok   %s\n", what);                                       \
+    else { printf("FAIL %s\n", what); failures++; }                            \
+  } while (0)
+
+struct seen { int count; char last[512]; };
+
+static void on_partial(const char *text, void *user) {
+  struct seen *s = user;
+  s->count++;
+  snprintf(s->last, sizeof s->last, "%s", text);
+}
+
+int main(int argc, char **argv) {
+  if (argc != 2) { fprintf(stderr, "usage: live_test <jfk.pcm>\n"); return 2; }
+  FILE *f = fopen(argv[1], "rb");
+  if (!f) { perror("open"); return 2; }
+  fseek(f, 0, SEEK_END);
+  long len = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  uint8_t *pcm = malloc((size_t)len);
+  if (fread(pcm, 1, (size_t)len, f) != (size_t)len) return 2;
+  fclose(f);
+  printf("gtscribe %s, %ld PCM bytes\n", gts_version(), len);
+
+  char *text = NULL, *error = NULL;
+  struct seen seen = {0};
+  gts_options opt = gts_options_default();
+  opt.timeout_seconds = 60;
+
+  /* One-shot. */
+  int rc = gts_recognize(pcm, (size_t)len, 0, &opt, on_partial, &seen, &text, &error);
+  CHECK(rc == GTS_OK && text && strcmp(text, EXPECTED) == 0, "one-shot transcript");
+  CHECK(seen.count > 5 && strcmp(seen.last, EXPECTED) == 0, "one-shot partials");
+  CHECK(error == NULL, "no error string on success");
+  if (error) printf("     error: %s\n", error);
+  gts_string_free(text);
+  gts_string_free(error);
+
+  /* Streaming session with 100 ms writes. */
+  memset(&seen, 0, sizeof seen);
+  gts_session *s = gts_session_start(&opt, on_partial, &seen, &error);
+  CHECK(s != NULL, "session start");
+  for (long off = 0; s && off < len; off += 3200) {
+    size_t n = (size_t)(len - off < 3200 ? len - off : 3200);
+    if (gts_session_write(s, pcm + off, n, &error) != GTS_OK) { failures++; break; }
+  }
+  text = NULL;
+  rc = gts_session_finish(s, &text, &error);
+  CHECK(rc == GTS_OK && text && strcmp(text, EXPECTED) == 0, "session transcript");
+  CHECK(seen.count > 5, "session partials");
+  gts_string_free(text);
+  rc = gts_session_finish(s, &text, &error);
+  CHECK(rc == GTS_ERR_ARGUMENT && error != NULL, "second finish rejected");
+  gts_string_free(error);
+  gts_session_free(s);
+
+  /* Deadline. */
+  opt.timeout_seconds = 2;
+  rc = gts_recognize(pcm, (size_t)len, 1, &opt, NULL, NULL, &text, &error);
+  CHECK(rc == GTS_ERR_TIMEOUT && text == NULL && error != NULL, "deadline -> GTS_ERR_TIMEOUT");
+  gts_string_free(error);
+
+  /* Cancel a live session, then free. */
+  opt.timeout_seconds = 60;
+  s = gts_session_start(&opt, NULL, NULL, &error);
+  gts_session_write(s, pcm, 32000, &error);
+  gts_session_cancel(s);
+  rc = gts_session_finish(s, &text, &error);
+  CHECK(rc == GTS_ERR_CANCELLED, "cancel -> GTS_ERR_CANCELLED");
+  gts_string_free(error);
+  gts_session_free(s);
+
+  /* Freeing a running session and NULL handling must be safe. */
+  s = gts_session_start(&opt, NULL, NULL, NULL);
+  gts_session_free(s);
+  gts_session_free(NULL);
+  gts_string_free(NULL);
+  gts_session_cancel(NULL);
+  CHECK(gts_session_write(NULL, pcm, 2, &error) == GTS_ERR_ARGUMENT, "NULL session rejected");
+  gts_string_free(error);
+  CHECK(gts_recognize(NULL, 10, 0, NULL, NULL, NULL, &text, &error) == GTS_ERR_ARGUMENT, "NULL pcm rejected");
+  gts_string_free(error);
+  CHECK(gts_recognize(pcm, 3, 0, NULL, NULL, NULL, &text, &error) == GTS_ERR_PROTOCOL, "odd PCM -> GTS_ERR_PROTOCOL");
+  gts_string_free(error);
+  opt.proxy = "socks5://nope";
+  CHECK(gts_recognize(pcm, 2, 0, &opt, NULL, NULL, &text, &error) == GTS_ERR_PROXY, "bad proxy -> GTS_ERR_PROXY");
+  gts_string_free(error);
+
+  free(pcm);
+  printf("%s (%d failures)\n", failures ? "FAILED" : "ALL PASSED", failures);
+  return failures ? 1 : 0;
+}

@@ -1,0 +1,88 @@
+/* gtscribe C API.
+ *
+ * Audio is raw signed 16-bit little-endian PCM, 16,000 Hz, mono.
+ * All functions are thread-safe. Strings are UTF-8, NUL-terminated.
+ * Strings returned through `char **` must be released with gts_string_free.
+ */
+#ifndef GTSCRIBE_H
+#define GTSCRIBE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Result codes. */
+#define GTS_OK 0
+#define GTS_ERR_PROTOCOL 1  /* malformed data or server rejected the session */
+#define GTS_ERR_HTTP 2      /* non-200 HTTP status */
+#define GTS_ERR_PROXY 3
+#define GTS_ERR_TLS 4
+#define GTS_ERR_IO 5        /* network failure */
+#define GTS_ERR_TIMEOUT 6   /* network wait or session deadline */
+#define GTS_ERR_CANCELLED 7
+#define GTS_ERR_CALLBACK 8
+#define GTS_ERR_ARGUMENT 9  /* NULL or invalid argument */
+
+/* Called with each full replacement hypothesis. Replace the previous text;
+ * do not append. Called from a library thread, one call at a time. The
+ * pointer is valid only during the call. Keep it quick. */
+typedef void (*gts_partial_cb)(const char *text, void *user);
+
+typedef struct gts_session gts_session;
+
+/* Session settings. Initialise with gts_options_default(). */
+typedef struct gts_options {
+  /* Overall deadline in seconds; 0 = none. */
+  double timeout_seconds;
+  /* NULL: use HTTPS_PROXY from the environment if set.
+   * "":   always connect directly.
+   * else: "http://[user:pass@]host:port" of an HTTP CONNECT proxy. */
+  const char *proxy;
+} gts_options;
+
+gts_options gts_options_default(void);
+
+/* Library version, static string. */
+const char *gts_version(void);
+
+/* Recognize a complete PCM buffer. `paced` != 0 sends at recording speed.
+ * On GTS_OK, *text receives the transcript (may be empty). On failure,
+ * *error (if not NULL) receives a message. */
+int gts_recognize(const uint8_t *pcm, size_t len, int paced,
+                  const gts_options *options, gts_partial_cb on_partial,
+                  void *user, char **text, char **error);
+
+/* Start a live session. Returns NULL on failure (see *error). */
+gts_session *gts_session_start(const gts_options *options,
+                               gts_partial_cb on_partial, void *user,
+                               char **error);
+
+/* Queue PCM of any length. Blocks while the queue is full. */
+int gts_session_write(gts_session *session, const uint8_t *pcm, size_t len,
+                      char **error);
+
+/* Queue PCM without blocking. *queued is set to 1, or 0 if the queue is
+ * full (nothing was queued). */
+int gts_session_try_write(gts_session *session, const uint8_t *pcm, size_t len,
+                          int *queued, char **error);
+
+/* Normal stop: send the end marker and wait for the final transcript.
+ * May be called once; the session must still be freed afterwards. */
+int gts_session_finish(gts_session *session, char **text, char **error);
+
+/* Abort from any thread, including while another thread is in write/finish. */
+void gts_session_cancel(gts_session *session);
+
+/* Release the session. Cancels it if still running. NULL is ignored. */
+void gts_session_free(gts_session *session);
+
+/* Release a string returned by this library. NULL is ignored. */
+void gts_string_free(char *s);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

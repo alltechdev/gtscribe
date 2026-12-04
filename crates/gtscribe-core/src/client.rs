@@ -247,7 +247,7 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
         {
             let (control, emitter, pair) = (&control, &emitter, pair.as_str());
             scope.spawn(move || {
-                let r = download(opts, control, emitter, pair, sent_tx).map_err(|e| control.fix(e));
+                let r = download(opts, control, emitter, pair, sent_tx).map_err(|e| control.fix(e.on_route("down")));
                 let _ = result_tx.send(r);
             });
         }
@@ -274,16 +274,17 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
             }
             // A download error after request transmission need not invalidate upload.
             control.check()?;
-            let mut conn = Conn::open(&opts.endpoint, &opts.proxy, &control, &t)?;
-            conn.send(request_head("up", &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes())?;
+            let up = |e: Error| e.on_route("up");
+            let mut conn = Conn::open(&opts.endpoint, &opts.proxy, &control, &t).map_err(up)?;
+            conn.send(request_head("up", &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(|e| up(e.into()))?;
             let uploaded = upload(&mut conn, source, paced, &control);
             let head = match uploaded {
-                Ok(()) => conn.read_head()?,
+                Ok(()) => conn.read_head().map_err(up)?,
                 // The server may have answered early (for example 4xx) and
                 // closed; prefer reporting its status over the write error.
                 Err(e @ Error::Io(_)) => match conn.read_head() {
                     Ok(h) if h.status != 200 => h,
-                    _ => return Err(e),
+                    _ => return Err(up(e)),
                 },
                 Err(e) => return Err(e),
             };
@@ -300,7 +301,7 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
             };
             if n == 1 {
                 let mut src = io::Cursor::new(first).chain(body);
-                let text = wire::read_results(&mut src, &mut |t| emitter.emit(t))?;
+                let text = wire::read_results(&mut src, &mut |t| emitter.emit(t)).map_err(up)?;
                 control.check()?;
                 return Ok(Transcript { text, channel: Channel::Up });
             }

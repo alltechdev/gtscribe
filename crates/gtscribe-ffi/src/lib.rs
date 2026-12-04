@@ -1,0 +1,295 @@
+//! C ABI. See `include/gtscribe.h` for the contract.
+
+use gtscribe_core::{CancelToken, Error, Options, Proxy, StreamingSession};
+use std::ffi::{c_char, c_double, c_int, c_void, CStr, CString};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Mutex;
+use std::time::Duration;
+
+pub type PartialCb = Option<unsafe extern "C" fn(text: *const c_char, user: *mut c_void)>;
+
+#[repr(C)]
+pub struct GtsOptions {
+    pub timeout_seconds: c_double,
+    pub proxy: *const c_char,
+}
+
+const OK: c_int = 0;
+const ERR_ARGUMENT: c_int = 9;
+
+fn code(e: &Error) -> c_int {
+    match e {
+        Error::Protocol(_) => 1,
+        Error::Http { .. } => 2,
+        Error::Proxy(_) => 3,
+        Error::Tls(_) => 4,
+        Error::Io(_) => 5,
+        Error::Timeout(_) => 6,
+        Error::Cancelled => 7,
+        Error::Callback => 8,
+    }
+}
+
+fn c_string(s: &str) -> *mut c_char {
+    // Interior NULs cannot occur in valid transcripts; strip them defensively.
+    CString::new(s.replace('\0', "")).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
+}
+
+unsafe fn set(out: *mut *mut c_char, s: &str) {
+    if !out.is_null() {
+        *out = c_string(s);
+    }
+}
+
+unsafe fn clear(out: *mut *mut c_char) {
+    if !out.is_null() {
+        *out = std::ptr::null_mut();
+    }
+}
+
+unsafe fn fail(e: &Error, error: *mut *mut c_char) -> c_int {
+    set(error, &e.to_string());
+    code(e)
+}
+
+unsafe fn bad(msg: &str, error: *mut *mut c_char) -> c_int {
+    set(error, msg);
+    ERR_ARGUMENT
+}
+
+/// The user pointer is handed back to the caller's callback on a library
+/// thread; the C contract makes the caller responsible for its thread safety.
+struct User(*mut c_void);
+unsafe impl Send for User {}
+
+fn callback(cb: PartialCb, user: *mut c_void) -> impl FnMut(&str) + Send + 'static {
+    let user = User(user);
+    move |text: &str| {
+        let user = &user;
+        if let (Some(f), Ok(c)) = (cb, CString::new(text.replace('\0', ""))) {
+            unsafe { f(c.as_ptr(), user.0) }
+        }
+    }
+}
+
+unsafe fn options(o: *const GtsOptions) -> Result<Options, String> {
+    let mut out = Options::default();
+    let Some(o) = o.as_ref() else { return Ok(out) };
+    if o.timeout_seconds.is_nan() || o.timeout_seconds < 0.0 || o.timeout_seconds.is_infinite() {
+        return Err("timeout_seconds must be zero or a positive finite number".into());
+    }
+    if o.timeout_seconds > 0.0 {
+        out.timeout = Some(Duration::from_secs_f64(o.timeout_seconds));
+    }
+    if !o.proxy.is_null() {
+        let p = CStr::from_ptr(o.proxy).to_str().map_err(|_| "proxy is not valid UTF-8".to_string())?;
+        out.proxy = if p.is_empty() { Proxy::Direct } else { Proxy::Url(p.to_owned()) };
+    }
+    Ok(out)
+}
+
+unsafe fn slice<'a>(pcm: *const u8, len: usize) -> Option<&'a [u8]> {
+    if len == 0 {
+        Some(&[])
+    } else if pcm.is_null() {
+        None
+    } else {
+        Some(std::slice::from_raw_parts(pcm, len))
+    }
+}
+
+/// Run `f`, turning a panic into an error code instead of unwinding into C.
+unsafe fn guard(error: *mut *mut c_char, f: impl FnOnce() -> c_int) -> c_int {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(c) => c,
+        Err(_) => {
+            set(error, "internal error");
+            1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gts_options_default() -> GtsOptions {
+    GtsOptions { timeout_seconds: 0.0, proxy: std::ptr::null() }
+}
+
+#[no_mangle]
+pub extern "C" fn gts_version() -> *const c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+
+/// # Safety
+/// Pointers must follow the contract in `gtscribe.h`.
+#[no_mangle]
+pub unsafe extern "C" fn gts_recognize(
+    pcm: *const u8,
+    len: usize,
+    paced: c_int,
+    opts: *const GtsOptions,
+    on_partial: PartialCb,
+    user: *mut c_void,
+    text: *mut *mut c_char,
+    error: *mut *mut c_char,
+) -> c_int {
+    clear(text);
+    clear(error);
+    guard(error, || {
+        if text.is_null() {
+            return bad("text must not be NULL", error);
+        }
+        let Some(pcm) = slice(pcm, len) else { return bad("pcm is NULL", error) };
+        let opts = match options(opts) {
+            Ok(o) => o,
+            Err(m) => return bad(&m, error),
+        };
+        match gtscribe_core::recognize(pcm, paced != 0, &opts, callback(on_partial, user)) {
+            Ok(t) => {
+                set(text, &t.text);
+                OK
+            }
+            Err(e) => fail(&e, error),
+        }
+    })
+}
+
+pub struct GtsSession {
+    cancel: CancelToken,
+    inner: Mutex<Option<StreamingSession>>,
+}
+
+/// # Safety
+/// Pointers must follow the contract in `gtscribe.h`.
+#[no_mangle]
+pub unsafe extern "C" fn gts_session_start(
+    opts: *const GtsOptions,
+    on_partial: PartialCb,
+    user: *mut c_void,
+    error: *mut *mut c_char,
+) -> *mut GtsSession {
+    clear(error);
+    let mut out = std::ptr::null_mut();
+    guard(error, || {
+        let opts = match options(opts) {
+            Ok(o) => o,
+            Err(m) => return bad(&m, error),
+        };
+        let cancel = opts.cancel.clone();
+        match StreamingSession::start(opts, callback(on_partial, user)) {
+            Ok(s) => {
+                out = Box::into_raw(Box::new(GtsSession { cancel, inner: Mutex::new(Some(s)) }));
+                OK
+            }
+            Err(e) => fail(&e, error),
+        }
+    });
+    out
+}
+
+unsafe fn with_session(
+    session: *mut GtsSession,
+    error: *mut *mut c_char,
+    f: impl FnOnce(&mut StreamingSession) -> Result<c_int, Error>,
+) -> c_int {
+    clear(error);
+    guard(error, || {
+        let Some(session) = session.as_ref() else { return bad("session is NULL", error) };
+        let mut inner = session.inner.lock().unwrap_or_else(|p| p.into_inner());
+        match inner.as_mut() {
+            None => bad("session already finished", error),
+            Some(s) => match f(s) {
+                Ok(c) => c,
+                Err(e) => fail(&e, error),
+            },
+        }
+    })
+}
+
+/// # Safety
+/// Pointers must follow the contract in `gtscribe.h`.
+#[no_mangle]
+pub unsafe extern "C" fn gts_session_write(session: *mut GtsSession, pcm: *const u8, len: usize, error: *mut *mut c_char) -> c_int {
+    let Some(pcm) = slice(pcm, len) else {
+        clear(error);
+        return bad("pcm is NULL", error);
+    };
+    with_session(session, error, |s| s.write(pcm).map(|()| OK))
+}
+
+/// # Safety
+/// Pointers must follow the contract in `gtscribe.h`.
+#[no_mangle]
+pub unsafe extern "C" fn gts_session_try_write(
+    session: *mut GtsSession,
+    pcm: *const u8,
+    len: usize,
+    queued: *mut c_int,
+    error: *mut *mut c_char,
+) -> c_int {
+    let Some(pcm) = slice(pcm, len) else {
+        clear(error);
+        return bad("pcm is NULL", error);
+    };
+    with_session(session, error, |s| {
+        let q = s.try_write(pcm)?;
+        if !queued.is_null() {
+            *queued = c_int::from(q);
+        }
+        Ok(OK)
+    })
+}
+
+/// # Safety
+/// Pointers must follow the contract in `gtscribe.h`.
+#[no_mangle]
+pub unsafe extern "C" fn gts_session_finish(session: *mut GtsSession, text: *mut *mut c_char, error: *mut *mut c_char) -> c_int {
+    clear(text);
+    clear(error);
+    guard(error, || {
+        if text.is_null() {
+            return bad("text must not be NULL", error);
+        }
+        let Some(session) = session.as_ref() else { return bad("session is NULL", error) };
+        // Take the session out so cancel() never has to wait for this lock.
+        let taken = session.inner.lock().unwrap_or_else(|p| p.into_inner()).take();
+        match taken {
+            None => bad("session already finished", error),
+            Some(s) => match s.finish() {
+                Ok(t) => {
+                    set(text, &t.text);
+                    OK
+                }
+                Err(e) => fail(&e, error),
+            },
+        }
+    })
+}
+
+/// # Safety
+/// `session` must be a live session pointer or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn gts_session_cancel(session: *mut GtsSession) {
+    if let Some(s) = session.as_ref() {
+        s.cancel.cancel();
+    }
+}
+
+/// # Safety
+/// `session` must come from `gts_session_start` and not be used afterwards.
+#[no_mangle]
+pub unsafe extern "C" fn gts_session_free(session: *mut GtsSession) {
+    if !session.is_null() {
+        let s = Box::from_raw(session);
+        s.cancel.cancel();
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(s)));
+    }
+}
+
+/// # Safety
+/// `s` must come from this library and not be used afterwards.
+#[no_mangle]
+pub unsafe extern "C" fn gts_string_free(s: *mut c_char) {
+    if !s.is_null() {
+        drop(CString::from_raw(s));
+    }
+}

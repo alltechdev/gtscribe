@@ -29,6 +29,17 @@ impl Error {
         Error::Protocol(msg.into())
     }
 
+    /// Add which request (`/up` or `/down`) failed to the message.
+    pub(crate) fn on_route(self, route: &str) -> Self {
+        match self {
+            Error::Protocol(m) => Error::Protocol(format!("/{route}: {m}")),
+            Error::Timeout(m) => Error::Timeout(format!("/{route}: {m}")),
+            Error::Tls(m) => Error::Tls(format!("/{route}: {m}")),
+            Error::Io(e) => Error::Io(io::Error::new(e.kind(), format!("/{route}: {e}"))),
+            other => other,
+        }
+    }
+
     /// True for cancellation (CLI exit status 130).
     pub fn is_cancelled(&self) -> bool {
         matches!(self, Error::Cancelled)
