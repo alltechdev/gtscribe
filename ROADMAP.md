@@ -190,6 +190,22 @@ delivered to the app.
 | [ ] | Live: do paced (real-time) sessions ever see this drop? | |
 | [ ] | Is the drop caused by the dev machine's outbound proxy or by Google? Compare on a direct connection (CI runner) | |
 
+### Real-time sessions that are lost
+
+Seen live: with the machine and its connection heavily loaded, 2 of 175
+real-time sessions sent 21–25 s of audio, never received a partial, and
+ended with HTTP 500 on `/up`. A user would have lost everything they said.
+
+| | Case | Test |
+|---|---|---|
+| [x] | `/down` silent after audio starts: restart within the limit and replay, every sample reaches the new session | E `silent_down_restarts_a_real_time_session_early` |
+| [x] | `/down` dropped: restart at once; HTTP error on `/down`: carry on, result arrives on `/up` | E `dropped_down_restarts_at_once_but_an_http_error_on_down_does_not` |
+| [x] | Server error (5xx) at the end with nothing delivered: replay the kept audio; 4xx and `retries: 0` unchanged | E `server_error_at_the_end_is_recovered_by_replaying_the_audio` |
+| [x] | A healthy session is not restarted | E `silent_down_is_tolerated_within_the_limit_and_after_results` |
+| [ ] | Live: eight seconds of leading silence does not trigger a restart | L `live_long_leading_silence_does_not_trigger_a_restart` (running) |
+| [ ] | Live: real-time run of a few hundred clips under load, zero lost sessions | |
+| [ ] | Session that stalls after partials were delivered (seen once: no final within the read timeout). Cannot be replayed safely; decide what the app should be told | |
+
 ### Live behaviour against Google
 
 | | Case | Test |
