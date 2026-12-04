@@ -77,7 +77,7 @@ export default apiInitializer((api) => {
         };
 
         try {
-          const dictation = await startDictation({ url, onPartial: replace });
+          const dictation = await startDictation({ url, onPartial: replace, locale: settings.locale?.trim() || undefined });
           session = { dictation, commit: replace };
           setListening(true);
         } catch (error) {

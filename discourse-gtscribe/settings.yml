@@ -6,3 +6,6 @@ allowed_groups:
   list_type: group
   default: ""
   description: "Groups that see the dictation button. Empty means every logged-in user."
+locale:
+  default: ""
+  description: "Language spoken, for example es_ES or fr_FR. Empty uses the relay's own setting (en_US unless it was started with --locale)."

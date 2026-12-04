@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-sessions N]
-                       [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--grammar] [--auto-stop S]
+                       [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--grammar] [--auto-stop S] [--locale L] [--profile FILE]
 
   --listen ADDR        address to bind (default 127.0.0.1:8787)
   --allow-origin O     allow pages from this origin, e.g. https://forum.example
@@ -19,6 +19,12 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
   --grammar            also fix certain grammar slips in the final result
   --auto-stop S        finish a session by itself after S seconds of quiet
                        following speech
+  --locale L           recognition language (default en_US); a client can ask
+                       for another one per session with /ws?locale=es_ES.
+                       Punctuation and grammar apply to English only
+  --profile FILE       request profile, as for `gtscribe --profile`: what is
+                       sent to the service, with fallbacks after --- lines
+                       (see docs/api-drift.md)
 
 Serves a test page at /, the browser client at /gtscribe.js and the WebSocket
 at /ws. Put a TLS-terminating reverse proxy in front for anything but localhost:
@@ -28,6 +34,7 @@ browsers only give microphone access to https pages.
 fn main() -> ExitCode {
     let mut config = Config::default();
     let mut listen = "127.0.0.1:8787".to_owned();
+    let mut locale: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut number = |name: &str| args.next().and_then(|v| v.parse::<u64>().ok()).ok_or(format!("{name} needs a number"));
@@ -50,6 +57,31 @@ fn main() -> ExitCode {
                 .filter(|s| s.is_finite() && *s >= 0.2)
                 .map(|s| config.auto_stop_seconds = s)
                 .ok_or("--auto-stop needs seconds (0.2 or more)".to_owned()),
+            "--locale" => match args.next() {
+                Some(l) if !l.is_empty() => {
+                    config.upstream.profile.locale = l.clone();
+                    config.upstream.fallback_profiles.iter_mut().for_each(|p| p.locale = l.clone());
+                    locale = Some(l);
+                    Ok(())
+                }
+                _ => Err("--locale needs a value such as en_GB".to_owned()),
+            },
+            "--profile" => match args.next().map(|path| (std::fs::read_to_string(&path), path)) {
+                Some((Ok(text), path)) => match gtscribe_core::wire::Profile::parse_list(&text) {
+                    Ok(mut profiles) => {
+                        // --locale wins over the file, whichever comes first.
+                        if let Some(l) = &locale {
+                            profiles.iter_mut().for_each(|p| p.locale = l.clone());
+                        }
+                        config.upstream.profile = profiles.remove(0);
+                        config.upstream.fallback_profiles = profiles;
+                        Ok(())
+                    }
+                    Err(e) => Err(format!("{path}: {e}")),
+                },
+                Some((Err(e), path)) => Err(format!("{path}: {e}")),
+                None => Err("--profile needs a file".to_owned()),
+            },
             "--punctuate" => {
                 config.punctuate = true;
                 Ok(())

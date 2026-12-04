@@ -45,13 +45,18 @@ impl Write for Client {
 }
 
 fn upgrade(port: u16, origin: Option<&str>) -> Result<Client, String> {
+    upgrade_at(port, "", origin)
+}
+
+/// Upgrade on `/ws` followed by `query` (empty, or `?locale=...`).
+fn upgrade_at(port: u16, query: &str, origin: Option<&str>) -> Result<Client, String> {
     let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(90))).unwrap();
     let mut reader = BufReader::new(s);
     let origin = origin.map(|o| format!("Origin: {o}\r\n")).unwrap_or_default();
     write!(
         reader.get_mut(),
-        "GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{origin}\r\n"
+        "GET /ws{query} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{origin}\r\n"
     )
     .unwrap();
     let mut head = String::new();
@@ -120,7 +125,11 @@ fn pcm() -> Vec<u8> {
 }
 
 fn run_session(port: u16, realtime: bool) -> (Vec<String>, String) {
-    let mut c = upgrade(port, None).unwrap();
+    run_session_at(port, "", realtime)
+}
+
+fn run_session_at(port: u16, query: &str, realtime: bool) -> (Vec<String>, String) {
+    let mut c = upgrade_at(port, query, None).unwrap();
     let start = Instant::now();
     for (i, chunk) in pcm().chunks(1600).enumerate() {
         if realtime {
@@ -482,4 +491,64 @@ fn partial_records_say_how_many_words_are_settled() {
         }
         ws::write_text(&mut c, "cancel", true).unwrap();
     }
+}
+
+fn upgrade_with(port: u16, query: &str) -> Result<Client, String> {
+    upgrade_at(port, query, None)
+}
+
+#[test]
+fn locale_per_session_and_text_options_for_english_only() {
+    // The relay punctuates; a Spanish session gets capitals only.
+    let event = final_event("hola que tal");
+    let port = start(Config { upstream: scripted_upstream(event.clone(), true), punctuate: true, grammar: true, ..Config::default() });
+    for (query, expected) in [
+        ("?locale=es_ES", "{\"type\":\"final\",\"raw_text\":\"hola que tal\",\"text\":\"Hola que tal\"}"),
+        ("?x=1&locale=es-MX", "{\"type\":\"final\",\"raw_text\":\"hola que tal\",\"text\":\"Hola que tal\"}"),
+    ] {
+        let port = if query.contains("MX") {
+            start(Config { upstream: scripted_upstream(event.clone(), true), punctuate: true, grammar: true, ..Config::default() })
+        } else {
+            port
+        };
+        let mut c = upgrade_with(port, query).unwrap();
+        ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
+        ws::write_text(&mut c, "finish", true).unwrap();
+        let mut last = String::new();
+        while let ws::Message::Text(t) = ws::read_message(&mut c, false).unwrap() {
+            last = t;
+        }
+        assert_eq!(last, expected, "{query}");
+    }
+    // English, the default, is punctuated.
+    let port = start(Config { upstream: scripted_upstream(final_event("hello there"), true), punctuate: true, ..Config::default() });
+    let mut c = upgrade_with(port, "?locale=en_GB").unwrap();
+    ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
+    ws::write_text(&mut c, "finish", true).unwrap();
+    let mut last = String::new();
+    while let ws::Message::Text(t) = ws::read_message(&mut c, false).unwrap() {
+        last = t;
+    }
+    assert_eq!(last, "{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there.\"}");
+    // A locale that could not be one is refused before any session starts.
+    for bad in ["?locale=../../etc", "?locale=en_US%0d%0aX", "?locale=toolonglanguage", "?locale=e", "?locale=en_GB_x_y"] {
+        let refusal = upgrade_with(port, bad).unwrap_err();
+        assert!(refusal.starts_with("HTTP/1.1 400"), "{bad}: {refusal}");
+    }
+    assert!(upgrade_with(port, "?locale=").is_ok());
+}
+
+#[test]
+fn live_locale_asked_by_the_client_reaches_the_service() {
+    if !live() {
+        return;
+    }
+    // The same English recording heard as Spanish comes back as other
+    // words; heard as British English it stays (nearly) the same.
+    let port = start(Config::default());
+    let (_, spanish) = run_session_at(port, "?locale=es_ES", false);
+    let (_, british) = run_session_at(port, "?locale=en-GB", false);
+    eprintln!("es_ES: {spanish}\nen_GB: {british}");
+    assert!(spanish.starts_with("{\"type\":\"final\"") && !spanish.contains("fellow Americans"), "{spanish}");
+    assert!(british.contains("my fellow Americans"), "{british}");
 }

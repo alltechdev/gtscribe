@@ -5,6 +5,8 @@
 //     onPartial: (text, record) => { box.value = text; },   // replaces the
 //         // draft; record.settled_words says how many words at its start
 //         // the service will hardly change again (the rest often does)
+//     locale: "es_ES",                               // optional: the language
+//                                                   // spoken (relay default: en_US)
 //     onFinal: (record) => { ... },                 // optional: the whole final
 //                                                   // record (text, raw_text,
 //                                                   // confidence from 0 to 1)
@@ -59,7 +61,9 @@
     const stream = options.stream || await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
-    const socket = new WebSocket(options.url);
+    let url = options.url;
+    if (options.locale) url += (url.includes("?") ? "&" : "?") + "locale=" + encodeURIComponent(options.locale);
+    const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
     await new Promise((resolve, reject) => {
       socket.onopen = resolve;

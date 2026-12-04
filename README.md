@@ -82,11 +82,13 @@ a recording becomes likely (say, when the microphone button is pressed):
 (Java). The next session uses them if they are still open and under 20 s
 old, and connects as usual otherwise.
 
-Other languages: `--locale es_ES` (CLI) or the `locale` option. If Google
+Other languages: `--locale es_ES` (CLI and relay), the `locale` option in
+code, or `locale: "es_ES"` in the browser client (one relay then serves
+every language). If Google
 changes what the request must contain, a request profile (`key = value`
 text) overrides the client values and paths without a new release:
-`--profile` (CLI), `profile` in `gts_options` (C), or the `profile`
-argument (Java). Profiles after a `---` line are fallbacks, tried in order
+`--profile` (CLI and relay), `profile` in `gts_options` (C), or the
+`profile` argument (Java). Profiles after a `---` line are fallbacks, tried in order
 when the service rejects the one before; see
 [docs/api-drift.md](docs/api-drift.md).
 

@@ -123,6 +123,16 @@ fn record(kind: &str, raw: &str, format: bool, punctuate: bool, grammar: bool) -
     }
 }
 
+/// A locale as the service takes it: `en`, `en_GB`, `zh_Hant_TW` (or with `-`).
+fn valid_locale(l: &str) -> bool {
+    let mut parts = l.split(['_', '-']);
+    let language = parts.next().unwrap_or("");
+    (2..=3).contains(&language.len())
+        && language.bytes().all(|b| b.is_ascii_alphabetic())
+        && parts.clone().count() <= 2
+        && parts.all(|p| (2..=4).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
 fn respond(stream: &mut TcpStream, status: &str, content_type: &str, body: &str) {
     let _ = write!(
         stream,
@@ -171,7 +181,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     }
     let mut parts = request.split_whitespace();
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-    let path = path.split('?').next().unwrap_or("");
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
     if method != "GET" {
         return respond(&mut stream, "405 Method Not Allowed", "text/plain", "GET only\n");
     }
@@ -184,6 +194,12 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     }
     let Some(key) = key.filter(|_| upgrade) else {
         return respond(&mut stream, "400 Bad Request", "text/plain", "WebSocket upgrade required\n");
+    };
+    // `/ws?locale=es_ES`: the recognition language for this session.
+    let locale = match query.split('&').find_map(|p| p.strip_prefix("locale=")) {
+        None | Some("") => None,
+        Some(l) if valid_locale(l) => Some(l.replace('-', "_")),
+        Some(_) => return respond(&mut stream, "400 Bad Request", "text/plain", "locale must look like en_GB\n"),
     };
     if !config.allowed_origins.is_empty() && !origin.is_some_and(|o| config.allowed_origins.contains(&o)) {
         return respond(&mut stream, "403 Forbidden", "text/plain", "origin not allowed\n");
@@ -215,7 +231,15 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     upstream.cancel = gtscribe_core::CancelToken::new();
     let limit = Duration::from_secs(config.max_seconds.max(1));
     upstream.timeout = Some(upstream.timeout.map_or(limit, |t| t.min(limit)));
-    let (format, punctuate, grammar) = (config.format, config.punctuate, config.grammar);
+    if let Some(l) = &locale {
+        upstream.profile.locale = l.clone();
+        upstream.fallback_profiles.iter_mut().for_each(|p| p.locale = l.clone());
+    }
+    // Punctuation and grammar are English only: any other language gets
+    // capitals (sentence starts) instead.
+    let english = upstream.profile.locale.to_ascii_lowercase().starts_with("en");
+    let (punctuate, grammar) = (config.punctuate && english, config.grammar && english);
+    let format = config.format || ((config.punctuate || config.grammar) && !english);
     // The last partial as shown to the client, for the error record.
     let shown = Arc::new(Mutex::new(None::<String>));
     let live = Arc::new(Mutex::new(gtscribe_auto::LivePunctuator::new()));

@@ -38,6 +38,14 @@ audio, received no partial at all, and ended with HTTP 500 on `/up`.
 - If the server answers 5xx at the end and nothing was delivered, the kept
   audio (up to 60 s) is replayed on a fresh session.
 
+A third form was seen once, on a Windows runner (run 47434031105): `/down`
+answered, so the session was not restarted, but it delivered nothing during
+11 s of real-time audio; the complete result, with all its partials, then
+came on `/up` when the audio ended. The text was right, only late. The
+client cannot tell this from a speaker who has not said anything yet, so it
+is left alone; an application that must show live text can watch for a
+first partial and start over itself.
+
 ## What is never retried
 
 - Anything after a partial result has reached the application: replaying

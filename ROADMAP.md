@@ -609,6 +609,16 @@ so the web path is a relay built from the same core.
       live updates and then the exact final text
       (`crates/gtscribe-server/tests/browser.rs`, Chrome driven from Rust
       over DevTools)
+- [x] Language per session and by default: `gtscribe-server --locale`, and
+      `/ws?locale=es_ES` (the browser client's `locale` option, the
+      Discourse component's `locale` setting); punctuation and grammar only
+      for English sessions. Relay tests
+      `locale_per_session_and_text_options_for_english_only` (also refuses
+      malformed locales) and, live,
+      `live_locale_asked_by_the_client_reaches_the_service` (JFK as es_ES
+      comes back as Spanish words, as en-GB nearly unchanged)
+- [~] `gtscribe-server --profile FILE` (request profile and fallbacks, as in
+      the CLI): written, parsing shared with the CLI; not run
 - [ ] The same in Firefox; the fallback capture path (no AudioWorklet)
 - [~] Discourse theme component (`discourse-gtscribe/`): mic button in the
       composer, live text at the cursor, relay URL and group settings.
