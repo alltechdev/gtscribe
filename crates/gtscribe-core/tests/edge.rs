@@ -290,9 +290,12 @@ fn failed_connect_is_retried_after_a_pause() {
     });
     let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
     let o = Options { retries: 2, capture: Some(capture.clone()), ..plain(port) };
+    let start = Instant::now();
     assert_eq!(recognize(PCM, false, &o, |_| {}).unwrap().text, "hello");
     let c = capture.lock().unwrap();
     assert_eq!(c.attempts, 2);
+    // Audio time starts with the session that delivered the result.
+    assert!(c.audio_started.unwrap() >= start + Duration::from_millis(300));
     assert!(c.retried_after[0].starts_with("network: ") && c.retried_after[0].contains("cannot connect"), "{:?}", c.retried_after);
 }
 

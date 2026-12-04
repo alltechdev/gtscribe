@@ -298,8 +298,11 @@ Must run on low-end phones and old desktops, so it is tiered:
       variants tried in [docs/text-quality.md](docs/text-quality.md)
 - [~] Commas: precision now 72 % (category set) and 63 % (held-out), recall
       still low (47 % and 30 %); lists mostly get none (1 of 11)
-- [ ] Use pauses between words from live partial timing as a sentence-end
-      signal (not available to text-only models)
+- [~] Use pauses between words from live partial timing as a sentence-end
+      signal (not available to text-only models). Data: the `pauses`
+      workflow sends LibriSpeech utterances with punctuated references
+      (LibriSpeech-PC) at recording speed and records every partial with
+      its time (`bench --partials`) and the audio level every 20 ms
 - [x] Punctuation test set by category (statements, questions, lists,
       numbers, names, slang, contractions, fragments): the 154 cases in 16
       categories of `tests/fixtures/punctuation-cases.tsv`, results in

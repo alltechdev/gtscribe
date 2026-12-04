@@ -89,7 +89,10 @@ session thread held in a slow callback.
 class and message). `gtscribe bench` writes both into every result line
 (`attempts`, `retried_after`, and `class` for a failure), and
 `scripts/bench-summary.sh results.jsonl` counts failures by class, retries
-by cause and the time to first partial.
+by cause and the time to first partial. `Capture::audio_started` is when
+the first audio frame was sent (bench: `audio_start_s`), and
+`bench --partials` adds every partial result with its arrival time
+(`partial_times`), which lines partials up with the audio.
 
 Every failure carries a class (`Error::drift_class`) that separates network
 trouble from a change in the service; see [api-drift.md](api-drift.md).

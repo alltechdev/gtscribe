@@ -61,6 +61,9 @@ pub struct Capture {
     pub down_preconnected: bool,
     /// The `/up` connection was opened ahead of time by [`preconnect`].
     pub up_preconnected: bool,
+    /// When the first audio frame of the last session was sent: the zero of
+    /// audio time for paced input, to line partial results up with speech.
+    pub audio_started: Option<Instant>,
 }
 
 impl Capture {
@@ -390,7 +393,11 @@ fn upload(
         if let Some(e) = session_lost(first_audio) {
             return Err(e);
         }
-        first_audio.get_or_insert_with(Instant::now);
+        if first_audio.is_none() {
+            let now = Instant::now();
+            first_audio = Some(now);
+            with_capture(capture, |c| c.audio_started = Some(now));
+        }
         let frame = wire::audio_frame(&pcm)?;
         with_capture(capture, |c| Capture::push(&mut c.up_request, &frame));
         conn.send_chunk(&frame)?;

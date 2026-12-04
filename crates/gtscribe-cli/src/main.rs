@@ -40,13 +40,16 @@ usage:
                      settings, up_path, down_path. Lines of only --- separate
                      fallback profiles, tried in order if the service rejects
                      the one before; the final line then names the one used
-  gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS]
+  gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS] [--partials]
       Transcribe many PCM files live and record text and timings.
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
       to the manifest. One JSON line per clip is appended to the results:
       text or error (with its class), timings, attempts and why each retry
       happened. scripts/bench-summary.sh summarizes a results file.
       --retries N    automatic retries per clip (default 2)
+      --partials     also record every partial result and when it arrived
+                     (seconds since the clip started, like the other times;
+                     audio_start_s is when its first audio was sent)
   gtscribe canary <audio.pcm> --expect TEXT [--evidence DIR] [--known FILE] [--timeout SECONDS]
       Check that the service still behaves as this client expects: transcribe
       known audio live and compare with the expected text. Prints one JSON
@@ -343,10 +346,12 @@ fn bench(args: &[String]) -> ExitCode {
     use std::sync::{Arc, Mutex};
     let (mut pos, mut jobs, mut paced, mut timeout) = (Vec::new(), 4usize, false, 120.0f64);
     let mut retries = 2u32;
+    let mut keep_partials = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--paced" => paced = true,
+            "--partials" => keep_partials = true,
             "--retries" => match it.next().and_then(|v| v.parse().ok()) {
                 Some(n) => retries = n,
                 None => return usage_error("--retries needs a number"),
@@ -411,12 +416,17 @@ fn bench(args: &[String]) -> ExitCode {
                 let start = Instant::now();
                 let mut first = None;
                 let mut partials = 0u32;
+                let mut kept: Vec<String> = Vec::new();
                 let (audio_s, result) = match std::fs::read(&path) {
                     Ok(pcm) => (
                         pcm.len() as f64 / 32_000.0,
-                        gtscribe_core::recognize(&pcm[..], paced, &options, |_| {
+                        gtscribe_core::recognize(&pcm[..], paced, &options, |text| {
                             partials += 1;
-                            first.get_or_insert(start.elapsed().as_secs_f64());
+                            let t = start.elapsed().as_secs_f64();
+                            first.get_or_insert(t);
+                            if keep_partials {
+                                kept.push(format!("[{t:.3}, {}]", json_str(text)));
+                            }
                         }),
                     ),
                     Err(e) => (0.0, Err(Error::Io(e))),
@@ -430,6 +440,12 @@ fn bench(args: &[String]) -> ExitCode {
                     let c = capture.lock().unwrap_or_else(|p| p.into_inner());
                     let retried: Vec<String> = c.retried_after.iter().map(|r| json_str(r)).collect();
                     line.push_str(&format!(", \"attempts\": {}, \"retried_after\": [{}]", c.attempts, retried.join(", ")));
+                    if let Some(a) = c.audio_started {
+                        line.push_str(&format!(", \"audio_start_s\": {:.3}", a.saturating_duration_since(start).as_secs_f64()));
+                    }
+                }
+                if keep_partials {
+                    line.push_str(&format!(", \"partial_times\": [{}]", kept.join(", ")));
                 }
                 match &result {
                     Ok(t) => line.push_str(&format!(", \"channel\": \"{}\", \"text\": {}}}", t.channel.as_str(), json_str(&t.text))),
