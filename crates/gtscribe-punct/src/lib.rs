@@ -550,3 +550,93 @@ pub fn labelled_words(text: &str) -> (Vec<String>, Vec<Mark>) {
 pub fn english() -> Model {
     Model::from_bytes(include_bytes!("../model/en.bin")).expect("built-in model is valid")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(text: &str) -> Vec<String> {
+        text.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).filter(|w| !w.is_empty()).collect()
+    }
+
+    #[test]
+    fn built_in_model_punctuates_plain_sentences() {
+        let m = english();
+        assert!(m.size_bytes() < 1 << 20);
+        assert_eq!(m.punctuate("what time is it i think we should leave now"), "What time is it? I think we should leave now.");
+        assert_eq!(m.punctuate("how are you"), "How are you?");
+        assert_eq!(m.punctuate("i am fine"), "I am fine.");
+        assert_eq!(m.punctuate(""), "");
+        assert_eq!(m.punctuate("   "), "");
+        // A lone word still gets an end mark and a capital.
+        let one = m.punctuate("hello");
+        assert!(one == "Hello." || one == "Hello?", "{one}");
+    }
+
+    #[test]
+    fn words_are_never_changed() {
+        let mut m = english();
+        let mut seed = 0x243f_6a88_85a3_08d3u64;
+        let vocabulary = ["i", "you", "what", "is", "the", "and", "NASA", "don't", "école", "x", "42", "o'clock", "why", "ß", "İstanbul"];
+        for round in 0..6000 {
+            // Greedy and beam decoding both.
+            m.options.beam = 1 + round % 2 * 3;
+            let mut text = Vec::new();
+            for _ in 0..1 + seed % 30 {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                text.push(vocabulary[(seed % vocabulary.len() as u64) as usize]);
+            }
+            let input = text.join(" ");
+            let output = m.punctuate(&input);
+            assert_eq!(words(&output), words(&input), "{input:?} -> {output:?}");
+            assert!(output.ends_with('.') || output.ends_with('?'));
+            // Original capitals inside the text survive.
+            assert_eq!(output.matches("NASA").count(), input.matches("NASA").count());
+        }
+    }
+
+    #[test]
+    fn corrupt_models_are_rejected() {
+        let good = include_bytes!("../model/en.bin");
+        assert!(Model::from_bytes(&good[..good.len() - 1]).is_err());
+        assert!(Model::from_bytes(&good[..10]).is_err());
+        assert!(Model::from_bytes(b"").is_err());
+        let mut wrong = good.to_vec();
+        wrong[0] = b'X';
+        assert!(Model::from_bytes(&wrong).is_err());
+        let mut bits = good.to_vec();
+        bits[8] = 30;
+        assert!(Model::from_bytes(&bits).is_err());
+        let mut wbits = good.to_vec();
+        wbits[9] = 5;
+        assert!(Model::from_bytes(&wbits).is_err());
+    }
+
+    #[test]
+    fn quantized_tables_round_trip() {
+        // 4-bit and 8-bit tables give the same decisions on clear-cut scores.
+        let n = 1 << 10;
+        let weights: Vec<f32> = (0..n).map(|k| ((k * 37 % 101) as f32 - 50.0) / 25.0).collect();
+        for wbits in [4, 8] {
+            let spec = |_| TableSpec { weights: &weights, threshold: 0.0, weight_bits: wbits };
+            let m = Model::from_bytes(&Model::quantize([spec(0), spec(1), spec(2)])).unwrap();
+            assert_eq!(m.size_bytes(), HEAD + 3 * n * wbits as usize / 8);
+            for k in 0..n as u64 {
+                let w = weights[k as usize];
+                if w.abs() > 0.5 {
+                    assert_eq!(m.score(COMMA, &[k]) > 0, w > 0.0, "{wbits} bits, weight {w}");
+                    assert_eq!(m.score(COMMA, &[k | 1 << 63]) > 0, w < 0.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn labelled_words_reads_ordinary_punctuation() {
+        let (w, m) = labelled_words("Well, \"is it?\" Yes! It's 5 o'clock.");
+        assert_eq!(w, ["well", "is", "it", "yes", "it's", "5", "o'clock"]);
+        assert_eq!(m, [Mark::Comma, Mark::None, Mark::Question, Mark::Period, Mark::None, Mark::None, Mark::Period]);
+    }
+}
