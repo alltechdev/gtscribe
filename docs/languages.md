@@ -11,15 +11,16 @@ send the same English recording under each locale and see whether the result
 differs from `en_US`. A different or empty result means the service loaded a
 different language model for that code.
 
-Probed live on 4 December 2026 with 110 locale codes
+Probed live on 4 December 2026 with 112 locale codes
 ([raw results](evidence/locale-probe.tsv)):
 
-- **104 codes select their own model.** 70 return text shaped by that
-  language (for example Spanish words for `es_ES`), 34 return nothing for
+- **103 codes select their own model.** 68 return text shaped by that
+  language (for example Spanish words for `es_ES`), 35 return nothing for
   English audio (for example `fr_FR`, `ja_JP`, `ru_RU`, `ko_KR`, `pl_PL`).
-- **6 codes behave exactly like `en_US`:** `en_CA`, `en_SG`, `cy_GB`,
-  `ga_IE`, `yi_001` and `en_US` itself. For the two English ones that may
-  simply be the same model; Welsh, Irish and Yiddish appear unsupported.
+- **9 codes behave exactly like `en_US`:** `en_US` itself, `en_CA`,
+  `en_SG`, `cy_GB`, `ga_IE`, `yi_001`, `la_001`, `eo_001` and `haw_US`.
+  For the two English ones that may simply be the same model; Welsh, Irish,
+  Yiddish, Latin, Esperanto and Hawaiian appear unsupported.
 
 Locales that selected their own model:
 
