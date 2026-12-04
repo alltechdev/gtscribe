@@ -863,3 +863,24 @@ impl Drop for StreamingSession {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::dropped;
+    use crate::error::{ConnectFailed, Error};
+    use std::io;
+
+    #[test]
+    fn a_connection_that_cannot_be_made_is_retried_on_every_platform() {
+        // Refused, unreachable, timed out or no such host: whatever the kind,
+        // and after the route is added to the message.
+        for kind in [io::ErrorKind::ConnectionRefused, io::ErrorKind::TimedOut, io::ErrorKind::NotFound, io::ErrorKind::Other] {
+            let e = Error::Io(ConnectFailed::io("example.com", 443, &io::Error::new(kind, "x")));
+            assert!(dropped(&e), "{e:?}");
+            assert!(dropped(&e.on_route("up")), "{kind:?}");
+        }
+        // Other errors of the same kinds are not connect failures.
+        assert!(!dropped(&Error::Io(io::Error::new(io::ErrorKind::TimedOut, "read"))));
+        assert!(!dropped(&Error::Io(io::Error::new(io::ErrorKind::NotFound, "file"))));
+    }
+}

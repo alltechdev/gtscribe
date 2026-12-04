@@ -188,7 +188,7 @@ delivered to the app.
 | | Case | Test |
 |---|---|---|
 | [x] | Dropped once or twice at startup: retried with a new pair, full audio, no duplication | E `dropped_startup_is_retried_with_a_fresh_pair_and_full_audio` |
-| [x] | No connection at all (name lookup, refused, unreachable, connect timeout): retried after 0.5 s, then 1 s | E `failed_connect_is_retried_after_a_pause` |
+| [x] | No connection at all (name lookup, refused, unreachable, connect timeout): retried after 0.5 s, then 1 s | E `failed_connect_is_retried_after_a_pause` (on Windows the OS itself retries a refused local connect for about 2 s, so there the unit test `a_connection_that_cannot_be_made_is_retried_on_every_platform` in `client.rs` covers it) |
 | [x] | `retries: 0` disables; attempts are bounded | E `retries_can_be_disabled_and_are_bounded` |
 | [x] | Never retried after a partial reached the app | E `no_retry_once_a_partial_was_delivered` |
 | [x] | Never retried for HTTP errors or bad audio; deadline wins over endless drops | E `no_retry_for_http_errors_bad_audio_or_cancel` |
