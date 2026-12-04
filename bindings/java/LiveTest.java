@@ -41,6 +41,12 @@ public class LiveTest {
         check(EXPECTED.equals(text), "one-shot transcript");
         check(partials.size() > 5 && EXPECTED.equals(partials.get(partials.size() - 1)), "one-shot partials");
 
+        long p0 = System.nanoTime();
+        Gtscribe.preconnect(null);
+        long preconnectMs = (System.nanoTime() - p0) / 1_000_000L;
+        check(EXPECTED.equals(Gtscribe.recognize(pcm, null)), "transcript after preconnect (opening took " + preconnectMs + " ms)");
+        check(codeOf(() -> Gtscribe.preconnect("socks5://nope")) == GtscribeException.PROXY, "preconnect with a bad proxy");
+
         partials.clear();
         try (Gtscribe.Session s = new Gtscribe.Session(60, null, partials::add)) {
             long start = System.nanoTime();

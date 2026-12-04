@@ -29,6 +29,18 @@ handshakes). Whether Google resumes is reported by the live test
 `live_tls_resumption_between_sessions` and recorded in `Capture`
 (`down_tls_resumed`, `up_tls_resumed`).
 
+Pre-connect takes connection set-up out of the session altogether:
+`preconnect` (`gts_preconnect` in C, `Gtscribe.preconnect` in Java) opens
+the next session's two connections (TCP, proxy tunnel, TLS handshake)
+ahead of time, for example when the microphone button is pressed or the
+screen that has it is shown. The next session to the same endpoint through
+the same proxy takes them if they are still open and were opened less than
+20 s ago; otherwise it connects as usual, so a pre-connect that came too
+early costs nothing but the connections. `Capture` records whether a
+session used them (`down_preconnected`, `up_preconnected`). The time saved
+is reported live by `live_preconnect` (time to open the pair, and whole
+sessions with and without); not measured live yet.
+
 ## Size
 
 | Artifact | Size |

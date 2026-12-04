@@ -52,6 +52,18 @@ relay test page do, and the relay's error record carries it as
 `"partial"` (tested offline with a fake service that stalls after one
 partial).
 
+## Cancel or deadline while a system call holds the session
+
+A cancel or the deadline closes the session's sockets, which ends any read
+or write blocked on them. On Windows a socket call was once seen not to
+end (a cancel during `finish` returned after 4.5 s).
+
+**Handling:** `StreamingSession::finish` (and `write` while the queue is
+full) waits at most 0.5 s for the session thread after a cancel or the
+deadline, then returns the cancel or timeout error without it; the thread
+ends by itself later and delivers nothing more. Tested offline with a
+session thread held in a slow callback.
+
 ## Knobs
 
 | Option | Default | Meaning |

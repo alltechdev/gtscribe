@@ -154,6 +154,11 @@ impl Control {
         self.check().err()
     }
 
+    /// Stop tracking the sockets without shutting them (they are handed on).
+    pub fn forget_sockets(&self) {
+        self.0.state.lock().unwrap().sockets.clear();
+    }
+
     /// Shut down the sockets of one attempt without ending the session.
     pub fn close_sockets(&self) {
         let mut st = self.0.state.lock().unwrap();

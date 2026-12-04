@@ -52,6 +52,21 @@ public final class Gtscribe {
         return nativeFormat(text, mode, sentenceStart);
     }
 
+    /**
+     * Open the next session's two connections ahead of time (TCP, proxy and
+     * TLS), for example when the microphone button is pressed, so that the
+     * session sends audio at once. Blocks until they are open (connect
+     * timeout 8 s): call it off the main thread. The next {@link #recognize}
+     * or {@link Session} with the same proxy uses them if they are still open
+     * and less than 20 s old, else connects as usual, so it is never required
+     * and a failure here does not affect later sessions.
+     *
+     * @param proxy as for {@link #recognize(byte[], boolean, double, String, PartialListener)}
+     */
+    public static void preconnect(String proxy) throws GtscribeException {
+        nativePreconnect(proxy);
+    }
+
     /** Transcribe a complete buffer as fast as the network allows. */
     public static String recognize(byte[] pcm, PartialListener onPartial) throws GtscribeException {
         return nativeRecognize(pcm, false, 0, null, null, null, onPartial);
@@ -220,6 +235,8 @@ public final class Gtscribe {
 
     private static native String nativeRecognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
             String locale, String profile, PartialListener onPartial) throws GtscribeException;
+
+    private static native void nativePreconnect(String proxy) throws GtscribeException;
 
     private static native long nativeStart(double timeoutSeconds, String proxy, String locale, String profile,
             PartialListener onPartial) throws GtscribeException;

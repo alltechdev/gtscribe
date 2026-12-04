@@ -6,7 +6,6 @@ use crate::http::{Conn, Endpoint, Proxy, Timeouts};
 use crate::wire::{self, BYTES_PER_SECOND, CHUNK_BYTES, END_FRAME};
 use std::io::{self, Read};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// Which HTTP response carried the completed result.
@@ -55,6 +54,10 @@ pub struct Capture {
     /// session (no certificate verification) or made a full handshake.
     pub down_tls_resumed: Option<bool>,
     pub up_tls_resumed: Option<bool>,
+    /// The `/down` connection was opened ahead of time by [`preconnect`].
+    pub down_preconnected: bool,
+    /// The `/up` connection was opened ahead of time by [`preconnect`].
+    pub up_preconnected: bool,
 }
 
 impl Capture {
@@ -338,7 +341,7 @@ fn download(
 ) -> Result<String> {
     let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
     let mut conn = Conn::open(&opts.endpoint, &opts.proxy, control, &t)?;
-    with_capture(&opts.capture, |c| c.down_tls_resumed = conn.resumed);
+    with_capture(&opts.capture, |c| (c.down_tls_resumed, c.down_preconnected) = (conn.resumed, conn.preconnected));
     conn.send(request_head(&opts.profile.down_path, pair, &opts.endpoint.host, "Content-Length: 0").as_bytes())?;
     // Signal after sending the empty request, before waiting for a response.
     let _ = sent.send(());
@@ -577,7 +580,7 @@ fn attempt_once(
                 Ok(c) => c.map_err(up)?,
                 Err(_) => return Err(up(Error::protocol("upload connection thread ended"))),
             };
-            with_capture(&opts.capture, |c| c.up_tls_resumed = conn.resumed);
+            with_capture(&opts.capture, |c| (c.up_tls_resumed, c.up_preconnected) = (conn.resumed, conn.preconnected));
             conn.send(request_head(&opts.profile.up_path, &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(up)?;
             let mut source_failed = false;
             let mut tracked = Tracked { inner: source, failed: &mut source_failed };
@@ -653,6 +656,20 @@ impl PcmSource for Tracked<'_> {
     }
 }
 
+/// Open the two connections of the next session ahead of time (TCP, proxy
+/// tunnel and TLS handshake), so that the session can send audio at once.
+///
+/// Call it when a recording is about to start, e.g. when the microphone
+/// button is pressed. The next session to the same endpoint through the same
+/// proxy takes these connections if they are still open and were opened less
+/// than [`PRECONNECT_MAX_IDLE`] ago; otherwise it connects as usual, so
+/// calling this is never required and never makes a session fail. Blocks
+/// until both connections are open (bounded by `connect_timeout`).
+pub fn preconnect(options: &Options) -> Result<()> {
+    let t = Timeouts { connect: options.connect_timeout, read: options.read_timeout };
+    crate::http::preconnect_with(&options.endpoint, &options.proxy, &t)
+}
+
 /// Recognize speech from a blocking PCM reader (file, pipe, socket).
 ///
 /// `paced` sends a file at recording speed; leave it off for sources that
@@ -672,10 +689,18 @@ pub fn recognize<R: Read>(source: R, paced: bool, options: &Options, on_partial:
 pub struct StreamingSession {
     tx: Option<SyncSender<Vec<u8>>>,
     cancel: CancelToken,
-    worker: Option<JoinHandle<Result<Transcript>>>,
+    /// Receives the session thread's result. Not joined: a cancelled or
+    /// timed-out session returns even while that thread is stuck in a
+    /// system call that closing its sockets does not interrupt.
+    worker: Option<Receiver<Result<Transcript>>>,
+    deadline: Option<Instant>,
     silence: Option<crate::vad::SilenceDetector>,
     speech_ended: bool,
 }
+
+/// How long a cancelled or timed-out [`StreamingSession`] waits for its
+/// thread to stop before returning without it.
+const ABORT_GRACE: Duration = Duration::from_millis(500);
 
 /// Queue depth, as in the original implementation (64 chunks).
 const QUEUE_CHUNKS: usize = 64;
@@ -685,22 +710,53 @@ impl StreamingSession {
     pub fn start(options: Options, on_partial: impl FnMut(&str) + Send + 'static) -> Result<Self> {
         let (tx, rx) = mpsc::sync_channel(QUEUE_CHUNKS);
         let cancel = options.cancel.clone();
-        let worker = std::thread::Builder::new()
+        let deadline = options.timeout.map(|t| Instant::now() + t);
+        let (done_tx, done) = mpsc::channel();
+        std::thread::Builder::new()
             .name("gtscribe-session".into())
             .spawn(move || {
                 let mut src = ChannelSource { rx, pending: Vec::new(), closed: false };
-                run(&mut src, false, &options, Box::new(on_partial))
+                let _ = done_tx.send(run(&mut src, false, &options, Box::new(on_partial)));
             })
             .map_err(Error::Io)?;
-        Ok(StreamingSession { tx: Some(tx), cancel, worker: Some(worker), silence: None, speech_ended: false })
+        Ok(StreamingSession { tx: Some(tx), cancel, worker: Some(done), deadline, silence: None, speech_ended: false })
+    }
+
+    /// The session thread's result. After a cancel or the deadline, waits at
+    /// most [`ABORT_GRACE`] for the thread to stop, then reports the abort
+    /// without it.
+    fn result(&mut self) -> Result<Transcript> {
+        let Some(done) = self.worker.take() else { return Err(Error::protocol("session already ended")) };
+        let lost = || Error::protocol("session thread panicked");
+        loop {
+            let abort = if self.cancel.is_cancelled() {
+                Some(Error::Cancelled)
+            } else if self.deadline.is_some_and(|d| Instant::now() >= d) {
+                Some(Error::Timeout("recognition session deadline exceeded".into()))
+            } else {
+                None
+            };
+            if let Some(e) = abort {
+                return match done.recv_timeout(ABORT_GRACE) {
+                    Ok(r) => r,
+                    Err(RecvTimeoutError::Timeout) => Err(e),
+                    Err(RecvTimeoutError::Disconnected) => Err(lost()),
+                };
+            }
+            match done.recv_timeout(POLL) {
+                Ok(r) => return r,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Err(lost()),
+            }
+        }
     }
 
     fn ended(&mut self) -> Error {
         // The worker stopped early; surface its real error.
         self.tx = None;
-        match self.worker.take().map(JoinHandle::join) {
-            Some(Ok(Err(e))) => e,
-            _ => Error::protocol("session already ended"),
+        match self.result() {
+            Err(e) => e,
+            Ok(_) => Error::protocol("session already ended"),
         }
     }
 
@@ -739,6 +795,9 @@ impl StreamingSession {
                 Ok(()) => return Ok(()),
                 Err(TrySendError::Disconnected(_)) => return Err(self.ended()),
                 Err(TrySendError::Full(back)) => {
+                    if self.cancel.is_cancelled() || self.deadline.is_some_and(|d| Instant::now() >= d) {
+                        return Err(self.ended());
+                    }
                     item = back;
                     std::thread::sleep(Duration::from_millis(5));
                 }
@@ -776,10 +835,7 @@ impl StreamingSession {
     /// Normal stop: send the end marker and wait for the final transcript.
     pub fn finish(mut self) -> Result<Transcript> {
         self.tx = None;
-        match self.worker.take() {
-            Some(w) => w.join().unwrap_or_else(|_| Err(Error::protocol("session thread panicked"))),
-            None => Err(Error::protocol("session already ended")),
-        }
+        self.result()
     }
 }
 

@@ -199,6 +199,55 @@ pub(crate) struct Conn {
     pos: usize,
     /// For TLS: whether the handshake resumed an earlier session.
     pub resumed: Option<bool>,
+    /// Opened ahead of time by [`preconnect`].
+    pub preconnected: bool,
+}
+
+/// How long a connection opened by [`preconnect`] stays usable. Servers
+/// close idle connections; one found closed is never used anyway.
+pub const PRECONNECT_MAX_IDLE: Duration = Duration::from_secs(20);
+
+type PoolEntry = (String, std::time::Instant, Conn);
+
+fn pool() -> &'static std::sync::Mutex<Vec<PoolEntry>> {
+    static POOL: std::sync::Mutex<Vec<PoolEntry>> = std::sync::Mutex::new(Vec::new());
+    &POOL
+}
+
+fn pool_key(endpoint: &Endpoint, proxy: &Proxy) -> String {
+    format!("{endpoint:?}|{proxy:?}")
+}
+
+/// Fill the pool with up to two open connections for this server and proxy
+/// (see `client::preconnect`). Connections that opened are kept even if the
+/// other one failed; the first error is returned.
+pub(crate) fn preconnect_with(endpoint: &Endpoint, proxy: &Proxy, t: &Timeouts) -> Result<()> {
+    let key = pool_key(endpoint, proxy);
+    let have = {
+        let mut p = pool().lock().unwrap_or_else(|e| e.into_inner());
+        p.retain(|(_, at, _)| at.elapsed() < PRECONNECT_MAX_IDLE);
+        p.retain_mut(|(k, _, c)| *k != key || c.alive());
+        p.iter().filter(|(k, _, _)| *k == key).count()
+    };
+    let control = Control::new(crate::CancelToken::new(), None);
+    let opened: Vec<Result<Conn>> = std::thread::scope(|s| {
+        let handles: Vec<_> = (have..2).map(|_| s.spawn(|| Conn::connect(endpoint, proxy, &control, t))).collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(Error::protocol("preconnect thread failed")))).collect()
+    });
+    // The pool keeps the sockets; this control never shuts them.
+    control.forget_sockets();
+    let mut p = pool().lock().unwrap_or_else(|e| e.into_inner());
+    let mut first_error = None;
+    for c in opened {
+        match c {
+            Ok(mut c) => {
+                c.preconnected = true;
+                p.push((key.clone(), std::time::Instant::now(), c));
+            }
+            Err(e) => first_error = first_error.or(Some(e)),
+        }
+    }
+    first_error.map_or(Ok(()), Err)
 }
 
 pub(crate) struct Head {
@@ -208,8 +257,50 @@ pub(crate) struct Head {
 }
 
 impl Conn {
+    /// A connection opened by [`preconnect`], if one is still fresh and open;
+    /// otherwise a new one.
     pub fn open(endpoint: &Endpoint, proxy: &Proxy, control: &Control, t: &Timeouts) -> Result<Conn> {
         control.check()?;
+        let key = pool_key(endpoint, proxy);
+        loop {
+            let taken = {
+                let mut p = pool().lock().unwrap_or_else(|e| e.into_inner());
+                p.iter().position(|(k, _, _)| *k == key).map(|i| p.remove(i))
+            };
+            let Some((_, at, mut conn)) = taken else { break };
+            if at.elapsed() >= PRECONNECT_MAX_IDLE || !conn.alive() {
+                continue;
+            }
+            let tcp = conn.tcp();
+            control.track(tcp)?;
+            tcp.set_read_timeout(Some(control.io_timeout(t.read)))?;
+            tcp.set_write_timeout(Some(control.io_timeout(t.read)))?;
+            return Ok(conn);
+        }
+        Self::connect(endpoint, proxy, control, t)
+    }
+
+    fn tcp(&self) -> &TcpStream {
+        match &self.stream {
+            Stream::Plain(s) => s,
+            Stream::Tls(s) => &s.sock,
+        }
+    }
+
+    /// Still open, with nothing unexpected waiting to be read: a server that
+    /// closed it, or sent any data, makes it unusable. Over TLS the records
+    /// waiting are processed first, since a TLS 1.3 server sends session
+    /// tickets after the handshake; those are not data.
+    fn alive(&mut self) -> bool {
+        if self.pos < self.buf.len() || self.tcp().set_nonblocking(true).is_err() {
+            return false;
+        }
+        let mut b = [0u8; 1];
+        let open = matches!(self.stream.read(&mut b), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
+        self.tcp().set_nonblocking(false).is_ok() && open
+    }
+
+    fn connect(endpoint: &Endpoint, proxy: &Proxy, control: &Control, t: &Timeouts) -> Result<Conn> {
         let proxy = if endpoint.tls { resolve_proxy(proxy)? } else { None };
         let tcp = match &proxy {
             Some(p) => tcp_connect(&p.host, p.port, control, t.connect)?,
@@ -238,7 +329,7 @@ impl Conn {
         } else {
             Stream::Plain(tcp)
         };
-        Ok(Conn { stream, buf: Vec::new(), pos: 0, resumed })
+        Ok(Conn { stream, buf: Vec::new(), pos: 0, resumed, preconnected: false })
     }
 
     pub fn send(&mut self, bytes: &[u8]) -> Result<()> {

@@ -72,6 +72,14 @@ int gts_recognize(const uint8_t *pcm, size_t len, int paced,
                   const gts_options *options, gts_partial_cb on_partial,
                   void *user, char **text, char **error);
 
+/* Open the next session's two connections ahead of time (TCP, proxy and
+ * TLS), e.g. when the microphone button is pressed, so it sends audio at
+ * once. Blocks until they are open (connect timeout 8 s). The next
+ * gts_recognize or gts_session_start with the same endpoint and proxy uses
+ * them if they are still open and less than 20 s old, else connects as
+ * usual: never required, and an error here does not affect later sessions. */
+int gts_preconnect(const gts_options *options, char **error);
+
 /* Start a live session. Returns NULL on failure (see *error). */
 gts_session *gts_session_start(const gts_options *options,
                                gts_partial_cb on_partial, void *user,

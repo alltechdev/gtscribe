@@ -105,6 +105,31 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (startStop.isEnabled()) {
+            preconnect();
+        }
+    }
+
+    /**
+     * Open the next session's connections now, off the main thread, so that
+     * Start sends audio at once. Optional: a session connects by itself if
+     * these are gone (closed, or older than 20 s) or failed to open.
+     */
+    private void preconnect() {
+        Thread t = new Thread(() -> {
+            try {
+                Gtscribe.preconnect(null);
+            } catch (GtscribeException | UnsatisfiedLinkError e) {
+                Log.d(TAG, "preconnect: " + e.getMessage());
+            }
+        }, "gtscribe-preconnect");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    @Override
     protected void onDestroy() {
         destroyed = true;
         recording = false;
@@ -301,6 +326,7 @@ public class MainActivity extends Activity {
         startStop.setText("Start");
         startStop.setEnabled(true);
         selfTest.setEnabled(true);
+        preconnect(); // ready for the next press of Start
         if (getCurrentFocus() == null) {
             startStop.requestFocus();
         }

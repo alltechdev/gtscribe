@@ -48,6 +48,18 @@ int main(int argc, char **argv) {
   CHECK(error == NULL, "no error string on success");
   if (error) printf("     error: %s\n", error);
   gts_string_free(text);
+
+  /* Pre-connect, then a session that can use the open connections. */
+  rc = gts_preconnect(&opt, &error);
+  CHECK(rc == GTS_OK && error == NULL, "preconnect");
+  if (error) printf("     error: %s\n", error);
+  gts_string_free(error);
+  error = NULL;
+  rc = gts_recognize(pcm, (size_t)len, 0, &opt, NULL, NULL, &text, &error);
+  CHECK(rc == GTS_OK && text && strcmp(text, EXPECTED) == 0, "transcript after preconnect");
+  gts_string_free(text);
+  gts_string_free(error);
+  text = error = NULL;
   gts_string_free(error);
 
   /* Streaming session with 100 ms writes. */
@@ -98,6 +110,8 @@ int main(int argc, char **argv) {
   gts_string_free(error);
   opt.proxy = "socks5://nope";
   CHECK(gts_recognize(pcm, 2, 0, &opt, NULL, NULL, &text, &error) == GTS_ERR_PROXY, "bad proxy -> GTS_ERR_PROXY");
+  gts_string_free(error);
+  CHECK(gts_preconnect(&opt, &error) == GTS_ERR_PROXY && error != NULL, "preconnect with a bad proxy -> GTS_ERR_PROXY");
   gts_string_free(error);
 
   /* End-of-speech detection: keep feeding silence after the recording, as a

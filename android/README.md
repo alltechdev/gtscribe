@@ -9,7 +9,9 @@ Gradle project with two modules:
   **Start/Stop** streams the microphone (`AudioRecord`, 16 kHz mono 16-bit)
   into `Gtscribe.Session`, shows each partial in place of the previous one
   with punctuation that settles (`Gtscribe.LivePunctuation`), then the
-  final text punctuated in full. If the session fails
+  final text punctuated in full. The app opens the connections ahead of
+  time (`Gtscribe.preconnect`) when it is shown and after each session, so
+  Start sends audio at once. If the session fails
   after partials were shown, the last one stays on screen and the status
   says it is unconfirmed. **Test with built-in recording** runs
   `Gtscribe.recognize` on `tests/fixtures/public-jfk.pcm` (bundled as an
@@ -83,8 +85,11 @@ build-tools 35.0.0, Gradle 8.14.3, AGP 8.13.2, JDK 21:
 - The APK contains `lib/<abi>/libgtscribe_jni.so` for the three ABIs and
   `assets/public-jfk.pcm`.
 
-Not verified: nothing here has been installed or run on a phone or an
-emulator. Loading the native library on Android, microphone capture,
-the permission flow, live recognition, cancel on destroy and keypad
-navigation are all untested on a device. The release AAR is not minified
+On the x86_64 API 30 emulator on GitHub Actions (run 47406704189): the
+app installs, loads the native library, and its self-test recognizes the
+bundled recording live (`Self-test PASSED in 3875 ms`, exact transcript).
+
+Not verified: nothing has been run on a phone. Microphone capture, the
+permission flow, cancel on destroy, pre-connect and keypad navigation are
+untested on a device. The release AAR is not minified
 and the consumer keep rules have not been exercised by an R8 build of an app.

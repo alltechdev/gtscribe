@@ -253,6 +253,35 @@ fn live_tls_resumption_between_sessions() {
     assert!(seen.iter().all(|(d, u)| d.is_some() && u.is_some()), "every connection is TLS");
 }
 
+/// Pre-connect takes the connection set-up out of the session. Reports how
+/// long opening the pair takes (the time a session saves) and whole-session
+/// times with and without it. Other live tests run at the same time and may
+/// take the pre-opened pair, so only correctness is required.
+#[test]
+fn live_preconnect() {
+    if !live() {
+        return;
+    }
+    let audio = pcm();
+    let (mut with, mut without, mut opening, mut used) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for i in 0..4 {
+        let capture = std::sync::Arc::new(std::sync::Mutex::new(gtscribe_core::Capture::default()));
+        let o = Options { capture: Some(capture.clone()), ..opts() };
+        let start = Instant::now();
+        assert_eq!(recognize(&audio[..], false, &o, |_| {}).unwrap().text, EXPECTED, "round {i} without");
+        without.push(start.elapsed().as_millis());
+        let start = Instant::now();
+        gtscribe_core::preconnect(&o).unwrap();
+        opening.push(start.elapsed().as_millis());
+        let start = Instant::now();
+        assert_eq!(recognize(&audio[..], false, &o, |_| {}).unwrap().text, EXPECTED, "round {i} with");
+        with.push(start.elapsed().as_millis());
+        let c = capture.lock().unwrap();
+        used.push((c.down_preconnected, c.up_preconnected));
+    }
+    eprintln!("preconnect: opening the pair took {opening:?} ms; sessions without {without:?} ms, with {with:?} ms; pre-opened pair used (down, up): {used:?}");
+}
+
 #[test]
 fn live_slow_uplink_half_real_time() {
     if !live() {

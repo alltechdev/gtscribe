@@ -189,6 +189,20 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeRecognize<'l>(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativePreconnect<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    proxy: JString<'l>,
+) {
+    run(&mut env, (), |env| {
+        let none = JString::from(JObject::null());
+        let opts = options(env, 0.0, &proxy, &none, &none)?;
+        gtscribe_core::preconnect(&opts)?;
+        Ok(())
+    })
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeStart<'l>(
     mut env: JNIEnv<'l>,
     _: JClass<'l>,

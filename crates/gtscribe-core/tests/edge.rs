@@ -382,6 +382,23 @@ fn later_sessions_resume_the_tls_session() {
 }
 
 #[test]
+fn preconnected_tls_connections_are_used() {
+    // A TLS 1.3 server sends session tickets after the handshake; they are
+    // waiting on the pre-opened connections and must not make them look used.
+    for versions in [&[&rustls::version::TLS13][..], &[&rustls::version::TLS12][..]] {
+        let (cfg, cert) = tls_server_config(versions);
+        let (port, _) = spawn(empty(), hello(), Some(cfg));
+        let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
+        let opts = Options { capture: Some(capture.clone()), ..tls_opts(port, "localhost", vec![cert.clone()]) };
+        gtscribe_core::preconnect(&opts).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(recognize(PCM, false, &opts, |_| {}).unwrap().text, "hello");
+        let c = capture.lock().unwrap();
+        assert!(c.down_preconnected && c.up_preconnected, "{versions:?}");
+    }
+}
+
+#[test]
 fn untrusted_certificate_rejected() {
     let (cfg, _) = tls_server_config(rustls::ALL_VERSIONS);
     let (port, log) = spawn(empty(), hello(), Some(cfg));
@@ -623,6 +640,53 @@ fn queue_full_backpressure_and_cancel_of_blocked_write() {
     assert!(s.write(PCM).is_err());
     assert!(s.try_write(PCM).is_err());
     assert!(s.finish().is_err());
+}
+
+#[test]
+fn finish_returns_promptly_on_cancel_while_the_session_thread_is_stuck() {
+    // The session thread is held in the partial callback, where closing the
+    // sockets cannot reach it (as a socket call that ignores shutdown would
+    // hold it on some systems): finish still returns soon after the cancel.
+    let partial = frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, b"hel")))))).unwrap();
+    let mut raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n", partial.len()).into_bytes();
+    raw.extend(partial);
+    raw.extend(b"\r\n");
+    let (mut o, _) = serve(Act::Hang, Act::Raw(raw));
+    o.read_timeout = Duration::from_secs(60);
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let mut s = StreamingSession::start(o, move |_| {
+        let _ = entered_tx.send(());
+        std::thread::sleep(Duration::from_secs(5));
+    })
+    .unwrap();
+    s.write(PCM).unwrap();
+    entered.recv_timeout(Duration::from_secs(5)).expect("partial delivered");
+    let token = s.cancel_token();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        token.cancel();
+    });
+    let t = Instant::now();
+    let e = s.finish().unwrap_err();
+    assert!(e.is_cancelled(), "{e:?}");
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+}
+
+#[test]
+fn finish_returns_promptly_at_the_deadline_while_the_session_thread_is_stuck() {
+    let partial = frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, b"hel")))))).unwrap();
+    let mut raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n", partial.len()).into_bytes();
+    raw.extend(partial);
+    raw.extend(b"\r\n");
+    let (mut o, _) = serve(Act::Hang, Act::Raw(raw));
+    o.read_timeout = Duration::from_secs(60);
+    o.timeout = Some(Duration::from_millis(800));
+    let mut s = StreamingSession::start(o, |_| std::thread::sleep(Duration::from_secs(5))).unwrap();
+    s.write(PCM).unwrap();
+    let t = Instant::now();
+    let e = s.finish().unwrap_err();
+    assert!(matches!(e, Error::Timeout(_)), "{e:?}");
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
 }
 
 #[test]

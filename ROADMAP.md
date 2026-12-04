@@ -51,8 +51,8 @@ using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
 - [x] Cancellation and overall deadline (T and L)
 - [x] Push-style `StreamingSession` (T and L)
 - [x] Live JFK transcription (L: the live suite, 15 tests, passed on Linux,
-      Windows and the Android emulator; a 16th, the TLS resumption report,
-      has not run live yet)
+      Windows and the Android emulator; two more, the TLS resumption and
+      pre-connect reports, have not run live yet)
 
 ## 2. Edge-case matrix
 
@@ -161,6 +161,7 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Zero timeout rejected | E `zero_timeout_rejected` |
 | [x] | Cancel during paced wait (not only deadline) | E `cancel_during_paced_wait` |
 | [x] | Callback that panics does not hang or poison the session | E `panicking_callback_aborts_cleanly` |
+| [x] | `finish` returns within 0.5 s of a cancel or the deadline even while the session thread is held (in a slow callback, or in a socket call that closing the socket does not interrupt; seen once on Windows: 4.5 s) | E `finish_returns_promptly_on_cancel_while_the_session_thread_is_stuck`, `finish_returns_promptly_at_the_deadline_while_the_session_thread_is_stuck` |
 | [x] | No threads or sockets left behind after 200 sessions (leak check) | E `no_threads_or_sockets_leak_after_many_sessions (300 sessions)` |
 
 ### Streaming session
@@ -376,7 +377,20 @@ Measured live, reported as median and worst case over repeated runs.
 - [x] Baseline numbers in [docs/performance.md](docs/performance.md)
 - [x] Both connections opened in parallel: first partial 0.55 s → 0.41 s
       median over 40 live sessions each
-- [ ] Pre-connect (warm TCP+TLS before the user starts speaking)
+- [~] Pre-connect (`preconnect`, `gts_preconnect`, `Gtscribe.preconnect`):
+      opens the next session's two connections (TCP, proxy tunnel, TLS)
+      ahead of time; the next session to the same endpoint and proxy takes
+      them if they are open and under 20 s old (`PRECONNECT_MAX_IDLE`),
+      else connects as usual; `Capture` records `down_preconnected` and
+      `up_preconnected`. Offline (`crates/gtscribe-core/tests/preconnect.rs`,
+      5 tests, and E `preconnected_tls_connections_are_used`): the session
+      opens no new connection, at most two are kept, connections the server
+      closed are replaced, another server's are not used, a failure is
+      reported and harmless, and TLS 1.3 session tickets waiting on a
+      pre-opened connection do not make it look used. Live:
+      `live_preconnect` (core), the C and Java live tests; first run
+      pending. The Android sample pre-connects when shown and after each
+      session
 - [~] TLS session resumption between sessions: one shared TLS config (and
       session cache) per set of trusted roots; `Capture` records whether
       each connection resumed. Offline: TLS 1.2 and 1.3 sessions after the
@@ -429,6 +443,12 @@ Verified live on Linux with the release binary, 2026-12-04:
       `windows-latest` (run 47399749620)
 - [x] C ABI live on Windows: all checks passed (run 47401738185,
       `windows-latest`, direct connection)
+- [~] Java binding live on Windows: run 47406704189 failed one check:
+      a cancel during `finish` returned after 4.5 s (limit 3 s; code
+      CANCELLED as expected). `finish` waited for the session thread, which
+      was held in a socket call that closing the socket did not interrupt.
+      Now `finish` waits at most 0.5 s after a cancel or the deadline and
+      then returns without it (section 2). Next run pending
 - [x] Java binding live on Windows: all checks passed in run 47404457253
       (`windows-latest`, direct connection). The first run (47401738185)
       had two failures, both in the test: the non-ASCII check used literal
@@ -450,10 +470,11 @@ Verified live on Linux with the release binary, 2026-12-04:
       from a file and from stdin, and the core live suite 15 of 15. The job
       itself was marked failed by a stale pass-count check (fixed since);
       the job passed in full in run 47401738185
-- [~] Android AAR and sample app (`android/`): both build here
-      (`gtscribe-release.aar` 4.4 MB with arm64-v8a, armeabi-v7a and x86_64;
-      `sample-debug.apk` 4.9 MB). Not run yet: the emulator job now installs
-      the app and runs its self-test; first run pending
+- [x] Android AAR and sample app (`android/`): both build here and on
+      CI (`gtscribe-release.aar` 4.4 MB with arm64-v8a, armeabi-v7a and
+      x86_64; `sample-debug.apk` 4.9 MB). Run 47406704189: installed on the
+      x86_64 API 30 emulator, the app's self-test (`Gtscribe.recognize` on
+      the bundled recording) PASSED in 3.9 s with the exact transcript
 - [ ] Sample app on a real phone (microphone path)
 - [ ] C# / .NET wrapper over the C ABI — live on Windows
 
@@ -500,7 +521,11 @@ so the web path is a relay built from the same core.
       Windows passed everything except two wrong Java checks (section 7),
       fixed. Run 47404457253: Linux and Windows passed in full; the
       Android job's new AAR step failed before the emulator because the
-      runner's default JDK 25 is too new for Gradle 8.14 (now JDK 21)
+      runner's default JDK 25 is too new for Gradle 8.14 (now JDK 21).
+      Run 47406704189: Linux passed in full (live core 15 of 15, C with
+      profiles and fallback); Android passed in full (AAR and app built,
+      live CLI, live core 15 of 15, sample app self-test); Windows passed
+      everything except the Java cancel timing (section 7), fixed
 
 ## 10. Handling changes to the undocumented API
 

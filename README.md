@@ -64,6 +64,11 @@ Each partial **replaces** the previous one. If a session fails after
 partials were shown, the last partial was never confirmed: keep it on
 screen marked as such (the relay's error record carries it as `partial`).
 `HTTPS_PROXY` is honoured; TLS sessions are resumed between recognitions.
+To start sending audio without waiting for the connections, open them when
+a recording becomes likely (say, when the microphone button is pressed):
+`gtscribe_core::preconnect`, `gts_preconnect` (C) or `Gtscribe.preconnect`
+(Java). The next session uses them if they are still open and under 20 s
+old, and connects as usual otherwise.
 
 Other languages: `--locale es_ES` (CLI) or the `locale` option. If Google
 changes what the request must contain, a request profile (`key = value`

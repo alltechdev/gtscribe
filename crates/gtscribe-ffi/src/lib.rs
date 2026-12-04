@@ -174,6 +174,23 @@ pub unsafe extern "C" fn gts_recognize(
     })
 }
 
+/// # Safety
+/// Pointers must follow the contract in `gtscribe.h`.
+#[no_mangle]
+pub unsafe extern "C" fn gts_preconnect(opts: *const GtsOptions, error: *mut *mut c_char) -> c_int {
+    clear(error);
+    guard(error, || {
+        let opts = match options(opts) {
+            Ok(o) => o,
+            Err(m) => return bad(&m, error),
+        };
+        match gtscribe_core::preconnect(&opts) {
+            Ok(()) => OK,
+            Err(e) => fail(&e, error),
+        }
+    })
+}
+
 pub struct GtsSession {
     cancel: CancelToken,
     inner: Mutex<Option<StreamingSession>>,
