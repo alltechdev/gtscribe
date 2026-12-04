@@ -122,6 +122,8 @@ jobs:
             adb push tests/fixtures/public-jfk.pcm /data/local/tmp/tests/fixtures/public-jfk.pcm
             adb shell chmod 755 /data/local/tmp/gtscribe /data/local/tmp/live-tests
             adb shell getprop ro.build.version.release
+            # The emulator's network can come up after boot completes.
+            for i in $(seq 1 30); do adb shell ping -c 1 -W 2 www.google.com >/dev/null 2>&1 && break; sleep 2; done
             adb shell "/data/local/tmp/gtscribe transcribe /data/local/tmp/tests/fixtures/public-jfk.pcm --paced --times" | tee android.json
             grep -q 'ask what you can do for your country' android.json
             adb shell "cat /data/local/tmp/tests/fixtures/public-jfk.pcm | /data/local/tmp/gtscribe transcribe - --no-partials" | grep -q 'for your country'

@@ -173,7 +173,8 @@ fn resolve_proxy(proxy: &Proxy) -> Result<Option<ProxyAddr>> {
 }
 
 fn tcp_connect(host: &str, port: u16, control: &Control, limit: Duration) -> Result<TcpStream> {
-    let addrs = (host, port).to_socket_addrs()?;
+    let failed = |e: &io::Error| Error::Io(crate::error::ConnectFailed::io(host, port, e));
+    let addrs = (host, port).to_socket_addrs().map_err(|e| failed(&e))?;
     let mut last = None;
     for addr in addrs {
         control.check()?;
@@ -185,7 +186,7 @@ fn tcp_connect(host: &str, port: u16, control: &Control, limit: Duration) -> Res
             Err(e) => last = Some(e),
         }
     }
-    Err(last.map(Error::from).unwrap_or_else(|| Error::Io(io::Error::other(format!("no address for {host}")))))
+    Err(failed(&last.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no address"))))
 }
 
 pub(crate) struct Timeouts {

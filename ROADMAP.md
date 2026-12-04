@@ -188,6 +188,7 @@ delivered to the app.
 | | Case | Test |
 |---|---|---|
 | [x] | Dropped once or twice at startup: retried with a new pair, full audio, no duplication | E `dropped_startup_is_retried_with_a_fresh_pair_and_full_audio` |
+| [x] | No connection at all (name lookup, refused, unreachable, connect timeout): retried after 0.5 s, then 1 s | E `failed_connect_is_retried_after_a_pause` |
 | [x] | `retries: 0` disables; attempts are bounded | E `retries_can_be_disabled_and_are_bounded` |
 | [x] | Never retried after a partial reached the app | E `no_retry_once_a_partial_was_delivered` |
 | [x] | Never retried for HTTP errors or bad audio; deadline wins over endless drops | E `no_retry_for_http_errors_bad_audio_or_cancel` |
@@ -537,7 +538,12 @@ so the web path is a relay built from the same core.
       Run 47409778147: Windows and Android passed in full (live core 17 of
       17, C and Java with pre-connect, sample app self-test); Linux stopped
       at an offline pre-connect test that read the fake server's accept
-      count too early (fixed: it now waits for the count to settle)
+      count too early (fixed: it now waits for the count to settle).
+      Run 47412923887: Linux and Windows passed in full; on Android the
+      first live request failed to look up the host right after the
+      emulator booted (fixed twice over: the job now waits for the
+      emulator's network, and a session whose connection cannot be made
+      at all is retried after a pause)
 
 ## 10. Handling changes to the undocumented API
 

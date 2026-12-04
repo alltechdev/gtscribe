@@ -24,6 +24,30 @@ pub enum Error {
     Callback,
 }
 
+/// No connection could be made (name lookup, refused, unreachable, connect
+/// timeout): nothing was sent, so trying again is safe.
+#[derive(Debug)]
+pub(crate) struct ConnectFailed(pub String);
+
+impl fmt::Display for ConnectFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConnectFailed {}
+
+impl ConnectFailed {
+    pub(crate) fn io(host: &str, port: u16, e: &io::Error) -> io::Error {
+        io::Error::new(e.kind(), ConnectFailed(format!("cannot connect to {host}:{port}: {e}")))
+    }
+}
+
+/// True for an error made by [`ConnectFailed::io`].
+pub(crate) fn connect_failed(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|r| r.is::<ConnectFailed>())
+}
+
 impl Error {
     pub(crate) fn protocol(msg: impl Into<String>) -> Self {
         Error::Protocol(msg.into())
@@ -35,6 +59,7 @@ impl Error {
             Error::Protocol(m) => Error::Protocol(format!("/{route}: {m}")),
             Error::Timeout(m) => Error::Timeout(format!("/{route}: {m}")),
             Error::Tls(m) => Error::Tls(format!("/{route}: {m}")),
+            Error::Io(e) if connect_failed(&e) => Error::Io(io::Error::new(e.kind(), ConnectFailed(format!("/{route}: {e}")))),
             Error::Io(e) => Error::Io(io::Error::new(e.kind(), format!("/{route}: {e}"))),
             other => other,
         }

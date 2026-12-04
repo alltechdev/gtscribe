@@ -163,7 +163,10 @@ fn tls_server_config(versions: &[&'static rustls::SupportedProtocolVersion]) -> 
 }
 
 fn spawn(up: Act, down: Act, tls: Option<Arc<rustls::ServerConfig>>) -> (u16, Arc<Mutex<Log>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    spawn_on(TcpListener::bind("127.0.0.1:0").unwrap(), up, down, tls)
+}
+
+fn spawn_on(listener: TcpListener, up: Act, down: Act, tls: Option<Arc<rustls::ServerConfig>>) -> (u16, Arc<Mutex<Log>>) {
     let port = listener.local_addr().unwrap().port();
     let log = Arc::new(Mutex::new(Log::default()));
     let log2 = log.clone();
@@ -274,6 +277,23 @@ fn dns_failure() {
     let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
     assert!(matches!(e, Error::Io(_)), "{e:?}");
     assert!(t.elapsed() < Duration::from_secs(12));
+}
+
+#[test]
+fn failed_connect_is_retried_after_a_pause() {
+    // Nothing listens on the port at first (connection refused), as while a
+    // phone changes networks; the server comes up 300 ms later.
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        spawn_on(TcpListener::bind(("127.0.0.1", port)).unwrap(), empty(), hello(), None);
+    });
+    let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
+    let o = Options { retries: 2, capture: Some(capture.clone()), ..plain(port) };
+    assert_eq!(recognize(PCM, false, &o, |_| {}).unwrap().text, "hello");
+    let c = capture.lock().unwrap();
+    assert_eq!(c.attempts, 2);
+    assert!(c.retried_after[0].starts_with("network: ") && c.retried_after[0].contains("cannot connect"), "{:?}", c.retried_after);
 }
 
 #[test]

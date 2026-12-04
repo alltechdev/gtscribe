@@ -15,6 +15,16 @@ affected (0 of 30), so it grows with concurrency.
 a fresh session with a new pair and sends the audio again. With this on (the
 default, `retries: 2`), 2,620 of 2,620 clips completed.
 
+## No connection at all
+
+A name lookup that fails, a refused connection, an unreachable network or
+a connect timeout, as happens while a phone changes networks (and was seen
+on an Android emulator whose network was not up yet).
+
+**Handling:** nothing has been sent, so the session is started again after
+a pause of 0.5 s, then 1 s (within `retries` and the deadline); the cause
+is recorded in `Capture::retried_after` as `cannot connect to ...`.
+
 ## Real-time session that never starts
 
 With the machine heavily loaded, 2 of 175 real-time sessions sent 21–25 s of

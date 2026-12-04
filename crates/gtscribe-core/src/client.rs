@@ -418,6 +418,8 @@ fn dropped(e: &Error) -> bool {
     match e {
         // A server-side failure at the end of a session that produced nothing.
         Error::Http { route: "up", status } => (500..600).contains(status),
+        // No connection was made, e.g. while a phone changes networks.
+        Error::Io(e) if crate::error::connect_failed(e) => true,
         Error::Io(e) => matches!(
             e.kind(),
             io::ErrorKind::ConnectionReset
@@ -483,7 +485,9 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
                 }
                 note(&e);
                 attempt += 1;
-                if let Err(e) = control.wait(Duration::from_millis(100 * u64::from(attempt))) {
+                // A failed connect gets longer for the network to settle.
+                let pause = if matches!(&e, Error::Io(io) if crate::error::connect_failed(io)) { 500 } else { 100 };
+                if let Err(e) = control.wait(Duration::from_millis(pause * u64::from(attempt))) {
                     break Err(e);
                 }
             }
