@@ -580,9 +580,13 @@ Verified live on Linux with the release binary, 2026-12-04:
       the bundled recording) PASSED in 3.9 s with the exact transcript
 - [ ] Sample app on a real phone (microphone path)
 - [~] C# / .NET wrapper over the C ABI (`bindings/dotnet/Gtscribe.cs`,
-      live test program `bindings/dotnet/LiveTest`): written, not compiled
-      here (no .NET on the dev machine); the Windows job builds and runs it,
-      first run pending
+      live test program `bindings/dotnet/LiveTest`): not compiled here (no
+      .NET on the dev machine). Run 47437203852 on `windows-latest`: built
+      with no warnings, 19 of 20 checks passed live (formatting, grammar,
+      errors, one-shot, session, locale, cancel from another thread, end of
+      speech text, use after dispose); the twentieth was a wrong expectation
+      in the test (the recording ends with quiet of its own), corrected,
+      rerun pending
 
 ## 8. Web
 
