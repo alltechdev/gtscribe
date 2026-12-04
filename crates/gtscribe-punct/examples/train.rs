@@ -100,6 +100,22 @@ fn best_threshold(mut scored: Vec<(f32, bool)>) -> f32 {
     threshold
 }
 
+/// The lowest threshold whose precision is at least `target`.
+fn threshold_for_precision(mut scored: Vec<(f32, bool)>, target: f32) -> f32 {
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let (mut tp, mut threshold) = (0f32, f32::MAX);
+    for (k, (score, positive)) in scored.iter().enumerate() {
+        if *positive {
+            tp += 1.0;
+        }
+        // Ignore the first few items, where precision is too noisy to trust.
+        if k >= 200 && tp / (k as f32 + 1.0) >= target {
+            threshold = *score - 1e-4;
+        }
+    }
+    threshold
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let (input, output) = (&args[1], &args[2]);
@@ -166,7 +182,11 @@ fn main() {
             }
         }
     }
-    let thresholds = scored.map(best_threshold);
+    // A wrong comma is more annoying than a missing one, so commas must be
+    // right at least three times out of four; the other two balance
+    // precision and recall.
+    let [boundary, question, comma] = scored;
+    let thresholds = [best_threshold(boundary), best_threshold(question), threshold_for_precision(comma, 0.75)];
     eprintln!("thresholds: boundary {:.2}, question {:.2}, comma {:.2}", thresholds[0], thresholds[1], thresholds[2]);
 
     let bytes = Model::quantize(bits, [&tables[0], &tables[1], &tables[2]], thresholds);

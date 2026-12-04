@@ -1,8 +1,10 @@
 # gtscribe
 
-Fast speech-to-text through Google's paired voice-search endpoints. Rust core,
-live partial results, no API key or account. Plugs into Android, Linux and
-Windows through a C library, JNI, or the command line.
+Fast speech-to-text through Google's paired voice-search endpoints. Pure Rust,
+live partial results, automatic punctuation, no API key or account. Small
+enough for low-end phones (about 2 MB, 5 MB of memory). Plugs into Android,
+Linux, Windows and the web through a C library, JNI, a WebSocket relay, or
+the command line.
 
 > Undocumented Google endpoints: they can change without notice. Audio is sent
 > to Google. What is verified, and how, is in **[ROADMAP.md](ROADMAP.md)**.
@@ -21,7 +23,7 @@ ffmpeg -i in.wav -ar 16000 -ac 1 -f s16le in.pcm
 
 ```bash
 cargo build --release
-target/release/gtscribe transcribe in.pcm
+target/release/gtscribe transcribe in.pcm --text-mode auto     # with punctuation
 arecord -f S16_LE -r 16000 -c 1 -t raw | target/release/gtscribe transcribe -
 ```
 
@@ -48,7 +50,16 @@ try (Gtscribe.Session s = new Gtscribe.Session(text -> show(text))) {
 gts_recognize(pcm, len, 0, NULL, on_partial, NULL, &text, &error);
 ```
 
+**Web** — browsers cannot call the endpoint directly, so run the relay and
+use `gtscribe.js` (served by it); a Discourse component is in
+`discourse-gtscribe/`
+
+```bash
+gtscribe-server --listen 127.0.0.1:8787 --allow-origin https://your.site
+```
+
 Each partial **replaces** the previous one. `HTTPS_PROXY` is honoured.
+Other languages: `--locale es_ES` (CLI) or the `locale` option.
 
 ## Test
 
@@ -57,4 +68,9 @@ scripts/ci-local.sh          # offline
 scripts/ci-local.sh --live   # also live against Google (sends tests/fixtures/public-jfk.pcm)
 ```
 
-Protocol details: [docs/protocol.md](docs/protocol.md).
+## More
+
+- [docs/accuracy.md](docs/accuracy.md) — measured word error rates
+- [docs/performance.md](docs/performance.md) — latency, size, memory
+- [docs/api-history.md](docs/api-history.md) and [docs/api-drift.md](docs/api-drift.md) — how stable the service has been and what happens if it changes
+- [docs/protocol.md](docs/protocol.md) — the wire protocol

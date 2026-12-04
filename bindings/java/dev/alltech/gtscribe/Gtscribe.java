@@ -30,9 +30,26 @@ public final class Gtscribe {
         return nativeVersion();
     }
 
+    /** Capitalize sentence starts and the pronoun "I". Cheap; fine for every partial. */
+    public static final int FORMAT_SENTENCES = 0;
+    /** Also turn spoken "comma", "question mark", "new line"... into symbols. */
+    public static final int FORMAT_COMMANDS = 1;
+    /** Add punctuation automatically (English). Use on the final text. */
+    public static final int FORMAT_AUTO = 2;
+
+    /**
+     * Format recognized text. No mode changes which words were recognized.
+     *
+     * @param mode one of the FORMAT_ constants
+     * @param sentenceStart whether the text begins a sentence
+     */
+    public static String format(String text, int mode, boolean sentenceStart) throws GtscribeException {
+        return nativeFormat(text, mode, sentenceStart);
+    }
+
     /** Transcribe a complete buffer as fast as the network allows. */
     public static String recognize(byte[] pcm, PartialListener onPartial) throws GtscribeException {
-        return nativeRecognize(pcm, false, 0, null, onPartial);
+        return nativeRecognize(pcm, false, 0, null, null, onPartial);
     }
 
     /**
@@ -45,7 +62,13 @@ public final class Gtscribe {
      */
     public static String recognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
             PartialListener onPartial) throws GtscribeException {
-        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, onPartial);
+        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, null, onPartial);
+    }
+
+    /** As above, with a recognition locale such as {@code en_GB} (null for en_US). */
+    public static String recognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy, String locale,
+            PartialListener onPartial) throws GtscribeException {
+        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, locale, onPartial);
     }
 
     /** A live session: write audio as it is captured, then finish or cancel. */
@@ -57,7 +80,13 @@ public final class Gtscribe {
         }
 
         public Session(double timeoutSeconds, String proxy, PartialListener onPartial) throws GtscribeException {
-            handle = nativeStart(timeoutSeconds, proxy, onPartial);
+            this(timeoutSeconds, proxy, null, onPartial);
+        }
+
+        /** With a recognition locale such as {@code en_GB} (null for en_US). */
+        public Session(double timeoutSeconds, String proxy, String locale, PartialListener onPartial)
+                throws GtscribeException {
+            handle = nativeStart(timeoutSeconds, proxy, locale, onPartial);
         }
 
         private synchronized long live() throws GtscribeException {
@@ -106,11 +135,13 @@ public final class Gtscribe {
 
     private static native String nativeVersion();
 
-    private static native String nativeRecognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
-            PartialListener onPartial) throws GtscribeException;
+    private static native String nativeFormat(String text, int mode, boolean sentenceStart) throws GtscribeException;
 
-    private static native long nativeStart(double timeoutSeconds, String proxy, PartialListener onPartial)
-            throws GtscribeException;
+    private static native String nativeRecognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
+            String locale, PartialListener onPartial) throws GtscribeException;
+
+    private static native long nativeStart(double timeoutSeconds, String proxy, String locale,
+            PartialListener onPartial) throws GtscribeException;
 
     private static native boolean nativeWrite(long handle, byte[] pcm, int offset, int length, boolean blocking)
             throws GtscribeException;

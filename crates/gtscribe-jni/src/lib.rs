@@ -80,7 +80,7 @@ fn run<T>(env: &mut JNIEnv, default: T, f: impl FnOnce(&mut JNIEnv) -> Result<T,
     }
 }
 
-fn options(env: &mut JNIEnv, timeout: jdouble, proxy: &JString) -> Result<Options, Failure> {
+fn options(env: &mut JNIEnv, timeout: jdouble, proxy: &JString, locale: &JString) -> Result<Options, Failure> {
     let mut out = Options::default();
     if timeout.is_nan() || timeout < 0.0 || timeout.is_infinite() {
         return Err(Failure::Argument("timeoutSeconds must be zero or a positive finite number".into()));
@@ -91,6 +91,12 @@ fn options(env: &mut JNIEnv, timeout: jdouble, proxy: &JString) -> Result<Option
     if !proxy.is_null() {
         let p: String = env.get_string(proxy)?.into();
         out.proxy = if p.is_empty() { Proxy::Direct } else { Proxy::Url(p) };
+    }
+    if !locale.is_null() {
+        let l: String = env.get_string(locale)?.into();
+        if !l.is_empty() {
+            out.profile.locale = l;
+        }
     }
     Ok(out)
 }
@@ -153,10 +159,11 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeRecognize<'l>(
     paced: jboolean,
     timeout: jdouble,
     proxy: JString<'l>,
+    locale: JString<'l>,
     on_partial: JObject<'l>,
 ) -> jstring {
     run(&mut env, std::ptr::null_mut(), |env| {
-        let opts = options(env, timeout, &proxy)?;
+        let opts = options(env, timeout, &proxy, &locale)?;
         let len = if pcm.is_null() { 0 } else { env.get_array_length(&pcm)? };
         let data = bytes(env, &pcm, 0, len)?;
         let cb = listener(env, &on_partial)?;
@@ -171,10 +178,11 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeStart<'l>(
     _: JClass<'l>,
     timeout: jdouble,
     proxy: JString<'l>,
+    locale: JString<'l>,
     on_partial: JObject<'l>,
 ) -> jlong {
     run(&mut env, 0, |env| {
-        let opts = options(env, timeout, &proxy)?;
+        let opts = options(env, timeout, &proxy, &locale)?;
         let cancel = opts.cancel.clone();
         let cb = listener(env, &on_partial)?;
         let s = StreamingSession::start(opts, cb)?;
@@ -233,4 +241,46 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFree<'l>(_: JNIE
         s.cancel.cancel();
         let _ = catch_unwind(AssertUnwindSafe(|| drop(s)));
     }
+}
+
+fn auto_punctuate(raw: &str) -> String {
+    use std::sync::OnceLock;
+    static MODEL: OnceLock<gtscribe_punct::Model> = OnceLock::new();
+    let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
+    if raw.contains(['.', '?', '!', ',', ';', ':', '\n']) || gtscribe_text::has_protected_span(raw) {
+        return plain;
+    }
+    let punctuated = MODEL.get_or_init(gtscribe_punct::english).punctuate(raw);
+    let formatted = gtscribe_text::format(&punctuated, gtscribe_text::Format::default());
+    // Use the result only if it holds exactly the recognized words.
+    if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
+        formatted
+    } else {
+        plain
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFormat<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    text: JString<'l>,
+    mode: jint,
+    sentence_start: jboolean,
+) -> jstring {
+    run(&mut env, std::ptr::null_mut(), |env| {
+        if text.is_null() {
+            return Err(Failure::Argument("text is null".into()));
+        }
+        let raw: String = env.get_string(&text)?.into();
+        let out = match mode {
+            2 => auto_punctuate(&raw),
+            0 | 1 => gtscribe_text::format(
+                &raw,
+                gtscribe_text::Format { commands: mode == 1, identifier: false, sentence_start: sentence_start != JNI_FALSE },
+            ),
+            _ => return Err(Failure::Argument("unknown format mode".into())),
+        };
+        Ok(env.new_string(out)?.into_raw())
+    })
 }

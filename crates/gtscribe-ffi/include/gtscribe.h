@@ -41,6 +41,8 @@ typedef struct gts_options {
    * "":   always connect directly.
    * else: "http://[user:pass@]host:port" of an HTTP CONNECT proxy. */
   const char *proxy;
+  /* Recognition locale such as "en_GB". NULL or "" means en_US. */
+  const char *locale;
 } gts_options;
 
 gts_options gts_options_default(void);
@@ -78,6 +80,17 @@ void gts_session_cancel(gts_session *session);
 
 /* Release the session. Cancels it if still running. NULL is ignored. */
 void gts_session_free(gts_session *session);
+
+/* Text formatting. None of the modes changes which words were recognized. */
+#define GTS_FORMAT_SENTENCES 0 /* capitalize sentence starts and "I" */
+#define GTS_FORMAT_COMMANDS 1  /* also turn spoken "comma", "new line"... into symbols */
+#define GTS_FORMAT_AUTO 2      /* add punctuation automatically (English) */
+
+/* Format recognized text. Cheap enough to call on every partial with
+ * GTS_FORMAT_SENTENCES; use GTS_FORMAT_AUTO on the final text.
+ * `sentence_start` != 0 if the text begins a sentence. Returns a new string
+ * (release with gts_string_free) or NULL if `text` is NULL or not UTF-8. */
+char *gts_format(const char *text, int mode, int sentence_start);
 
 /* Release a string returned by this library. NULL is ignored. */
 void gts_string_free(char *s);

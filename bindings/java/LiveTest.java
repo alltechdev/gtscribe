@@ -86,6 +86,19 @@ public class LiveTest {
         }
         check("".equals(Gtscribe.recognize(new byte[64000], true, 60, null, null)), "silence gives empty text");
 
+        check(Gtscribe.recognize(pcm, false, 60, null, "en_GB", null).contains("for your country"), "locale en_GB accepted");
+        try (Gtscribe.Session s = new Gtscribe.Session(60, null, "en_AU", null)) {
+            s.write(pcm);
+            check(s.finish().contains("for your country"), "session with locale");
+        }
+        check("Hello I am here. Is it ok".equals(Gtscribe.format("hello i am here. is it ok", Gtscribe.FORMAT_SENTENCES, true)), "format sentences");
+        check("Hello, world.".equals(Gtscribe.format("hello comma world period", Gtscribe.FORMAT_COMMANDS, true)), "format commands");
+        check("What time is it? I think we should leave now.".equals(
+                Gtscribe.format("what time is it i think we should leave now", Gtscribe.FORMAT_AUTO, true)), "automatic punctuation");
+        check("Ünïcode 🙂 ok".equals(Gtscribe.format("ünïcode 🙂 ok", Gtscribe.FORMAT_SENTENCES, true)), "format keeps non-ASCII text");
+        check(codeOf(() -> Gtscribe.format(null, 0, true)) == GtscribeException.ARGUMENT, "format null");
+        check(codeOf(() -> Gtscribe.format("x", 99, true)) == GtscribeException.ARGUMENT, "format bad mode");
+
         Thread[] threads = new Thread[4];
         List<String> results = Collections.synchronizedList(new ArrayList<>());
         for (int i = 0; i < threads.length; i++) {

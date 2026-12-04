@@ -12,6 +12,7 @@ pub type PartialCb = Option<unsafe extern "C" fn(text: *const c_char, user: *mut
 pub struct GtsOptions {
     pub timeout_seconds: c_double,
     pub proxy: *const c_char,
+    pub locale: *const c_char,
 }
 
 const OK: c_int = 0;
@@ -85,6 +86,12 @@ unsafe fn options(o: *const GtsOptions) -> Result<Options, String> {
         let p = CStr::from_ptr(o.proxy).to_str().map_err(|_| "proxy is not valid UTF-8".to_string())?;
         out.proxy = if p.is_empty() { Proxy::Direct } else { Proxy::Url(p.to_owned()) };
     }
+    if !o.locale.is_null() {
+        let l = CStr::from_ptr(o.locale).to_str().map_err(|_| "locale is not valid UTF-8".to_string())?;
+        if !l.is_empty() {
+            out.profile.locale = l.to_owned();
+        }
+    }
     Ok(out)
 }
 
@@ -111,7 +118,7 @@ unsafe fn guard(error: *mut *mut c_char, f: impl FnOnce() -> c_int) -> c_int {
 
 #[no_mangle]
 pub extern "C" fn gts_options_default() -> GtsOptions {
-    GtsOptions { timeout_seconds: 0.0, proxy: std::ptr::null() }
+    GtsOptions { timeout_seconds: 0.0, proxy: std::ptr::null(), locale: std::ptr::null() }
 }
 
 #[no_mangle]
@@ -291,5 +298,57 @@ pub unsafe extern "C" fn gts_session_free(session: *mut GtsSession) {
 pub unsafe extern "C" fn gts_string_free(s: *mut c_char) {
     if !s.is_null() {
         drop(CString::from_raw(s));
+    }
+}
+
+/// Text formatting modes for [`gts_format`].
+const FORMAT_SENTENCES: c_int = 0;
+const FORMAT_COMMANDS: c_int = 1;
+const FORMAT_AUTO: c_int = 2;
+
+#[cfg(feature = "punctuation")]
+fn auto_punctuate(raw: &str) -> String {
+    use std::sync::OnceLock;
+    static MODEL: OnceLock<gtscribe_punct::Model> = OnceLock::new();
+    let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
+    if raw.contains(['.', '?', '!', ',', ';', ':', '\n']) || gtscribe_text::has_protected_span(raw) {
+        return plain;
+    }
+    let punctuated = MODEL.get_or_init(gtscribe_punct::english).punctuate(raw);
+    let formatted = gtscribe_text::format(&punctuated, gtscribe_text::Format::default());
+    // Use the result only if it holds exactly the recognized words.
+    if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
+        formatted
+    } else {
+        plain
+    }
+}
+
+#[cfg(not(feature = "punctuation"))]
+fn auto_punctuate(raw: &str) -> String {
+    gtscribe_text::format(raw, gtscribe_text::Format::default())
+}
+
+/// Format recognized text; see `gtscribe.h`.
+///
+/// # Safety
+/// `text` must be a NUL-terminated string or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn gts_format(text: *const c_char, mode: c_int, sentence_start: c_int) -> *mut c_char {
+    if text.is_null() {
+        return std::ptr::null_mut();
+    }
+    let Ok(raw) = CStr::from_ptr(text).to_str() else { return std::ptr::null_mut() };
+    let formatted = catch_unwind(|| match mode {
+        FORMAT_AUTO => auto_punctuate(raw),
+        FORMAT_COMMANDS | FORMAT_SENTENCES => gtscribe_text::format(
+            raw,
+            gtscribe_text::Format { commands: mode == FORMAT_COMMANDS, identifier: false, sentence_start: sentence_start != 0 },
+        ),
+        _ => raw.to_owned(),
+    });
+    match formatted {
+        Ok(s) => c_string(&s),
+        Err(_) => std::ptr::null_mut(),
     }
 }

@@ -1,0 +1,128 @@
+# category<TAB>correctly punctuated text. Lower-cased and stripped of punctuation it becomes the input.
+statement	I'll be there in ten minutes.
+statement	The meeting has been moved to Thursday.
+statement	She left her keys on the kitchen table.
+statement	We need to finish this before the end of the week.
+statement	It was raining when I got up this morning.
+statement	My phone is almost out of battery.
+statement	The train leaves from platform four.
+statement	He said he would call back later.
+statement	I think that's a good idea.
+statement	They live about an hour north of the city.
+statement	I don't know. Maybe we should ask someone.
+statement	The door was open. Nobody was inside.
+statement	I called twice. She didn't answer.
+statement	It's late. I'm going to bed.
+statement	We ran out of milk. I'll get some tomorrow.
+question	What time does the store close?
+question	Are you coming to the party tonight?
+question	Did you get my message?
+question	Where did you put the car keys?
+question	How much does it cost?
+question	Can you hear me now?
+question	Is anyone sitting here?
+question	Why didn't you tell me earlier?
+question	Who is picking up the kids today?
+question	Would you like something to drink?
+question	Have you ever been to Japan?
+question	Which one do you want?
+question	Do you know what time it is?
+question	Could you send me the address?
+question	Should we wait for them?
+mixed	Are you ready? We're leaving in five minutes.
+mixed	I'm running late. Can you start without me?
+mixed	That sounds great. What time should I be there?
+mixed	Where are you? I've been waiting for twenty minutes.
+mixed	I lost my wallet. Have you seen it anywhere?
+mixed	Is it still raining? I forgot my umbrella.
+mixed	Thanks for the help. Do you need anything else?
+mixed	What happened? You look upset.
+mixed	I can't find the file. Did you move it?
+mixed	How was the trip? I want to hear everything.
+mixed	Call me when you get home. I'll be awake. Is that okay?
+mixed	I finished the report. Do you want to read it? It's on your desk.
+list	We need eggs, milk, bread and butter.
+list	She speaks English, Spanish and a little French.
+list	Bring a jacket, a hat and some water.
+list	I've been to Paris, Rome, Berlin and Madrid.
+list	The colors are red, green, blue and yellow.
+list	He plays guitar, piano and drums.
+list	On Monday, Tuesday and Friday I work from home.
+list	You can pay by cash, card or phone.
+comma	If it rains, we'll stay inside.
+comma	When I got home, the lights were off.
+comma	Yes, I'll take care of it.
+comma	No, that's not what I meant.
+comma	Well, I'm not sure about that.
+comma	After the movie, we went for dinner.
+comma	Honestly, I don't remember.
+comma	By the way, your sister called.
+comma	Unfortunately, the flight was cancelled.
+comma	Before you go, can you sign this?
+comma	Okay, let's get started.
+comma	Thanks, I really appreciate it.
+numbers	The flight leaves at 6 30 tomorrow morning.
+numbers	It costs 25 dollars and 50 cents.
+numbers	My number is 555 0142.
+numbers	There were 300 people at the wedding.
+numbers	She was born in 1994.
+numbers	Turn left after 2 miles.
+numbers	The meeting is on March 3rd at 2 o'clock.
+numbers	I need 3 copies. Can you print them?
+numbers	We have 12 chairs and 4 tables.
+numbers	It's about 20 percent cheaper.
+names	John and Mary are getting married in June.
+names	I talked to Doctor Patel yesterday.
+names	We flew from London to New York.
+names	Sarah works at Microsoft in Seattle.
+names	Did you watch the game on Sunday?
+names	My brother lives in Toronto, Canada.
+names	Tell David I said hello.
+names	The package came from Amazon this morning.
+contractions	I can't believe it's already Friday.
+contractions	They're not coming because they don't have a car.
+contractions	It's not that I don't want to. I just can't.
+contractions	We've got to go. We're already late.
+contractions	You shouldn't have done that.
+contractions	He's been working here since he was twenty.
+contractions	I'd love to, but I won't be in town.
+contractions	Who's there? What's going on?
+contractions	That's what I thought. Isn't it obvious?
+contractions	Let's see what they've got.
+slang	Yeah, I'm gonna head out now.
+slang	Nah, I'm good. Thanks though.
+slang	Wanna grab some food later?
+slang	That movie was kinda boring.
+slang	I dunno, man. It seems sketchy.
+slang	No worries. I gotcha.
+slang	Hey, what's up?
+slang	Lemme know when you're done.
+slang	It's gonna be awesome. You gotta come.
+slang	Ugh, I'm so tired.
+slang	Cool, see ya tomorrow.
+slang	Y'all ready to go?
+fragment	Not really.
+fragment	Maybe tomorrow.
+fragment	On my way.
+fragment	Good morning.
+fragment	No idea.
+fragment	Sounds good.
+fragment	Almost there.
+fragment	Why not?
+fragment	Really?
+fragment	Thanks. See you soon.
+fragment	Right now?
+fragment	Of course.
+command	Send a message to Mom.
+command	Set an alarm for seven in the morning.
+command	Remind me to call the dentist.
+command	Play some music.
+command	Turn off the lights in the living room.
+command	Open the calendar and show next week.
+command	Add milk to the shopping list.
+command	Call the office.
+long	I woke up early, made some coffee and sat down to read the news. Nothing interesting had happened, so I went for a walk. When I came back, there was a message from my boss asking if I could come in.
+long	Thank you for getting back to me so quickly. I've looked at the proposal and I think it's a good start. Could we schedule a call next week to go over the details?
+long	The weather has been terrible all week. It rained on Monday, snowed on Tuesday and now it's windy. Do you think it will get better by the weekend?
+long	First, preheat the oven. Then mix the flour, sugar and eggs in a large bowl. Pour the mixture into a pan and bake it for thirty minutes.
+long	I'm sorry I missed your call. I was in a meeting all afternoon. Is everything okay? Let me know if you still want to talk.

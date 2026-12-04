@@ -100,6 +100,26 @@ int main(int argc, char **argv) {
   CHECK(gts_recognize(pcm, 2, 0, &opt, NULL, NULL, &text, &error) == GTS_ERR_PROXY, "bad proxy -> GTS_ERR_PROXY");
   gts_string_free(error);
 
+  /* Locale and formatting. */
+  opt = gts_options_default();
+  opt.timeout_seconds = 60;
+  opt.locale = "en_GB";
+  text = NULL;
+  rc = gts_recognize(pcm, (size_t)len, 0, &opt, NULL, NULL, &text, &error);
+  CHECK(rc == GTS_OK && text && strstr(text, "for your country") != NULL, "locale en_GB accepted");
+  gts_string_free(text);
+  gts_string_free(error);
+  char *f = gts_format("hello i am here. is it ok", GTS_FORMAT_SENTENCES, 1);
+  CHECK(f && strcmp(f, "Hello I am here. Is it ok") == 0, "format sentences");
+  gts_string_free(f);
+  f = gts_format("hello comma world period", GTS_FORMAT_COMMANDS, 1);
+  CHECK(f && strcmp(f, "Hello, world.") == 0, "format commands");
+  gts_string_free(f);
+  f = gts_format("what time is it i think we should leave now", GTS_FORMAT_AUTO, 1);
+  CHECK(f && strcmp(f, "What time is it? I think we should leave now.") == 0, "automatic punctuation");
+  gts_string_free(f);
+  CHECK(gts_format(NULL, GTS_FORMAT_AUTO, 1) == NULL, "format NULL");
+
   free(pcm);
   printf("%s (%d failures)\n", failures ? "FAILED" : "ALL PASSED", failures);
   return failures ? 1 : 0;

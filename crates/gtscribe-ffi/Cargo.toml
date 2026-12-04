@@ -13,3 +13,10 @@ crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
 gtscribe-core = { path = "../gtscribe-core" }
+gtscribe-text = { path = "../gtscribe-text" }
+gtscribe-punct = { path = "../gtscribe-punct", optional = true }
+
+[features]
+# The built-in punctuation model adds about 0.8 MB.
+default = ["punctuation"]
+punctuation = ["dep:gtscribe-punct"]

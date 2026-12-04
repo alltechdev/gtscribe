@@ -237,7 +237,11 @@ reference transcripts, with every transcript retained as evidence.
       exact; `en_GB` and `en_AU` differ by one word; `en_IN` drops several;
       `es_ES` returns Spanish words; `fr_FR` returns nothing; an unknown
       locale (`xx_XX`) behaves like `en_US`
+- [x] Which locales the service accepts, probed live with 110 codes: 104
+      select their own language model, about 75 languages
+      ([docs/languages.md](docs/languages.md))
 - [ ] Accuracy per locale with speech actually in that language
+- [ ] Punctuation models for languages other than English
 
 ## 4. Automatic punctuation and grammar
 
