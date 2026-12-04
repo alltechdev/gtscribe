@@ -1,0 +1,73 @@
+# Daily check that the undocumented Google endpoint still behaves as gtscribe
+# expects. On a suspected change it opens (or updates) one issue with the
+# classification and attaches the raw exchange; when healthy again it closes
+# the issue. About two minutes of Linux runner time per day.
+name: canary
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: "Canary: the speech service may have changed"
+      EXPECT: "and so my fellow Americans ask not what your country can do for you ask what you can do for your country"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p gtscribe-cli
+      - name: Run canary (three tries, so one network blip is not an alarm)
+        id: canary
+        run: |
+          code=4
+          for try in 1 2 3; do
+            set +e
+            target/release/gtscribe canary tests/fixtures/public-jfk.pcm --expect "$EXPECT" \
+              --known docs/evidence/known-response-fields.txt --evidence evidence | tee canary.json
+            code=${PIPESTATUS[0]}
+            set -e
+            [ "$code" = 0 ] && break
+            sleep 20
+          done
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "class=$(sed -n 's/.*"class": "\([^"]*\)".*/\1/p' canary.json)" >> "$GITHUB_OUTPUT"
+          echo "new_fields=$(sed -n 's/.*"new_fields": \[\(.*\)\].*/\1/p' canary.json)" >> "$GITHUB_OUTPUT"
+      - name: Keep the raw exchange when something is off
+        if: steps.canary.outputs.code != '0' || steps.canary.outputs.new_fields != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: canary-evidence
+          path: |
+            evidence/down-response.bin
+            evidence/up-response.bin
+            evidence/unused-fields.txt
+            canary.json
+      - name: Open or update the issue
+        if: steps.canary.outputs.code == '3' || steps.canary.outputs.new_fields != ''
+        run: |
+          body="Class: \`${{ steps.canary.outputs.class }}\`
+          New response fields: ${{ steps.canary.outputs.new_fields || 'none' }}
+          Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (evidence attached there)
+
+          \`\`\`json
+          $(cat canary.json)
+          \`\`\`
+          See docs/api-drift.md for what each class means and what to do."
+          number=$(gh issue list --state open --search "in:title $TITLE" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then gh issue comment "$number" --body "$body"; else gh issue create --title "$TITLE" --body "$body"; fi
+      - name: Close the issue when healthy
+        if: steps.canary.outputs.code == '0' && steps.canary.outputs.new_fields == ''
+        run: |
+          number=$(gh issue list --state open --search "in:title $TITLE" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then gh issue close "$number" --comment "Canary is healthy again: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; fi
+      - name: Fail the run on a suspected change
+        if: steps.canary.outputs.code == '3'
+        run: exit 1

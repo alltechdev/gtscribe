@@ -380,9 +380,11 @@ quickly, capture evidence, and make most fixes shippable as data.
       exit 4). `--known` reports response fields not seen before
 - [ ] Request profile file (field values and paths as JSON; recovered
       revision12 values built in as default); bindings expose the override
-- [ ] Scheduled canary that opens/updates/closes one GitHub issue
+- [~] Scheduled canary workflow (`canary.yml`, daily, about two runner
+      minutes) that opens/updates/closes one GitHub issue and attaches the
+      evidence. Written; first scheduled run not yet observed
 - [ ] Fallback profiles tried in order
-- [ ] Runbook `docs/api-drift.md`
+- [x] Runbook [docs/api-drift.md](docs/api-drift.md)
 - [~] History of past changes: [docs/api-history.md](docs/api-history.md).
       First finding: paths, framing and field numbers match a March 2016
       capture, so the protocol has been stable for 10+ years with only
