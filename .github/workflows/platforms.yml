@@ -111,4 +111,4 @@ jobs:
             grep -q 'ask what you can do for your country' android.json
             adb shell "cat /data/local/tmp/tests/fixtures/public-jfk.pcm | /data/local/tmp/gtscribe transcribe - --no-partials" | grep -q 'for your country'
             adb shell "GTSCRIBE_LIVE=1 GTSCRIBE_FIXTURE=/data/local/tmp/tests/fixtures/public-jfk.pcm /data/local/tmp/live-tests --nocapture --test-threads=1" | tee android-tests.log
-            grep -q 'test result: ok. 6 passed' android-tests.log
+            grep -Eq 'test result: ok\. [0-9]+ passed; 0 failed' android-tests.log

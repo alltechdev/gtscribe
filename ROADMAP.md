@@ -378,7 +378,8 @@ Verified live on Linux with the release binary, 2026-12-04:
 - [x] Missing file, odd-length PCM (exit 1), bad arguments (exit 2)
 - [x] `bench` (many clips in parallel, timings, JSONL) — several hundred
       LibriSpeech clips run live
-- [ ] Live via CLI on Windows
+- [x] Live via CLI on Windows (GitHub run 47399749620: file and stdin; core
+      live suite 15 of 15 on `windows-latest`, direct connection)
 
 ## 7. Bindings
 
@@ -386,9 +387,11 @@ Verified live on Linux with the release binary, 2026-12-04:
       (`bindings/c/live_test.c`: 18 checks incl. one-shot, session, deadline,
       cancel, locale, text formatting and automatic punctuation,
       NULL/odd/bad-proxy errors; 2026-12-04)
-- [~] Windows: `gtscribe.exe` and `gtscribe.dll` cross-compile (1.9 MB and
-      1.8 MB); not yet run on Windows
-- [ ] C ABI live on Windows
+- [x] Windows: native build, offline suite and release build pass on
+      `windows-latest` (run 47399749620)
+- [~] C ABI live on Windows: ran, all checks passed except the two
+      end-of-speech checks that were wrong in the test itself (fixed since);
+      rerun pending. Java on Windows did not run (step comes after C)
 - [x] Java/Kotlin binding over JNI (`gtscribe_jni`, no Java dependencies) —
       live on a desktop JVM with `-Xcheck:jni` (`bindings/java/LiveTest.java`:
       28 checks incl. real-time session, cancel from another thread during
@@ -399,7 +402,9 @@ Verified live on Linux with the release binary, 2026-12-04:
       failure can be explained
 - [~] Android native builds for arm64-v8a, armeabi-v7a, x86_64 (compile and
       link with NDK r27c; about 2 MB each) — not yet run on Android
-- [ ] Android: live in an emulator (workflow `platforms.yml`, manual trigger)
+- [x] Android: live in an x86_64 emulator, API 30 (run 47399749620): CLI
+      from a file and from stdin, and the core live suite 15 of 15. The job
+      itself was marked failed by a stale pass-count check (fixed since)
 - [ ] Android: AAR with the Java classes + `jniLibs`, sample app, live on a
       real phone
 - [ ] C# / .NET wrapper over the C ABI — live on Windows
@@ -440,9 +445,9 @@ so the web path is a relay built from the same core.
 - [~] GitHub Actions `platforms.yml` (runs when `.github/run-platforms`
       changes): Linux (`ci-local.sh --live`), Windows (offline + live
       core/CLI/C/Java) and the Android emulator (live CLI + live test
-      binary). First run failed on a broken tree (Windows
-      and Android only); second run started, result not recorded yet. The
-      Linux job was added after it and has not run.
+      binary). Run 47399749620 (Windows, Android): everything
+      live passed except two wrong C checks and a stale count check in the
+      workflow; both fixed. A third run including Linux is pending.
 
 ## 10. Handling changes to the undocumented API
 
