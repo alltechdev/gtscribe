@@ -81,7 +81,11 @@ public final class Gtscribe {
      * {@code gtscribe --profile} file ({@code key = value} lines; keys
      * locale, client, os, device, model, application, settings, up_path,
      * down_path; keys not given keep their default). Null or "" for the
-     * built-in profile. A non-empty {@code locale} overrides the profile's.
+     * built-in profile. Lines holding only {@code ---} separate fallback
+     * profiles, tried in order when the service rejects the one before
+     * (HTTP 4xx, rejected or malformed responses) before any partial was
+     * delivered; the audio is replayed. A non-empty {@code locale} overrides
+     * every profile's locale.
      * An invalid profile throws with code ARGUMENT before any connection.
      */
     public static String recognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy, String locale,

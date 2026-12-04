@@ -100,12 +100,17 @@ fn options(
     }
     if !profile.is_null() {
         let p: String = env.get_string(profile)?.into();
-        out.profile = gtscribe_core::wire::Profile::parse(&p).map_err(|e| Failure::Argument(format!("profile: {e}")))?;
+        let mut list =
+            gtscribe_core::wire::Profile::parse_list(&p).map_err(|e| Failure::Argument(format!("profile: {e}")))?;
+        out.profile = list.remove(0);
+        out.fallback_profiles = list;
     }
     if !locale.is_null() {
         let l: String = env.get_string(locale)?.into();
         if !l.is_empty() {
-            out.profile.locale = l;
+            for p in std::iter::once(&mut out.profile).chain(out.fallback_profiles.iter_mut()) {
+                p.locale = l.clone();
+            }
         }
     }
     Ok(out)

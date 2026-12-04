@@ -503,7 +503,15 @@ quickly, capture evidence, and make most fixes shippable as data.
       run on GitHub healthy, no new response fields
 - [~] Its issue handling (open, update, close, attach evidence) has not been
       exercised, since nothing has failed yet
-- [ ] Fallback profiles tried in order
+- [x] Fallback profiles tried in order (`Options::fallback_profiles`;
+      `---` between profiles in the CLI's `--profile` file, C `profile` and
+      Java `profile`): switch only on HTTP 4xx, rejected status, framing or
+      protobuf errors, and only before anything reached the app; audio is
+      replayed; the result names the profile used. Offline:
+      `crates/gtscribe-core/tests/fallback.rs` (8 tests: order, full audio
+      replayed in one-shot and streaming sessions, 5xx does not switch, no
+      switch after a partial, last error reported, list parsing) and the C
+      layer's unit tests
 - [x] Runbook [docs/api-drift.md](docs/api-drift.md)
 - [~] History of past changes: [docs/api-history.md](docs/api-history.md).
       First finding: paths, framing and field numbers match a March 2016

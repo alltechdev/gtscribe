@@ -94,8 +94,30 @@ impl Profile {
     /// Parse `key = value` lines (`#` starts a comment). Keys not given keep
     /// their default. `settings` is a list such as `3:5 5:1 7:0`.
     pub fn parse(text: &str) -> std::result::Result<Profile, String> {
-        let mut p = Profile::default();
+        Self::parse_lines(text.lines().enumerate())
+    }
+
+    /// Several profiles in one text, separated by lines holding only `---`:
+    /// the first is the primary profile, the rest are fallbacks tried in
+    /// order (`Options::fallback_profiles`). Each starts from the defaults.
+    /// Errors give the line number within the whole text.
+    pub fn parse_list(text: &str) -> std::result::Result<Vec<Profile>, String> {
+        let mut out = Vec::new();
+        let mut section = Vec::new();
         for (number, line) in text.lines().enumerate() {
+            if line.trim() == "---" {
+                out.push(Self::parse_lines(section.drain(..))?);
+            } else {
+                section.push((number, line));
+            }
+        }
+        out.push(Self::parse_lines(section.into_iter())?);
+        Ok(out)
+    }
+
+    fn parse_lines<'a>(lines: impl Iterator<Item = (usize, &'a str)>) -> std::result::Result<Profile, String> {
+        let mut p = Profile::default();
+        for (number, line) in lines {
             let line = line.split('#').next().unwrap_or("").trim();
             if line.is_empty() {
                 continue;

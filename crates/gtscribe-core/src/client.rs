@@ -31,6 +31,10 @@ pub struct Transcript {
     /// Committed text. Can legitimately be empty (for example on silence).
     pub text: String,
     pub channel: Channel,
+    /// Which profile produced it: 0 for [`Options::profile`], `n` for
+    /// `Options::fallback_profiles[n - 1]`. Anything but 0 means the service
+    /// no longer accepts the primary profile (see `docs/api-drift.md`).
+    pub profile: usize,
 }
 
 /// A raw record of one session, for diagnosing a change in the service.
@@ -116,6 +120,11 @@ pub struct Options {
     pub capture: Option<std::sync::Arc<std::sync::Mutex<Capture>>>,
     /// Configuration values and request paths (locale, client metadata...).
     pub profile: wire::Profile,
+    /// Profiles tried in order when the service rejects the one before in a
+    /// way that points at a change on its side (HTTP 4xx, rejected status,
+    /// framing or protobuf errors) and nothing has been delivered to the app
+    /// yet. The audio is replayed. Empty by default.
+    pub fallback_profiles: Vec<wire::Profile>,
     pub endpoint: Endpoint,
 }
 
@@ -133,6 +142,7 @@ impl Default for Options {
             down_ready_timeout: Duration::from_secs(5),
             capture: None,
             profile: wire::Profile::default(),
+            fallback_profiles: Vec::new(),
             endpoint: Endpoint::default(),
         }
     }
@@ -411,6 +421,15 @@ fn dropped(e: &Error) -> bool {
     }
 }
 
+/// A failure that suggests the service no longer accepts this profile, as
+/// opposed to a network problem or a server having a bad moment.
+fn profile_rejected(e: &Error) -> bool {
+    match e {
+        Error::Http { status, .. } => (400..500).contains(status),
+        e => matches!(e.drift_class(), "rejected-status" | "framing" | "protobuf"),
+    }
+}
+
 fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<dyn FnMut(&str) + Send + '_>) -> Result<Transcript> {
     if opts.timeout.is_some_and(|t| t.is_zero()) {
         return Err(Error::protocol("timeout must be positive"));
@@ -420,12 +439,18 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
     let emitter = Emitter::new(control.clone(), on_partial);
     let mut replay = Replay::default();
     let mut attempt = 0;
+    let mut profile = 0;
+    let mut fallback: Option<Options> = None;
+    let mut first = true;
     let result = loop {
         let replayed = replay.bytes as u64;
         replay.next = 0;
         let mut src = ReplaySource { inner: source, replay: &mut replay, emitter: &emitter };
-        match attempt_once(&mut src, paced, replayed, opts, &control, &emitter, attempt == 0) {
-            Ok(t) => break Ok(t),
+        let active = fallback.as_ref().unwrap_or(opts);
+        let outcome = attempt_once(&mut src, paced, replayed, active, &control, &emitter, first);
+        first = false;
+        match outcome {
+            Ok(t) => break Ok(Transcript { profile, ..t }),
             Err(Failed::Local(e)) => break Err(e),
             Err(Failed::Remote(e)) => {
                 if let Some(abort) = control.aborted() {
@@ -433,8 +458,14 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
                 }
                 // Starting over is safe only if the app has seen nothing yet
                 // and every byte sent so far can be sent again.
-                let safe = dropped(&e) && !emitter.emitted() && !replay.overflowed && control.check().is_ok();
-                if !safe || attempt >= opts.retries {
+                let replayable = !emitter.emitted() && !replay.overflowed && control.check().is_ok();
+                if replayable && profile < opts.fallback_profiles.len() && profile_rejected(&e) {
+                    fallback = Some(Options { profile: opts.fallback_profiles[profile].clone(), ..opts.clone() });
+                    profile += 1;
+                    attempt = 0;
+                    continue;
+                }
+                if !(replayable && dropped(&e)) || attempt >= opts.retries {
                     break Err(e);
                 }
                 attempt += 1;
@@ -573,7 +604,7 @@ fn attempt_once(
                 let mut src = io::Cursor::new(first_byte).chain(Tee { inner: body, capture: &opts.capture, down: false });
                 let text = decode(&mut src, &opts.capture, emitter).map_err(up)?;
                 control.check().map_err(Failed::Local)?;
-                return Ok(Transcript { text, channel: Channel::Up });
+                return Ok(Transcript { text, channel: Channel::Up, profile: 0 });
             }
             let waiting = Instant::now();
             loop {
@@ -581,7 +612,7 @@ fn attempt_once(
                     Ok(r) => {
                         let text = r.map_err(remote)?;
                         control.check().map_err(Failed::Local)?;
-                        return Ok(Transcript { text, channel: Channel::Down });
+                        return Ok(Transcript { text, channel: Channel::Down, profile: 0 });
                     }
                     Err(RecvTimeoutError::Timeout) => {
                         control.check().map_err(Failed::Local)?;

@@ -55,6 +55,14 @@ client regression, and the responses with the saved fixture.
    `device`, `model`, `application`, `settings` (such as `3:5 5:1 7:0`),
    `up_path`, `down_path`; keys not given keep the built-in values
    (`wire::Profile::default()` in `crates/gtscribe-core/src/wire.rs`).
+   To ship a fix before knowing it is needed everywhere, add it as a
+   fallback: after a line holding only `---`, the next profile is tried
+   (with the audio replayed) when the service rejects the one before with
+   HTTP 4xx, a rejected status, or a response that no longer parses, and
+   only if no partial result has reached the app yet. Server errors (5xx)
+   and network failures never switch profiles. A result obtained through a
+   fallback says so (`Transcript::profile`, `"profile": n` in the CLI's
+   final line): treat that as a drift signal and promote the fallback.
 2. Save the new live response as a fixture and add a decoding test.
 3. Add the new field kinds to `docs/evidence/known-response-fields.txt`.
 4. Record the change, with its date, in `docs/api-history.md`.

@@ -89,12 +89,16 @@ unsafe fn options(o: *const GtsOptions) -> Result<Options, String> {
     }
     if !o.profile.is_null() {
         let p = CStr::from_ptr(o.profile).to_str().map_err(|_| "profile is not valid UTF-8".to_string())?;
-        out.profile = gtscribe_core::wire::Profile::parse(p).map_err(|e| format!("profile: {e}"))?;
+        let mut list = gtscribe_core::wire::Profile::parse_list(p).map_err(|e| format!("profile: {e}"))?;
+        out.profile = list.remove(0);
+        out.fallback_profiles = list;
     }
     if !o.locale.is_null() {
         let l = CStr::from_ptr(o.locale).to_str().map_err(|_| "locale is not valid UTF-8".to_string())?;
         if !l.is_empty() {
-            out.profile.locale = l.to_owned();
+            for p in std::iter::once(&mut out.profile).chain(out.fallback_profiles.iter_mut()) {
+                p.locale = l.to_owned();
+            }
         }
     }
     Ok(out)
@@ -400,6 +404,25 @@ mod tests {
         assert_eq!(unsafe { options(&o) }.unwrap().profile.locale, "en_AU");
         o.profile = empty.as_ptr();
         assert_eq!(unsafe { options(&o) }.unwrap().profile, gtscribe_core::wire::Profile::default());
+    }
+
+    #[test]
+    fn fallback_profiles_follow_dashes_and_take_the_locale() {
+        let mut o = gts_options_default();
+        let profile = CString::new("up_path = /a/up\n---\nup_path = /b/up\nlocale = en_AU\n---\n").unwrap();
+        o.profile = profile.as_ptr();
+        let out = unsafe { options(&o) }.unwrap();
+        assert_eq!(out.profile.up_path, "/a/up");
+        let paths: Vec<&str> = out.fallback_profiles.iter().map(|p| p.up_path.as_str()).collect();
+        assert_eq!(paths, ["/b/up", "/m/voice-search/up"]);
+        assert_eq!(out.fallback_profiles[0].locale, "en_AU");
+        let locale = CString::new("en_GB").unwrap();
+        o.locale = locale.as_ptr();
+        let out = unsafe { options(&o) }.unwrap();
+        assert!(std::iter::once(&out.profile).chain(&out.fallback_profiles).all(|p| p.locale == "en_GB"));
+        let bad = CString::new("locale = en_GB\n---\ncolour = blue").unwrap();
+        o.profile = bad.as_ptr();
+        assert_eq!(unsafe { options(&o) }.unwrap_err(), "profile: line 3: unknown key \"colour\"");
     }
 
     #[test]

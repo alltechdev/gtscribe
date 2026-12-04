@@ -36,7 +36,9 @@ usage:
       --locale L     recognition locale (default en_US)
       --profile F    file of key = value lines overriding what is sent to the
                      service: locale, client, os, device, model, application,
-                     settings, up_path, down_path
+                     settings, up_path, down_path. Lines of only --- separate
+                     fallback profiles, tried in order if the service rejects
+                     the one before; the final line then names the one used
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS]
       Transcribe many PCM files live and record text and timings.
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
@@ -169,7 +171,8 @@ fn transcribe(args: &[String]) -> ExitCode {
     let (mut mode, mut identifier) = (TextMode::Raw, false);
     let mut stats = false;
     let mut grammar = false;
-    let mut profile = wire::Profile::default();
+    let mut profiles = vec![wire::Profile::default()];
+    let mut locale = None;
     let mut auto_stop = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -184,12 +187,12 @@ fn transcribe(args: &[String]) -> ExitCode {
                 _ => return usage_error("--auto-stop needs seconds (0.2 or more)"),
             },
             "--locale" => match it.next() {
-                Some(l) if !l.is_empty() => profile.locale = l.clone(),
+                Some(l) if !l.is_empty() => locale = Some(l.clone()),
                 _ => return usage_error("--locale needs a value such as en_GB"),
             },
             "--profile" => match it.next().map(std::fs::read_to_string) {
-                Some(Ok(text)) => match wire::Profile::parse(&text) {
-                    Ok(p) => profile = p,
+                Some(Ok(text)) => match wire::Profile::parse_list(&text) {
+                    Ok(p) => profiles = p,
                     Err(e) => return usage_error(&format!("profile: {e}")),
                 },
                 Some(Err(e)) => return fail(&Error::Io(e)),
@@ -219,7 +222,12 @@ fn transcribe(args: &[String]) -> ExitCode {
         let cancel = cancel.clone();
         let _ = ctrlc::set_handler(move || cancel.cancel());
     }
-    let options = Options { timeout, cancel: cancel.clone(), profile, ..Options::default() };
+    // --locale wins over the profile file, for every profile in it.
+    if let Some(l) = locale {
+        profiles.iter_mut().for_each(|p| p.locale = l.clone());
+    }
+    let profile = profiles.remove(0);
+    let options = Options { timeout, cancel: cancel.clone(), profile, fallback_profiles: profiles, ..Options::default() };
     let start = Instant::now();
     let on_partial = move |text: &str| {
         if partials {
@@ -308,8 +316,10 @@ fn transcribe(args: &[String]) -> ExitCode {
     match result {
         Ok(t) => {
             let time = if times { format!("\"t\": {:.3}, ", start.elapsed().as_secs_f64()) } else { String::new() };
+            // Only present when a fallback profile was needed.
+            let used = if t.profile > 0 { format!("\"profile\": {}, ", t.profile) } else { String::new() };
             println!(
-                "{{\"type\": \"final\", {time}\"channel\": \"{}\", {}}}",
+                "{{\"type\": \"final\", {time}{used}\"channel\": \"{}\", {}}}",
                 t.channel.as_str(),
                 text_fields(&t.text, mode, identifier, grammar)
             );

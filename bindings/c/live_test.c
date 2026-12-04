@@ -170,6 +170,15 @@ int main(int argc, char **argv) {
   CHECK(rc != GTS_OK && text == NULL, "profile paths are used");
   gts_string_free(text);
   gts_string_free(error);
+  /* A wrong primary profile, then the real one as a fallback. */
+  opt.profile = "up_path = /m/voice-search/no-such-path\n---\n";
+  text = NULL;
+  error = NULL;
+  rc = gts_recognize(pcm, (size_t)len, 0, &opt, NULL, NULL, &text, &error);
+  CHECK(rc == GTS_OK && text && strcmp(text, EXPECTED) == 0, "fallback profile used after a rejected one");
+  if (rc != GTS_OK) printf("     fallback: code %d, %s\n", rc, error ? error : "(no message)");
+  gts_string_free(text);
+  gts_string_free(error);
   opt.profile = "colour = blue";
   text = NULL;
   error = NULL;

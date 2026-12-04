@@ -126,6 +126,8 @@ public class LiveTest {
                 "up_path = /m/voice-search/no-such-path", null));
         System.out.println("     wrong upload path: code " + wrongPath);
         check(wrongPath != 0 && wrongPath != -1, "profile paths are used");
+        check(EXPECTED.equals(Gtscribe.recognize(pcm, false, 60, null, null,
+                "up_path = /m/voice-search/no-such-path\n---\n", null)), "fallback profile used after a rejected one");
         check(codeOf(() -> Gtscribe.recognize(pcm, false, 60, null, null, "colour = blue", null))
                 == GtscribeException.ARGUMENT, "invalid profile rejected");
         check(codeOf(() -> new Gtscribe.Session(60, null, null, "up_path = no-slash", null).close())

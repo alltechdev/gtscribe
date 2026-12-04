@@ -51,7 +51,10 @@ typedef struct gts_options {
    * `gtscribe --profile` file: `key = value` lines, `#` starts a comment,
    * keys locale, client, os, device, model, application, settings (such as
    * "3:5 5:1 7:0"), up_path and down_path. Keys not given keep their
-   * default. A non-empty `locale` above overrides the profile's locale.
+   * default. Lines holding only --- separate fallback profiles, tried in
+   * order when the service rejects the one before (HTTP 4xx, rejected or
+   * malformed responses) before any partial was delivered; the audio is
+   * replayed. A non-empty `locale` above overrides every profile's locale.
    * An invalid profile fails with GTS_ERR_ARGUMENT before any connection.
    * See docs/api-drift.md for when to use it. */
   const char *profile;
