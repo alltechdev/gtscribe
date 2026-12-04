@@ -595,7 +595,7 @@ fn codebook_levels(sorted_mags: &[f32], clip: f32) -> [f32; 16] {
 pub fn labelled_words(text: &str) -> (Vec<String>, Vec<Mark>) {
     let (mut words, mut marks) = (Vec::new(), Vec::new());
     for token in text.split_whitespace() {
-        let trailing = token.trim_end_matches(|c: char| matches!(c, '"' | '\'' | ')' | ']' | '\u{201d}' | '\u{2019}'));
+        let trailing = token.trim_end_matches(['"', '\'', ')', ']', '\u{201d}', '\u{2019}']);
         let mark = match trailing.chars().last() {
             Some('.') | Some('!') | Some(';') | Some(':') => Mark::Period,
             Some('?') => Mark::Question,

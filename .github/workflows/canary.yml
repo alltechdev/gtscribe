@@ -61,17 +61,26 @@ jobs:
             canary.json
       - name: Open or update the issue
         if: steps.canary.outputs.code == '3' || steps.canary.outputs.new_fields != ''
+        env:
+          # Through the environment: these hold quotes, which pasted into
+          # the script would end its strings.
+          CLASS: ${{ steps.canary.outputs.class }}
+          NEW_FIELDS: ${{ steps.canary.outputs.new_fields }}
+          DRILL: ${{ steps.canary.outputs.drill }}
         run: |
-          body="${{ steps.canary.outputs.drill == 'yes' && '**This is a drill** (the canary was told to expect the wrong text). ' || '' }}Class: \`${{ steps.canary.outputs.class }}\`
-          New response fields: ${{ steps.canary.outputs.new_fields || 'none' }}
-          Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (evidence attached there)
-
-          \`\`\`json
-          $(cat canary.json)
-          \`\`\`
-          See docs/api-drift.md for what each class means and what to do."
+          {
+            if [ "$DRILL" = yes ]; then echo "**This is a drill** (the canary was told to expect the wrong text)."; echo; fi
+            echo "Class: \`$CLASS\`"
+            echo "New response fields: ${NEW_FIELDS:-none}"
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (evidence attached there)"
+            echo
+            echo '```json'
+            cat canary.json
+            echo '```'
+            echo "See docs/api-drift.md for what each class means and what to do."
+          } > body.md
           number=$(gh issue list --state open --search "in:title $TITLE" --json number --jq '.[0].number')
-          if [ -n "$number" ]; then gh issue comment "$number" --body "$body"; else gh issue create --title "$TITLE" --body "$body"; fi
+          if [ -n "$number" ]; then gh issue comment "$number" --body-file body.md; else gh issue create --title "$TITLE" --body-file body.md; fi
       - name: Close the issue when healthy
         if: steps.canary.outputs.code == '0' && steps.canary.outputs.new_fields == ''
         run: |

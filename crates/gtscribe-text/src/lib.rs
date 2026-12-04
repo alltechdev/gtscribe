@@ -215,7 +215,7 @@ fn capitalize(text: &[char], mut sentence_start: bool) -> String {
             first.push(c);
             if matches!(c, '\n' | '?' | '!') {
                 sentence_start = true;
-            } else if c == '.' && text.get(i + 1).map_or(true, |&n| is_space(n)) {
+            } else if c == '.' && text.get(i + 1).is_none_or(|&n| is_space(n)) {
                 let mut begin = i;
                 while begin > 0 && (is_word(text[begin - 1]) || text[begin - 1] == '.') {
                     begin -= 1;

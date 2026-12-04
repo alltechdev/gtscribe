@@ -144,7 +144,7 @@ fn bytes(env: &mut JNIEnv, pcm: &JByteArray, offset: jint, length: jint) -> Resu
         return Err(Failure::Argument("pcm is null".into()));
     }
     let total = env.get_array_length(pcm)?;
-    if offset < 0 || length < 0 || offset.checked_add(length).map_or(true, |end| end > total) {
+    if offset < 0 || length < 0 || offset.checked_add(length).is_none_or(|end| end > total) {
         return Err(Failure::Argument("offset/length outside the array".into()));
     }
     let mut buf = vec![0i8; length as usize];

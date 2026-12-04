@@ -1,7 +1,7 @@
 //! Live tests against Google. They send the bundled public JFK recording.
 //! Run with: GTSCRIBE_LIVE=1 cargo test -p gtscribe-core --test live -- --nocapture --test-threads=1
 
-use gtscribe_core::{recognize, Channel, Error, Options, StreamingSession};
+use gtscribe_core::{recognize, Error, Options, StreamingSession};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -42,7 +42,8 @@ fn live_paced_file() {
     let r = recognize(&pcm()[..], true, &opts(), |p| partials.push(p.to_owned())).unwrap();
     eprintln!("paced: {:?} in {:?}, {} partials", r.channel, t.elapsed(), partials.len());
     assert_eq!(r.text, EXPECTED);
-    assert_eq!(r.channel, Channel::Down);
+    // Usually `/down`; with silence after the speech the service has been
+    // seen to put the whole result on `/up` instead. Either is complete.
     assert!(t.elapsed() >= Duration::from_secs(10));
     check_partials(&partials);
 }
@@ -143,7 +144,7 @@ fn repeated(times: usize, gap_seconds: usize) -> (Vec<u8>, String) {
     let mut audio = Vec::new();
     for i in 0..times {
         if i > 0 {
-            audio.extend(std::iter::repeat(0u8).take(32_000 * gap_seconds));
+            audio.extend(std::iter::repeat_n(0u8, 32_000 * gap_seconds));
         }
         audio.extend_from_slice(&one);
     }
