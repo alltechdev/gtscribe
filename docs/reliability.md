@@ -62,6 +62,33 @@ relay test page do, and the relay's error record carries it as
 `"partial"` (tested offline with a fake service that stalls after one
 partial).
 
+## Long recording sent faster than it was spoken
+
+Seen in the EdAcc benchmark (6 sessions at once, full speed): all 8
+recordings whose recognition needed more than 18 s failed with a read
+timeout on `/up`, about 18 s after their upload ended, while partial
+results were still arriving on `/down`. The service answers on `/up` only
+once it has worked through all the audio, which it does at roughly four
+times speaking speed; the client had stopped waiting too early.
+
+**Handling:** while `/down` has delivered anything within the last
+`read_timeout`, a read timeout on `/up` is not an error and the wait goes
+on (the session deadline and cancel still apply). Once `/down` has been
+quiet that long too, the timeout stands. Tested offline with a fake service
+that sends partials for 1.3 s before answering on `/up`, with a 0.3 s read
+timeout.
+
+## Last word lost when the audio stops right after it
+
+Seen with one-word recordings (Speech Commands, 1,022 clips of one second):
+60 % came back empty. With half a second of silence after the audio, 33 %
+did; more silence, or silence before the word, changed nothing (see
+[accuracy.md](accuracy.md)).
+
+**Handling:** `trailing_silence` (default 0.5 s) is sent after the last
+audio, before the end marker. It costs about 0.04 s. Nothing is added when
+no audio was sent.
+
 ## Cancel or deadline while a system call holds the session
 
 A cancel or the deadline closes the session's sockets, which ends any read
@@ -82,7 +109,8 @@ session thread held in a slow callback.
 | `down_ready_timeout` | 5 s | How long `/down` may stay silent once audio flows |
 | `timeout` | none | Deadline for the whole session |
 | `fallback_profiles` | none | Request profiles tried in order when the service rejects the one before |
-| `read_timeout` | 18 s | Longest silence on a connection |
+| `read_timeout` | 18 s | Longest silence on a connection (on `/up` after the upload: on both connections) |
+| `trailing_silence` | 0.5 s | Silence sent after the last audio; 0 disables |
 
 `Capture::attempts` counts the sessions started for one recognition and
 `Capture::retried_after` says why each earlier one was given up (failure

@@ -70,6 +70,12 @@ jobs:
           mkdir classes
           javac -d classes bindings/java/dev/alltech/gtscribe/*.java bindings/java/LiveTest.java
           java -Xcheck:jni -Djava.library.path=target/release -cp classes LiveTest tests/fixtures/public-jfk.pcm
+      - name: Live - .NET binding
+        shell: bash
+        run: |
+          dotnet build bindings/dotnet/LiveTest -c Release -o dotnet-out
+          cp target/release/gtscribe.dll dotnet-out/
+          dotnet dotnet-out/LiveTest.dll tests/fixtures/public-jfk.pcm
       - name: Footprint
         shell: bash
         run: ls -la target/release/*.exe target/release/*.dll

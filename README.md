@@ -52,6 +52,15 @@ try (Gtscribe.Session s = new Gtscribe.Session(text -> show(text))) {
 gts_recognize(pcm, len, 0, NULL, on_partial, NULL, &text, &error);
 ```
 
+**C# / .NET** — `bindings/dotnet/Gtscribe.cs` over the C library (first Windows run pending)
+
+```csharp
+using (var s = new Gtscribe.Session(text => Show(text))) {
+    s.Write(buffer, 0, n);
+    string text = s.Finish();
+}
+```
+
 **Web** — browsers cannot call the endpoint directly, so run the relay and
 use `gtscribe.js` (served by it); a Discourse component is in
 `discourse-gtscribe/`
@@ -64,6 +73,9 @@ Each partial **replaces** the previous one. If a session fails after
 partials were shown, the last partial was never confirmed: keep it on
 screen marked as such (the relay's error record carries it as `partial`).
 `HTTPS_PROXY` is honoured; TLS sessions are resumed between recognitions.
+Half a second of silence is sent after the last audio, because a word right
+before the end is otherwise often lost (`trailing_silence`,
+`--trailing-silence`).
 To start sending audio without waiting for the connections, open them when
 a recording becomes likely (say, when the microphone button is pressed):
 `gtscribe_core::preconnect`, `gts_preconnect` (C) or `Gtscribe.preconnect`
@@ -83,7 +95,8 @@ or 3 (and grammar) in C and Java, `--text-mode auto [--grammar]` in the CLI,
 `--punctuate [--grammar]` on the relay. Partial results get punctuation that
 settles instead of flickering: `gtscribe_auto::LivePunctuator` in Rust,
 `gts_live_*` in C, `Gtscribe.LivePunctuation` in Java; the CLI and the relay
-use it. The same modes undo capitals the recognizer puts inside sentences
+use it. Given the audio as it is spoken, it also uses pauses in the speech
+to place sentence ends and commas. The same modes undo capitals the recognizer puts inside sentences
 ("a cold Lucid indifference").
 
 ## Test

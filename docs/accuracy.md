@@ -1,7 +1,8 @@
 # Recognition accuracy
 
-Recognition is done by Google's servers; these numbers measure it and are
-not something the client can tune. They are word error rates (WER) after
+Recognition is done by Google's servers; these numbers measure it. The one
+thing the client turned out to control is silence after the last word (see
+Speech Commands below). They are word error rates (WER) after
 normalizing case, punctuation and number formatting on both sides.
 
 Reproduce with `gtscribe bench` and `gtscribe score`
@@ -34,9 +35,135 @@ The corpus is literary prose read aloud, which is harder for a
 voice-search recognizer than dictation or commands, so this is a
 conservative baseline rather than a best case.
 
+## FLEURS en_us test (read Wikipedia sentences)
+
+647 clips, 1.8 hours, sent at full speed, 4 December 2026; 0 failures.
+Raw results: [evidence/fleurs-en_us-test.jsonl](evidence/fleurs-en_us-test.jsonl);
+`scripts/prepare-fleurs.sh` converts the audio.
+
+| Group | Clips | Words | WER | Exactly right |
+|---|---|---|---|---|
+| female speakers | 412 | 9,422 | 9.34 % | 24.0 % |
+| male speakers | 235 | 5,262 | 10.76 % | 23.8 % |
+| **all** | **647** | **14,684** | **9.85 %** | **24.0 %** |
+
+The sentences are long and full of names, numbers and foreign words
+("mosasaurus", "chhappan bhog"), which is where most of the errors are.
+
+## EdAcc test (conversation, many accents)
+
+1,381 segments of two people talking, 2.2 hours, sent at full speed with 6
+sessions at once, 4 December 2026. Raw results:
+[evidence/edacc-test.jsonl](evidence/edacc-test.jsonl);
+`scripts/prepare-edacc.sh` fetches the audio. 8 segments failed; all were
+long (50 s to 6 min) and hit a client limit that has since been fixed (see
+[reliability.md](reliability.md)).
+
+| Accent (as labelled) | Clips | Words | WER |
+|---|---|---|---|
+| Chinese | 16 | 702 | 15.5 % |
+| French | 29 | 328 | 17.7 % |
+| Bulgarian | 4 | 105 | 21.9 % |
+| Latin American | 22 | 690 | 23.3 % |
+| Don't know | 23 | 540 | 23.7 % |
+| Indian English | 268 | 3,613 | 24.8 % |
+| Eastern European | 18 | 278 | 28.1 % |
+| Ghanaian English | 2 | 16 | 31.3 % |
+| Lithuanian | 140 | 2,210 | 34.2 % |
+| Spanish | 140 | 1,555 | 34.6 % |
+| Kenyan English | 251 | 3,845 | 36.7 % |
+| Mainstream US English | 85 | 1,080 | 37.2 % |
+| Catalan | 35 | 637 | 37.5 % |
+| Scottish English | 47 | 672 | 38.2 % |
+| Romanian | 28 | 489 | 40.5 % |
+| Nigerian English | 265 | 4,791 | 41.2 % |
+| **all** | **1,373** | **21,551** | **33.6 %** |
+
+Two thirds of the errors are words left out (4,919 of 7,234), not words
+heard wrong (2,019). The commonest are `i`, `yeah`, `the`, `you`, `and`,
+`it`, `so`, `that`, `like`: the recognizer cleans up repeated words, false
+starts and listener noises that the reference transcripts write down. So
+this number says more about how conversation is transcribed than about
+accents: US English speakers score no better than the others here. A group
+with few clips is one or two speakers.
+
+## Speech Commands (single words)
+
+One-second recordings of one word, by thousands of people on their own
+devices: 1,022 clips of ten words, sent at full speed, 4 December 2026; 0
+failures. Raw results:
+[evidence/speech-commands.jsonl](evidence/speech-commands.jsonl) and
+[evidence/speech-commands-no-trailing-silence.jsonl](evidence/speech-commands-no-trailing-silence.jsonl);
+`scripts/prepare-speech-commands.sh` converts the audio.
+
+| Word | Clips | Recognized, audio as it is | Recognized, with 0.5 s of silence after it |
+|---|---|---|---|
+| yes | 105 | 90.5 % | 97.1 % |
+| no | 102 | 71.6 % | 91.2 % |
+| right | 99 | 50.5 % | 85.9 % |
+| left | 103 | 55.3 % | 81.6 % |
+| stop | 103 | 49.5 % | 80.6 % |
+| down | 102 | 25.5 % | 61.8 % |
+| on | 99 | 13.1 % | 47.5 % |
+| go | 101 | 16.8 % | 45.5 % |
+| off | 101 | 14.9 % | 33.7 % |
+| up | 107 | 9.3 % | 25.2 % |
+| **all** | **1,022** | **39.8 %** | **65.0 %** |
+
+Almost every miss is an empty result, not a wrong word (9 wrong words in
+1,022). This is a voice-search recognizer: a bare "up" or "off" with no
+context is often not accepted as speech at all. For a fixed set of
+commands, expect to need a phrase ("turn it off") rather than one word.
+
+The 102 background-noise clips of the same set (no speech) all came back
+empty, with and without the added silence
+([evidence/speech-commands-no-speech.jsonl](evidence/speech-commands-no-speech.jsonl)).
+
+### Silence around the audio
+
+The recognizer drops a short utterance when the audio stops right after the
+last word. Measured on every fifth clip (204):
+
+| Audio sent | Recognized | Median time to result |
+|---|---|---|
+| as it is | 39.2 % | 0.32 s |
+| 0.5 s of silence before | 40.2 % | |
+| 0.3 s of silence after | 65.2 % | 0.37 s |
+| 0.5 s of silence after | 67.2 % | 0.37 s |
+| 1 s of silence after | 67.2 % | 0.37 s |
+| 2 s of silence after | 67.2 % | 0.41 s |
+| 3 s of silence after | 67.2 % | 0.62 s |
+| 0.5 s before and 1 s after | 68.1 % | |
+
+Raw results:
+[evidence/speech-commands-padding.jsonl](evidence/speech-commands-padding.jsonl).
+So the client now sends 0.5 s of silence after the last audio by default
+(`trailing_silence`). On sentences it changes nothing: the 200-clip
+LibriSpeech subset below scored 6.54 % without it and 6.45 % with it.
+
+## Volume
+
+Every 13th LibriSpeech test-clean clip (200 clips, all 40 speakers) at
+other levels, made with `scripts/make-variants.sh`:
+
+| Level | WER | Exactly right |
+|---|---|---|
+| +10 dB | 6.71 % | 41.5 % |
+| as recorded | 6.54 % | 41.2 % |
+| −10 dB | 6.74 % | 41.0 % |
+| −20 dB | 6.79 % | 42.0 % |
+| −30 dB | 6.91 % | 41.0 % |
+| −40 dB | 6.81 % | 43.5 % |
+| −50 dB | 9.34 % | 29.6 % |
+
+Level does not matter until the recording is 50 dB down, where only a few
+of the 16 bits are left. No gain control is needed in the client.
+
 ## Not measured yet
 
+- Noise, a second talker, speed, telephone and codec quality, echo (the
+  recordings are made; the runs are in progress)
+- LibriSpeech test-other
 - Real-time (paced) sending compared with full speed
-- Accents, noise, phone-quality audio, fast and slow speech
-- Conversational speech, numbers, dates, names, commands
-- Other locales
+- Numbers, dates and names as a category of their own
+- Other locales with speech in that language

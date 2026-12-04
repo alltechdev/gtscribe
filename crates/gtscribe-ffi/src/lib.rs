@@ -14,6 +14,7 @@ pub struct GtsOptions {
     pub proxy: *const c_char,
     pub locale: *const c_char,
     pub profile: *const c_char,
+    pub trailing_silence_seconds: c_double,
 }
 
 const OK: c_int = 0;
@@ -83,6 +84,14 @@ unsafe fn options(o: *const GtsOptions) -> Result<Options, String> {
     if o.timeout_seconds > 0.0 {
         out.timeout = Some(Duration::from_secs_f64(o.timeout_seconds));
     }
+    if o.trailing_silence_seconds.is_nan() || o.trailing_silence_seconds > 30.0 {
+        return Err("trailing_silence_seconds must be at most 30".into());
+    }
+    if o.trailing_silence_seconds < 0.0 {
+        out.trailing_silence = Duration::ZERO;
+    } else if o.trailing_silence_seconds > 0.0 {
+        out.trailing_silence = Duration::from_secs_f64(o.trailing_silence_seconds);
+    }
     if !o.proxy.is_null() {
         let p = CStr::from_ptr(o.proxy).to_str().map_err(|_| "proxy is not valid UTF-8".to_string())?;
         out.proxy = if p.is_empty() { Proxy::Direct } else { Proxy::Url(p.to_owned()) };
@@ -132,6 +141,7 @@ pub extern "C" fn gts_options_default() -> GtsOptions {
         proxy: std::ptr::null(),
         locale: std::ptr::null(),
         profile: std::ptr::null(),
+        trailing_silence_seconds: 0.0,
     }
 }
 

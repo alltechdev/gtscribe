@@ -58,6 +58,10 @@ typedef struct gts_options {
    * An invalid profile fails with GTS_ERR_ARGUMENT before any connection.
    * See docs/api-drift.md for when to use it. */
   const char *profile;
+  /* Silence sent after the last audio, in seconds: a word right before the
+   * end is otherwise often lost. 0 = the default (0.5); negative = none;
+   * at most 30. */
+  double trailing_silence_seconds;
 } gts_options;
 
 gts_options gts_options_default(void);

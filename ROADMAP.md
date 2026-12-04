@@ -224,6 +224,8 @@ ended with HTTP 500 on `/up`. A user would have lost everything they said.
 | [x] | No audio at all (header + end marker only): completes with empty text | L `live_no_audio_at_all` |
 | [x] | Very short audio (20, 100, 300 ms cut from speech): completes, empty text | L `live_very_short_audio` |
 | [x] | 33 s and 66 s of continuous audio, real time and at full speed: complete transcripts (one word heard differently at a splice; that is recognition, not transport) | CLI `transcribe --paced` on 3× and 6× the fixture; L `live_longer_than_30_and_60_seconds` |
+| [x] | Recordings of 130 s and 199 s at full speed: complete (26 s and 69 s). Before the fix every recognition that needed more than 18 s failed: the answer on `/up` comes only when the service has worked through the audio. The wait now goes on while `/down` delivers | E `answer_on_up_may_take_longer_than_the_read_timeout_while_results_arrive`, `silence_on_both_connections_still_times_out`; CLI `transcribe` on EdAcc C34A-03312 and C25A-00888 |
+| [x] | One-word recordings: 60 % came back empty when the audio stopped right after the word; 0.5 s of silence is now sent after the last audio (35 % empty) | E `trailing_silence_follows_the_last_audio`, `no_trailing_silence_without_audio`, `trailing_silence_is_replayed_once_after_a_dropped_start`; `bench` on Speech Commands |
 | [x] | 8 s of silence between two utterances: both transcribed, session stays open | L `live_long_silence_in_the_middle_of_speech` |
 | [x] | Several sessions in parallel | Java `LiveTest` (4 at once); `bench` runs 8 at once |
 | [x] | 60 sessions back to back (30 with retry off: 0 dropped; 30 with retry on) | L `live_many_sessions_back_to_back` |
@@ -236,8 +238,10 @@ ended with HTTP 500 on `/up`. A user would have lost everything they said.
 Recognition quality is measured, per category, as word error rate against
 reference transcripts, with every transcript retained as evidence.
 
-- [ ] Corpus assembled from public, licensed recordings with reference text,
-      covering as many variables as possible:
+- [~] Corpus assembled from public, licensed recordings with reference text,
+      covering as many variables as possible (so far: LibriSpeech clean and
+      other, FLEURS, EdAcc, Speech Commands, and 32 generated conditions of
+      a 200-clip subset; `scripts/prepare-*.sh`, `scripts/make-variants.sh`):
   - speakers: many voices, male/female, age range
   - accents: US, UK, Australian, Indian, non-native English
   - speed: slow, normal, fast
@@ -255,8 +259,24 @@ reference transcripts, with every transcript retained as evidence.
 - [x] Baseline on the full LibriSpeech test-clean set, live: 2,620 clips,
       40 speakers, 5.4 h, **6.37 % WER**, 0 failed sessions. By speaker 2.1 %
       to 11.0 %. Report and raw results in [docs/accuracy.md](docs/accuracy.md)
-- [ ] Client-side improvements measured against the baseline (level
-      normalization, chunk size, pacing) and kept only when they help
+- [x] FLEURS en_us test (read Wikipedia sentences): 647 clips, **9.85 %
+      WER**, 0 failures
+- [x] EdAcc test (conversation, 16 accent groups): 1,373 segments, **33.6 %
+      WER**, two thirds of it words left out (fillers, repeats, false
+      starts that the references keep); 8 long segments failed and exposed
+      a client limit, fixed (section 2 and docs/reliability.md)
+- [x] Speech Commands (single words, 1,022 clips): 39.8 % recognized as
+      sent, **65.0 %** with 0.5 s of silence after the audio; 102 no-speech
+      clips all empty
+- [x] Client-side improvement kept: `trailing_silence` (default 0.5 s),
+      chosen from 0.3 to 3 s measured on 204 clips; no change on sentences
+      (6.54 → 6.45 % on 200 LibriSpeech clips)
+- [x] Volume from +10 to −50 dB on 200 clips: flat (6.5 to 6.9 %) down to
+      −40 dB, 9.3 % at −50 dB, so no level normalization in the client
+- [~] Noise, second talker, speed, telephone, codecs, echo (5,000 clips made
+      with `scripts/make-variants.sh`) and LibriSpeech test-other: runs in
+      progress
+- [ ] Chunk size and pacing measured against the baseline
 - [x] Locale is honoured, probed live with the same English clip: `en_US`
       exact; `en_GB` and `en_AU` differ by one word; `en_IN` drops several;
       `es_ES` returns Spanish words; `fr_FR` returns nothing; an unknown
@@ -301,7 +321,7 @@ Must run on low-end phones and old desktops, so it is tiered:
       Details and the variants tried in [docs/text-quality.md](docs/text-quality.md)
 - [~] Commas: precision now 72 % (category set) and 63 % (held-out), recall
       still low (47 % and 30 %); lists mostly get none (1 of 11)
-- [~] Use pauses between words from live partial timing as a sentence-end
+- [x] Use pauses between words from live partial timing as a sentence-end
       signal (not available to text-only models). Data: the `pauses`
       workflow sends LibriSpeech utterances with punctuated references
       (LibriSpeech-PC) at recording speed and records every partial with
@@ -309,8 +329,13 @@ Must run on low-end phones and old desktops, so it is tiered:
       `PauseDetector`, `LivePunctuator::pause` and fitted `PauseWeights`:
       on 200 held-out live utterances (run 47417318134) sentence end F1
       70.5 → 81.0 %, comma F1 11.7 → 41.3 %, exact 22.5 → 27.5 %. The CLI
-      runs the detector in auto mode (stdin or `--paced`); still to do: the
-      relay and the C and Java bindings
+      runs the detector in auto mode (stdin or `--paced`). The relay does
+      with `--punctuate` when audio arrives as it is spoken (live test
+      `live_punctuation_uses_pauses_when_audio_arrives_as_spoken`: comma
+      after "Americans" on JFK). C: `gts_live_audio`; Java:
+      `LivePunctuation.audio`; both checked in their test programs with a
+      synthetic pause and a control without it; the Android sample app
+      feeds its microphone audio (builds; not run on a device)
 - [x] Punctuation test set by category (statements, questions, lists,
       numbers, names, slang, contractions, fragments): the 154 cases in 16
       categories of `tests/fixtures/punctuation-cases.tsv`, results in
@@ -373,12 +398,12 @@ Must run on low-end phones and old desktops, so it is tiered:
       (`docs/text-quality.md`). Used by the relay (`--punctuate`) and the
       CLI (`--text-mode auto`); relay test
       `punctuated_partials_settle_instead_of_flickering`
-- [~] Settling punctuation for partials in the C (`gts_live_new`,
+- [x] Settling punctuation for partials in the C (`gts_live_new`,
       `gts_live_partial`, `gts_live_finish`, `gts_live_free`) and Java
       (`Gtscribe.LivePunctuation`) interfaces; the Android sample app uses
       it. Run offline here (C unit tests and a C program on the static
-      library; Java under `-Xcheck:jni`); checks added to both live test
-      programs, first CI run pending
+      library; Java under `-Xcheck:jni`); the checks in both live test
+      programs pass on Linux
 - [x] Numbers written with `.`, `,` or `:` (`3.50`, `3,000`, `6:00`) no
       longer make a transcript count as already punctuated (17 of the 2,620
       LibriSpeech transcripts were only capitalized because of one);
@@ -506,7 +531,10 @@ Verified live on Linux with the release binary, 2026-12-04:
       x86_64 API 30 emulator, the app's self-test (`Gtscribe.recognize` on
       the bundled recording) PASSED in 3.9 s with the exact transcript
 - [ ] Sample app on a real phone (microphone path)
-- [ ] C# / .NET wrapper over the C ABI — live on Windows
+- [~] C# / .NET wrapper over the C ABI (`bindings/dotnet/Gtscribe.cs`,
+      live test program `bindings/dotnet/LiveTest`): written, not compiled
+      here (no .NET on the dev machine); the Windows job builds and runs it,
+      first run pending
 
 ## 8. Web
 
