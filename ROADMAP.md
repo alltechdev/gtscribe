@@ -333,12 +333,14 @@ Must run on low-end phones and old desktops, so it is tiered:
 - [x] Incremental punctuation for partials without flicker
       (`gtscribe_auto::LivePunctuator`: marks wait for four following words
       and are not taken back while the words stay). Retractions on 52,400
-      simulated partials: 50,970 → 10; on the real JFK partials: 21 → 0
+      simulated partials: 50,970 → 0; on the real JFK partials: 21 → 0
       (`docs/text-quality.md`). Used by the relay (`--punctuate`) and the
       CLI (`--text-mode auto`); relay test
       `punctuated_partials_settle_instead_of_flickering`
-- [ ] Numbers written with `,` or `:` (`3,000`, `6:00`) make a transcript
-      count as already punctuated, so it is only capitalized
+- [x] Numbers written with `.`, `,` or `:` (`3.50`, `3,000`, `6:00`) no
+      longer make a transcript count as already punctuated (17 of the 2,620
+      LibriSpeech transcripts were only capitalized because of one);
+      `numbers_with_commas_or_colons_are_not_punctuation`
 - [x] Results committed (`docs/text-quality.md`): small model, 154 cases,
       68% exactly right, sentence ends 94% precision / 91% recall, question
       marks 93 / 83, commas 60 / 27. Weak on commas, lists, long dictation

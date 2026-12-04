@@ -73,8 +73,8 @@ there, unchanged and not last, in the next partial, without that mark.
 | Sequences | Partials | Retractions, every partial punctuated | Retractions, live |
 |---|---|---|---|
 | JFK, real partials | 43 | 21 | 0 |
-| LibriSpeech, one utterance each (2,620) | 52,400 | 50,970 | 10 |
-| LibriSpeech, four utterances in a row (655) | 52,400 | 54,819 | 53 |
+| LibriSpeech, one utterance each (2,620) | 52,400 | 50,970 | 0 |
+| LibriSpeech, four utterances in a row (655) | 52,400 | 54,819 | 0 |
 | Punctuation cases, several sentences (46) | 587 | 554 | 2 |
 
 The cost is that marks appear a few words late. Of the marks shown in the
@@ -84,6 +84,7 @@ three, five or six words was also measured (`-- 2 3 4 5 6`): fewer words
 gave more such disagreements (13 % with two), more words gave more
 retractions on long dictation and no better marks.
 
-The remaining retractions are almost all one case: the recognizer writes a
-number as `3,000` or `6:00`, the text then counts as already punctuated, and
-both the live and the final formatter only capitalize it.
+A number written as `3,000`, `3.50` or `6:00` is not punctuation: before
+this was handled, such a transcript counted as already punctuated and was
+only capitalized, and it caused all the remaining retractions (10 and 53 in
+the LibriSpeech rows; 17 of the 2,620 transcripts contain one).

@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 /// words in the same order; otherwise the capitalized text is returned.
 pub fn auto_format(raw: &str) -> String {
     let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
-    if raw.contains(['.', '?', '!', ',', ';', ':', '\n']) || gtscribe_text::has_protected_span(raw) {
+    if left_alone(raw) {
         return plain;
     }
     let punctuated = model().punctuate(raw);
@@ -20,6 +20,24 @@ pub fn auto_format(raw: &str) -> String {
     } else {
         plain
     }
+}
+
+/// True if the text is only capitalized, not punctuated: the recognizer
+/// already punctuated it, or it holds inline code, a URL or an email
+/// address. Numbers do not count: a `.`, `,` or `:` between two digits
+/// (`3.50`, `3,000`, `6:00`) is part of the number.
+fn left_alone(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    let in_number = |i: usize| i > 0 && b[i - 1].is_ascii_digit() && b.get(i + 1).is_some_and(u8::is_ascii_digit);
+    let mut without_numbers = String::with_capacity(raw.len());
+    for (i, c) in raw.char_indices() {
+        match c {
+            '.' | ',' | ':' if in_number(i) => {}
+            '.' | '?' | '!' | ';' | ',' | ':' | '\n' => return true,
+            c => without_numbers.push(c),
+        }
+    }
+    gtscribe_text::has_protected_span(&without_numbers)
 }
 
 /// Interjections that are always set off when they open a sentence.
@@ -116,7 +134,7 @@ impl LivePunctuator {
     pub fn partial(&mut self, raw: &str) -> String {
         use gtscribe_punct::Mark;
         let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
-        if raw.contains(['.', '?', '!', ',', ';', ':', '\n']) || gtscribe_text::has_protected_span(raw) {
+        if left_alone(raw) {
             self.words.clear();
             self.marks.clear();
             return plain;
@@ -181,6 +199,22 @@ mod tests {
     }
 
     #[test]
+    fn numbers_with_commas_or_colons_are_not_punctuation() {
+        assert_eq!(auto_format("it costs 3,000 dollars i think we should wait"), "It costs 3,000 dollars. I think we should wait.");
+        assert_eq!(word_signature(&auto_format("the train leaves at 6:00 do you want to come")), word_signature("the train leaves at 6:00 do you want to come"));
+        assert!(auto_format("the train leaves at 6:00 do you want to come").ends_with('?'));
+        let decimal = auto_format("it costs 3.50 today i think");
+        assert!(decimal.starts_with("It costs 3.50 today") && decimal.ends_with('.'), "{decimal}");
+        for punctuated in ["hello, world", "note: buy milk", "wait, 3,000", "1, 2 and 3", "a:b", "go to www.example.com now"] {
+            assert_eq!(auto_format(punctuated), gtscribe_text::format(punctuated, gtscribe_text::Format::default()), "{punctuated}");
+        }
+        assert!(!super::left_alone("3,000 and 6:00 and 12:30:45 and 3.50 and 1.2.3"));
+        for alone in [",3", "3,", "3, 4", "3.", "x@y.com", "`a`"] {
+            assert!(super::left_alone(alone), "{alone}");
+        }
+    }
+
+    #[test]
     fn interjections_are_set_off() {
         use super::interjection_commas as f;
         assert_eq!(f("Yeah I'm gonna head out now."), "Yeah, I'm gonna head out now.");
@@ -192,7 +226,7 @@ mod tests {
 
     #[test]
     fn leaves_structured_or_punctuated_text_to_the_formatter() {
-        for raw in ["hello. how are you", "mail me at john@example.com today", "open www.example.com now", "it costs 3.50 today", "line one\nline two", "use `git push` now"] {
+        for raw in ["hello. how are you", "mail me at john@example.com today", "open www.example.com now", "line one\nline two", "use `git push` now"] {
             let out = auto_format(raw);
             assert_eq!(out, gtscribe_text::format(raw, gtscribe_text::Format::default()), "{raw}");
         }
