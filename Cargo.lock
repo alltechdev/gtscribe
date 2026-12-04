@@ -142,12 +142,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gtscribe-auto"
+version = "0.1.0"
+dependencies = [
+ "gtscribe-punct",
+ "gtscribe-text",
+]
+
+[[package]]
 name = "gtscribe-cli"
 version = "0.1.0"
 dependencies = [
  "ctrlc",
+ "gtscribe-auto",
  "gtscribe-core",
- "gtscribe-punct",
  "gtscribe-text",
  "serde_json",
 ]
@@ -167,8 +175,8 @@ dependencies = [
 name = "gtscribe-ffi"
 version = "0.1.0"
 dependencies = [
+ "gtscribe-auto",
  "gtscribe-core",
- "gtscribe-punct",
  "gtscribe-text",
 ]
 
@@ -176,8 +184,8 @@ dependencies = [
 name = "gtscribe-jni"
 version = "0.1.0"
 dependencies = [
+ "gtscribe-auto",
  "gtscribe-core",
- "gtscribe-punct",
  "gtscribe-text",
  "jni",
 ]
@@ -190,6 +198,7 @@ version = "0.1.0"
 name = "gtscribe-server"
 version = "0.1.0"
 dependencies = [
+ "gtscribe-auto",
  "gtscribe-core",
  "gtscribe-text",
  "serde_json",
