@@ -9,11 +9,20 @@ use std::sync::OnceLock;
 /// punctuated result is used only if it contains exactly the recognized
 /// words in the same order; otherwise the capitalized text is returned.
 pub fn auto_format(raw: &str) -> String {
+    auto_format_timed(raw, &[])
+}
+
+/// [`auto_format`] for live speech: `pauses` holds the silence in seconds
+/// after each whitespace-separated word of `raw` (0 for none or unknown;
+/// it may be shorter than the text), from [`LivePunctuator::pause`] or the
+/// application's own timing. A pause makes a sentence end or a comma after
+/// that word more likely.
+pub fn auto_format_timed(raw: &str, pauses: &[f32]) -> String {
     let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
     if left_alone(raw) {
         return plain;
     }
-    let punctuated = model().punctuate(raw);
+    let punctuated = model().punctuate_timed(raw, Some(pauses));
     let formatted = interjection_commas(&gtscribe_text::format(&punctuated, gtscribe_text::Format::default()));
     if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
         formatted
@@ -110,6 +119,8 @@ pub const LIVE_HOLD_WORDS: usize = 4;
 pub struct LivePunctuator {
     words: Vec<String>,
     marks: Vec<gtscribe_punct::Mark>,
+    /// Silence in seconds after each of `words`.
+    pauses: Vec<f32>,
     hold: usize,
 }
 
@@ -127,7 +138,17 @@ impl LivePunctuator {
     /// Hold back marks on the last `hold` words instead of
     /// [`LIVE_HOLD_WORDS`] (at least 1).
     pub fn with_hold(hold: usize) -> Self {
-        LivePunctuator { words: Vec::new(), marks: Vec::new(), hold: hold.max(1) }
+        LivePunctuator { words: Vec::new(), marks: Vec::new(), pauses: Vec::new(), hold: hold.max(1) }
+    }
+
+    /// The speaker paused for `seconds` and has gone on: the pause follows
+    /// the last word of the latest partial result. Call it when
+    /// `gtscribe_core::PauseDetector` reports a pause, fed the same audio
+    /// as the session.
+    pub fn pause(&mut self, seconds: f32) {
+        if let Some(last) = self.pauses.last_mut() {
+            *last = last.max(seconds);
+        }
     }
 
     /// Text to show for this partial result.
@@ -137,6 +158,7 @@ impl LivePunctuator {
         if left_alone(raw) {
             self.words.clear();
             self.marks.clear();
+            self.pauses.clear();
             return plain;
         }
         let words: Vec<String> = raw.split_whitespace().map(str::to_lowercase).collect();
@@ -144,10 +166,13 @@ impl LivePunctuator {
         // only while words 0..=i+1 are unchanged.
         let same = self.words.iter().zip(&words).take_while(|(a, b)| a == b).count();
         self.marks.truncate(same.saturating_sub(1));
+        // A pause stays with its word while the words up to it are kept.
+        self.pauses.truncate(same);
+        self.pauses.resize(words.len(), 0.0);
         let settled = words.len().saturating_sub(self.hold);
         if settled > self.marks.len() {
             let refs: Vec<&str> = words.iter().map(String::as_str).collect();
-            let predicted = model().predict(&refs);
+            let predicted = model().predict_timed(&refs, Some(&self.pauses));
             self.marks.extend_from_slice(&predicted[self.marks.len()..settled]);
         }
         self.words = words;
@@ -172,12 +197,18 @@ impl LivePunctuator {
         }
     }
 
-    /// Text to show for the final result ([`auto_format`]); the punctuator
-    /// is then ready for the next utterance.
+    /// Text to show for the final result ([`auto_format_timed`] with the
+    /// pauses reported so far); the punctuator is then ready for the next
+    /// utterance.
     pub fn finish(&mut self, raw: &str) -> String {
+        // Pauses carry over to the final text as far as its words are the
+        // same as the last partial's.
+        let same = self.words.iter().zip(raw.split_whitespace()).take_while(|(a, b)| **a == b.to_lowercase()).count();
+        let pauses: Vec<f32> = self.pauses[..same].to_vec();
         self.words.clear();
         self.marks.clear();
-        auto_format(raw)
+        self.pauses.clear();
+        auto_format_timed(raw, &pauses)
     }
 }
 
@@ -337,5 +368,29 @@ mod tests {
             let raw = words.join(" ");
             assert_eq!(word_signature(&auto_format(&raw)), word_signature(&raw), "{raw}");
         }
+    }
+
+    #[test]
+    fn pauses_follow_their_word_through_revisions_and_into_the_final_text() {
+        let mut live = LivePunctuator::new();
+        live.pause(1.0); // nothing recognized yet: ignored
+        live.partial("so my fellow");
+        live.pause(0.3);
+        live.partial("so my fellow americans");
+        live.pause(1.2);
+        live.pause(0.5); // the longer of two reports for the same word
+        assert_eq!(live.pauses, [0.0, 0.0, 0.3, 1.2]);
+        live.partial("so my fellow americans ask not");
+        assert_eq!(live.pauses, [0.0, 0.0, 0.3, 1.2, 0.0, 0.0]);
+        // The recognizer revises "fellow": pauses from there on go.
+        live.partial("so my fellows americans ask");
+        assert_eq!(live.pauses, [0.0, 0.0, 0.0, 0.0, 0.0]);
+        live.pause(0.8);
+        let done = live.finish("so my fellows americans ask what");
+        assert!(live.pauses.is_empty() && live.words.is_empty());
+        assert_eq!(word_signature(&done), word_signature("so my fellows americans ask what"));
+        // With no pauses the final text is exactly auto_format's.
+        assert_eq!(LivePunctuator::new().finish("what time is it i think we should leave now"), auto_format("what time is it i think we should leave now"));
+        assert_eq!(super::auto_format_timed("what time is it i think we should leave now", &[]), auto_format("what time is it i think we should leave now"));
     }
 }

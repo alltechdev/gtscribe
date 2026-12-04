@@ -470,13 +470,19 @@ impl Model {
     /// Add punctuation to unpunctuated text and capitalize sentence starts.
     /// Words are kept exactly as given, apart from that capital letter.
     pub fn punctuate(&self, text: &str) -> String {
+        self.punctuate_timed(text, None)
+    }
+
+    /// As [`Model::punctuate`], with the silence in seconds after each
+    /// whitespace-separated word, as for [`Model::predict_timed`].
+    pub fn punctuate_timed(&self, text: &str, pauses: Option<&[f32]>) -> String {
         let original: Vec<&str> = text.split_whitespace().collect();
         if original.is_empty() {
             return String::new();
         }
         let lower: Vec<String> = original.iter().map(|w| w.to_lowercase()).collect();
         let refs: Vec<&str> = lower.iter().map(String::as_str).collect();
-        let marks = self.predict(&refs);
+        let marks = self.predict_timed(&refs, pauses);
         let mut out = String::with_capacity(text.len() + original.len() / 4 + 2);
         let mut sentence_start = true;
         for (word, mark) in original.iter().zip(marks) {
