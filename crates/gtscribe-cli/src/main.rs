@@ -399,39 +399,12 @@ fn transcribe(args: &[String]) -> ExitCode {
                 text_fields(&t.text, mode, identifier, grammar)
             };
             let confidence = t.confidence().map_or(String::new(), |c| format!(", \"confidence\": {c:.3}"));
-            let detail = if details { format!(", \"segments\": {}", segments_json(&t)) } else { String::new() };
+            let detail = if details { format!(", \"segments\": {}", t.segments_json()) } else { String::new() };
             println!("{{\"type\": \"final\", {time}{used}\"channel\": \"{}\", {fields}{confidence}{detail}}}", t.channel.as_str());
             ExitCode::SUCCESS
         }
         Err(e) => fail(&e),
     }
-}
-
-/// The segments of a transcript as JSON: start and end in seconds of audio,
-/// confidence, text and the other readings (text and confidence).
-fn segments_json(t: &gtscribe_core::Transcript) -> String {
-    let seconds = |d: Option<Duration>| d.map_or("null".to_owned(), |d| format!("{:.2}", d.as_secs_f64()));
-    let number = |c: Option<f32>| c.map_or("null".to_owned(), |c| format!("{c:.3}"));
-    let items: Vec<String> = t
-        .segments
-        .iter()
-        .map(|s| {
-            let others: Vec<String> = s
-                .alternatives
-                .iter()
-                .map(|a| format!("{{\"text\": {}, \"confidence\": {}}}", json_str(&a.text), number(a.confidence)))
-                .collect();
-            format!(
-                "{{\"start_s\": {}, \"end_s\": {}, \"confidence\": {}, \"text\": {}, \"alternatives\": [{}]}}",
-                seconds(s.start),
-                seconds(s.end),
-                number(s.confidence),
-                json_str(&s.text),
-                others.join(", ")
-            )
-        })
-        .collect();
-    format!("[{}]", items.join(", "))
 }
 
 fn bench(args: &[String]) -> ExitCode {
@@ -560,7 +533,7 @@ fn bench(args: &[String]) -> ExitCode {
                 match &result {
                     Ok(t) => {
                         if keep_segments {
-                            line.push_str(&format!(", \"segments\": {}", segments_json(&t)));
+                            line.push_str(&format!(", \"segments\": {}", t.segments_json()));
                         }
                         line.push_str(&format!(", \"channel\": \"{}\", \"text\": {}}}", t.channel.as_str(), json_str(&t.text)))
                     }

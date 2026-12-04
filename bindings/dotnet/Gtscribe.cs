@@ -58,6 +58,23 @@ namespace Gtscribe
             }
         }
 
+        /// <summary>
+        /// As Recognize, returning the whole result as a JSON object: text, confidence (0 to 1),
+        /// channel, and segments (start_s, end_s, confidence, text, alternatives). A segment is one
+        /// stretch of speech between pauses. System.Text.Json reads it.
+        /// </summary>
+        public static string RecognizeDetails(byte[] pcm, Options options = null, Action<string> onPartial = null, bool paced = false)
+        {
+            if (pcm == null) throw new ArgumentNullException(nameof(pcm));
+            using (var native = new NativeOptions(options))
+            {
+                Native.PartialCallback callback = Native.Wrap(onPartial);
+                int code = Native.gts_recognize_details(pcm, (UIntPtr)pcm.Length, paced ? 1 : 0, ref native.Value, callback, IntPtr.Zero, out IntPtr json, out IntPtr error);
+                GC.KeepAlive(callback);
+                return Native.Result(code, json, error);
+            }
+        }
+
         /// <summary>Open the connections ahead of the next session (for example when the microphone button is pressed).</summary>
         public static void Preconnect(Options options = null)
         {
@@ -158,6 +175,16 @@ namespace Gtscribe
             }
         }
 
+        /// <summary>As Finish, returning the whole result as JSON (see Recognizer.RecognizeDetails).</summary>
+        public string FinishDetails()
+        {
+            lock (gate)
+            {
+                int code = Native.gts_session_finish_details(Handle(), out IntPtr json, out IntPtr error);
+                return Native.Result(code, json, error);
+            }
+        }
+
         /// <summary>Stop now; may be called from any thread, also while Finish waits.</summary>
         public void Cancel()
         {
@@ -223,6 +250,8 @@ namespace Gtscribe
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern GtsOptions gts_options_default();
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_version();
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern int gts_recognize(byte[] pcm, UIntPtr len, int paced, ref GtsOptions options, PartialCallback onPartial, IntPtr user, out IntPtr text, out IntPtr error);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern int gts_recognize_details(byte[] pcm, UIntPtr len, int paced, ref GtsOptions options, PartialCallback onPartial, IntPtr user, out IntPtr json, out IntPtr error);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern int gts_session_finish_details(IntPtr session, out IntPtr json, out IntPtr error);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern int gts_preconnect(ref GtsOptions options, out IntPtr error);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_session_start(ref GtsOptions options, PartialCallback onPartial, IntPtr user, out IntPtr error);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern int gts_session_write(IntPtr session, IntPtr pcm, UIntPtr len, out IntPtr error);

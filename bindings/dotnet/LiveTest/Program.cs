@@ -45,6 +45,23 @@ static class Program
         Check(text == Expected, "one-shot text");
         Check(partials.Count > 0 && Expected.StartsWith(partials[0].Split(' ')[0], StringComparison.OrdinalIgnoreCase), "partials delivered (" + partials.Count + ")");
 
+        // The whole result as JSON.
+        string details = Recognizer.RecognizeDetails(pcm);
+        Check(details.StartsWith("{\"text\": \"and so my fellow Americans ask not"), "details: text first");
+        Check(details.Contains("\"confidence\": 0.") && details.Contains("\"segments\": [{\"start_s\": 0.")
+            && details.Contains("\"alternatives\": [{\"text\": \""), "details: confidence, segment times and other readings");
+        using (var json = System.Text.Json.JsonDocument.Parse(details))
+        {
+            var root = json.RootElement;
+            Check(root.GetProperty("text").GetString() == Expected && root.GetProperty("segments").GetArrayLength() >= 2
+                && root.GetProperty("confidence").GetDouble() > 0.5, "details: valid JSON");
+        }
+        using (var s = new Session())
+        {
+            s.Write(pcm, 0, pcm.Length);
+            Check(s.FinishDetails().Contains("\"segments\": [{"), "details: session finish");
+        }
+
         // A throwing callback must not break the call.
         Check(Recognizer.Recognize(pcm, null, p => throw new InvalidOperationException("x")) == Expected, "callback exception is contained");
 

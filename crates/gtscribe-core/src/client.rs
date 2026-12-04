@@ -79,6 +79,68 @@ impl Transcript {
     }
 }
 
+/// `s` as a JSON string, quotes included.
+pub fn json_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+impl Transcript {
+    /// The segments as a JSON array: `start_s` and `end_s` in seconds of
+    /// audio, `confidence`, `text` and `alternatives` (`text`,
+    /// `confidence`); `null` for what the service did not give.
+    pub fn segments_json(&self) -> String {
+        let seconds = |d: Option<Duration>| d.map_or("null".to_owned(), |d| format!("{:.2}", d.as_secs_f64()));
+        let number = |c: Option<f32>| c.map_or("null".to_owned(), |c| format!("{c:.3}"));
+        let items: Vec<String> = self
+            .segments
+            .iter()
+            .map(|s| {
+                let others: Vec<String> = s
+                    .alternatives
+                    .iter()
+                    .map(|a| format!("{{\"text\": {}, \"confidence\": {}}}", json_string(&a.text), number(a.confidence)))
+                    .collect();
+                format!(
+                    "{{\"start_s\": {}, \"end_s\": {}, \"confidence\": {}, \"text\": {}, \"alternatives\": [{}]}}",
+                    seconds(s.start),
+                    seconds(s.end),
+                    number(s.confidence),
+                    json_string(&s.text),
+                    others.join(", ")
+                )
+            })
+            .collect();
+        format!("[{}]", items.join(", "))
+    }
+
+    /// The whole result as one JSON object: `text`, `confidence` (or
+    /// `null`), `channel` and `segments` (as [`Transcript::segments_json`]).
+    /// This is what the C, Java and .NET interfaces return as "details".
+    pub fn to_json(&self) -> String {
+        format!(
+            "{{\"text\": {}, \"confidence\": {}, \"channel\": \"{}\", \"segments\": {}}}",
+            json_string(&self.text),
+            self.confidence().map_or("null".to_owned(), |c| format!("{c:.3}")),
+            self.channel.as_str(),
+            self.segments_json()
+        )
+    }
+}
+
 /// A raw record of one session, for diagnosing a change in the service.
 /// The byte buffers are capped at [`Capture::LIMIT`] each.
 #[derive(Debug, Default, Clone)]

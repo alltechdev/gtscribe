@@ -556,3 +556,34 @@ fn pauses_and_confidence_come_from_the_segments() {
     let untimed = Transcript { segments: vec![Segment { text: "a b".into(), ..Segment::default() }, Segment { text: "c".into(), ..Segment::default() }], ..plain };
     assert_eq!(untimed.pauses(), [0.0, 0.0, 0.0]);
 }
+
+#[test]
+fn result_as_json() {
+    use gtscribe_core::wire::{Alternative, Segment};
+    use gtscribe_core::{json_string, Channel, Transcript};
+    use std::time::Duration;
+    assert_eq!(json_string("a \"b\" \\ \n\t\u{1} é"), "\"a \\\"b\\\" \\\\ \\n\\t\\u0001 é\"");
+    let t = Transcript {
+        text: "hello \"there\"".into(),
+        channel: Channel::Down,
+        profile: 0,
+        segments: vec![
+            Segment {
+                text: "hello \"there\"".into(),
+                start: Some(Duration::from_millis(170)),
+                end: Some(Duration::from_millis(2690)),
+                confidence: Some(0.5),
+                alternatives: vec![Alternative { text: "hallo".into(), confidence: None }],
+            },
+            Segment { text: "x".into(), ..Segment::default() },
+        ],
+    };
+    assert_eq!(
+        t.to_json(),
+        "{\"text\": \"hello \\\"there\\\"\", \"confidence\": 0.500, \"channel\": \"down\", \"segments\": [\
+         {\"start_s\": 0.17, \"end_s\": 2.69, \"confidence\": 0.500, \"text\": \"hello \\\"there\\\"\", \"alternatives\": [{\"text\": \"hallo\", \"confidence\": null}]}, \
+         {\"start_s\": null, \"end_s\": null, \"confidence\": null, \"text\": \"x\", \"alternatives\": []}]}"
+    );
+    let empty = Transcript { text: String::new(), channel: Channel::Up, profile: 0, segments: Vec::new() };
+    assert_eq!(empty.to_json(), "{\"text\": \"\", \"confidence\": null, \"channel\": \"up\", \"segments\": []}");
+}

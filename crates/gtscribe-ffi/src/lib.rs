@@ -163,6 +163,39 @@ pub unsafe extern "C" fn gts_recognize(
     text: *mut *mut c_char,
     error: *mut *mut c_char,
 ) -> c_int {
+    recognize(pcm, len, paced, opts, on_partial, user, text, error, false)
+}
+
+/// As [`gts_recognize`], giving the whole result as JSON; see `gtscribe.h`.
+///
+/// # Safety
+/// Pointers must follow the contract in `gtscribe.h`.
+#[no_mangle]
+pub unsafe extern "C" fn gts_recognize_details(
+    pcm: *const u8,
+    len: usize,
+    paced: c_int,
+    opts: *const GtsOptions,
+    on_partial: PartialCb,
+    user: *mut c_void,
+    json: *mut *mut c_char,
+    error: *mut *mut c_char,
+) -> c_int {
+    recognize(pcm, len, paced, opts, on_partial, user, json, error, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn recognize(
+    pcm: *const u8,
+    len: usize,
+    paced: c_int,
+    opts: *const GtsOptions,
+    on_partial: PartialCb,
+    user: *mut c_void,
+    text: *mut *mut c_char,
+    error: *mut *mut c_char,
+    details: bool,
+) -> c_int {
     clear(text);
     clear(error);
     guard(error, || {
@@ -176,7 +209,7 @@ pub unsafe extern "C" fn gts_recognize(
         };
         match gtscribe_core::recognize(pcm, paced != 0, &opts, callback(on_partial, user)) {
             Ok(t) => {
-                set(text, &t.text);
+                set(text, &if details { t.to_json() } else { t.text });
                 OK
             }
             Err(e) => fail(&e, error),
@@ -291,6 +324,19 @@ pub unsafe extern "C" fn gts_session_try_write(
 /// Pointers must follow the contract in `gtscribe.h`.
 #[no_mangle]
 pub unsafe extern "C" fn gts_session_finish(session: *mut GtsSession, text: *mut *mut c_char, error: *mut *mut c_char) -> c_int {
+    finish(session, text, error, false)
+}
+
+/// As [`gts_session_finish`], giving the whole result as JSON; see `gtscribe.h`.
+///
+/// # Safety
+/// Pointers must follow the contract in `gtscribe.h`.
+#[no_mangle]
+pub unsafe extern "C" fn gts_session_finish_details(session: *mut GtsSession, json: *mut *mut c_char, error: *mut *mut c_char) -> c_int {
+    finish(session, json, error, true)
+}
+
+unsafe fn finish(session: *mut GtsSession, text: *mut *mut c_char, error: *mut *mut c_char, details: bool) -> c_int {
     clear(text);
     clear(error);
     guard(error, || {
@@ -304,7 +350,7 @@ pub unsafe extern "C" fn gts_session_finish(session: *mut GtsSession, text: *mut
             None => bad("session already finished", error),
             Some(s) => match s.finish() {
                 Ok(t) => {
-                    set(text, &t.text);
+                    set(text, &if details { t.to_json() } else { t.text });
                     OK
                 }
                 Err(e) => fail(&e, error),

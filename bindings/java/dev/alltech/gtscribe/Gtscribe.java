@@ -106,7 +106,23 @@ public final class Gtscribe {
      */
     public static String recognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy, String locale,
             String profile, PartialListener onPartial) throws GtscribeException {
-        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, locale, profile, onPartial);
+        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, locale, profile, onPartial, false);
+    }
+
+    /**
+     * As {@link #recognize(byte[], boolean, double, String, String, String, PartialListener)},
+     * returning the whole result as a JSON object:
+     * {@code {"text": "...", "confidence": 0.957, "channel": "down", "segments":
+     * [{"start_s": 0.17, "end_s": 2.69, "confidence": 0.936, "text": "...",
+     * "alternatives": [{"text": "...", "confidence": 0.864}]}]}}.
+     * A segment is one stretch of speech between pauses, with its place in
+     * the audio, the service's confidence (0 to 1) and the other readings
+     * it considered; a value the service did not give is null. On Android,
+     * {@code new org.json.JSONObject(details)} reads it.
+     */
+    public static String recognizeDetails(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
+            String locale, String profile, PartialListener onPartial) throws GtscribeException {
+        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, locale, profile, onPartial, true);
     }
 
     /**
@@ -211,7 +227,12 @@ public final class Gtscribe {
 
         /** Normal stop: waits for and returns the final transcript. */
         public String finish() throws GtscribeException {
-            return nativeFinish(live());
+            return nativeFinish(live(), false);
+        }
+
+        /** As {@link #finish()}, returning the whole result as JSON (see {@link Gtscribe#recognizeDetails}). */
+        public String finishDetails() throws GtscribeException {
+            return nativeFinish(live(), true);
         }
 
         /** Abort from any thread, including while another thread is in write or finish. */
@@ -247,7 +268,7 @@ public final class Gtscribe {
     private static native String nativeFormat(String text, int mode, boolean sentenceStart) throws GtscribeException;
 
     private static native String nativeRecognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
-            String locale, String profile, PartialListener onPartial) throws GtscribeException;
+            String locale, String profile, PartialListener onPartial, boolean details) throws GtscribeException;
 
     private static native void nativePreconnect(String proxy) throws GtscribeException;
 
@@ -261,7 +282,7 @@ public final class Gtscribe {
 
     private static native boolean nativeSpeechEnded(long handle);
 
-    private static native String nativeFinish(long handle) throws GtscribeException;
+    private static native String nativeFinish(long handle, boolean details) throws GtscribeException;
 
     private static native void nativeCancel(long handle);
 

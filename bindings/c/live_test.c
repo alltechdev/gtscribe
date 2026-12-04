@@ -60,6 +60,33 @@ int main(int argc, char **argv) {
   gts_string_free(text);
   gts_string_free(error);
   text = error = NULL;
+
+  /* The whole result as JSON: text, confidence, segments with times. */
+  rc = gts_recognize_details(pcm, (size_t)len, 0, &opt, NULL, NULL, &text, &error);
+  CHECK(rc == GTS_OK && text && strstr(text, "{\"text\": \"and so my fellow Americans ask not") == text, "details: text first");
+  CHECK(text && strstr(text, "\"confidence\": 0.") && strstr(text, "\"segments\": [{\"start_s\": 0.") &&
+            strstr(text, "\"alternatives\": [{\"text\": \""),
+        "details: confidence, segment times and other readings");
+  if (text) printf("     %.150s...\n", text);
+  gts_string_free(text);
+  gts_string_free(error);
+  text = error = NULL;
+  CHECK(gts_recognize_details(pcm, (size_t)len, 0, &opt, NULL, NULL, NULL, &error) == GTS_ERR_ARGUMENT, "details: NULL json rejected");
+  gts_string_free(error);
+  error = NULL;
+  {
+    gts_session *d = gts_session_start(&opt, NULL, NULL, &error);
+    CHECK(d != NULL, "details: session start");
+    if (d) {
+      CHECK(gts_session_write(d, pcm, (size_t)len, &error) == GTS_OK, "details: session write");
+      rc = gts_session_finish_details(d, &text, &error);
+      CHECK(rc == GTS_OK && text && strstr(text, "\"segments\": [{") && strstr(text, "for your country\""), "details: session finish");
+      gts_string_free(text);
+      gts_session_free(d);
+    }
+    gts_string_free(error);
+    text = error = NULL;
+  }
   gts_string_free(error);
 
   /* Streaming session with 100 ms writes. */

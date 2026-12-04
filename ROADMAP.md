@@ -291,9 +291,13 @@ reference transcripts, with every transcript retained as evidence.
       −40 dB, 9.3 % at −50 dB; amplifying the −50 dB files by 44 dB before
       sending gives 7.2 %. Not done automatically (a live stream would need
       the gain before the speech is heard); documented for applications
-- [~] Noise, second talker, speed, telephone, codecs, echo (5,000 clips made
-      with `scripts/make-variants.sh`) and LibriSpeech test-other: runs in
-      progress
+- [x] Noise, second talker, speed, telephone, codecs, echo: 24 conditions
+      of the same 200 clips (4,800 sessions, 1 failed). Within a point of
+      clean: telephone band, GSM-to-Opus codecs at sane bitrates, light
+      echo, 8-bit, noise 20 dB down. Hard: second talker (19.6 % at −10 dB,
+      84 % equally loud), noise as loud as speech (23 to 27 %), heavy echo
+      (44 %), double speed (67 %). Table in docs/accuracy.md
+- [~] LibriSpeech test-other: run in progress
 - [ ] Chunk size and pacing measured against the baseline
 - [x] Locale is honoured, probed live with the same English clip: `en_US`
       exact; `en_GB` and `en_AU` differ by one word; `en_IN` drops several;

@@ -166,11 +166,52 @@ before the speech is heard, and from −40 dB up there is nothing to gain. An
 application that knows its microphone is very quiet should amplify before
 writing.
 
+## Noise, speed, codecs, echo
+
+The same 200 clips under 24 more conditions, made with
+`scripts/make-variants.sh` (ffmpeg); 4,800 sessions, one failed. Raw
+results: [evidence/librispeech-conditions.jsonl](evidence/librispeech-conditions.jsonl).
+Unchanged, these clips score 6.5 %.
+
+| Condition | WER | Exactly right |
+|---|---|---|
+| 3 s of silence before and after | 6.4 % | 43.0 % |
+| 8-bit samples | 6.8 % | 42.5 % |
+| Light echo (30 and 70 ms) | 6.9 % | 40.0 % |
+| Heavy echo (60 to 320 ms) | 44.3 % | 6.5 % |
+| Telephone band, 8 kHz | 7.1 % | 39.0 % |
+| GSM codec | 8.9 % | 33.5 % |
+| MP3 32 kbit/s | 7.2 % | 39.5 % |
+| MP3 16 kbit/s | 8.3 % | 35.0 % |
+| Opus 12 kbit/s | 7.3 % | 40.5 % |
+| Opus 6 kbit/s | 10.3 % | 27.6 % |
+| +20 dB (clipping) | 7.8 % | 35.5 % |
+| White noise, 20 dB below the speech | 7.0 % | 40.0 % |
+| White noise, 10 dB below | 10.2 % | 28.0 % |
+| White noise, 5 dB below | 15.7 % | 20.5 % |
+| White noise, as loud as the speech | 27.1 % | 7.0 % |
+| Pink noise, 20 dB below | 7.0 % | 40.5 % |
+| Pink noise, 10 dB below | 8.7 % | 34.5 % |
+| Pink noise, 5 dB below | 12.4 % | 24.0 % |
+| Pink noise, as loud as the speech | 22.5 % | 11.0 % |
+| Second talker, 10 dB below | 19.6 % | 20.0 % |
+| Second talker, as loud | 84.0 % | 1.5 % |
+| Speed × 0.8 | 7.3 % | 41.5 % |
+| Speed × 1.25 | 8.4 % | 36.0 % |
+| Speed × 1.5 | 14.2 % | 19.5 % |
+| Speed × 2 | 66.5 % | 3.0 % |
+
+What holds up: telephone quality, low-bitrate codecs, light echo, 8-bit
+audio, long silences, and noise 20 dB below the speech all stay within
+about one point of the clean score. What does not: a second voice (even a
+quieter one costs 13 points; an equally loud one leaves almost nothing),
+noise within 5 dB of the speech, a reverberant room, and speech sped up by
+half or more. At twice the speed and with a second talker most of the
+error is words left out, not words heard wrong.
+
 ## Not measured yet
 
-- Noise, a second talker, speed, telephone and codec quality, echo (the
-  recordings are made; the runs are in progress)
-- LibriSpeech test-other
+- LibriSpeech test-other (run in progress)
 - Real-time (paced) sending compared with full speed
 - Numbers, dates and names as a category of their own
-- Other locales with speech in that language
+- Languages written without spaces

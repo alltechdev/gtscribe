@@ -77,6 +77,18 @@ int gts_recognize(const uint8_t *pcm, size_t len, int paced,
                   const gts_options *options, gts_partial_cb on_partial,
                   void *user, char **text, char **error);
 
+/* As gts_recognize, but *json receives the whole result as a JSON object
+ * (release with gts_string_free):
+ *   {"text": "...", "confidence": 0.957, "channel": "down", "segments": [
+ *     {"start_s": 0.17, "end_s": 2.69, "confidence": 0.936, "text": "...",
+ *      "alternatives": [{"text": "...", "confidence": 0.864}]}]}
+ * A segment is one stretch of speech between pauses, with its place in the
+ * audio, the service's confidence (0 to 1) and the other readings it
+ * considered. A value the service did not give is null. */
+int gts_recognize_details(const uint8_t *pcm, size_t len, int paced,
+                          const gts_options *options, gts_partial_cb on_partial,
+                          void *user, char **json, char **error);
+
 /* Open the next session's two connections ahead of time (TCP, proxy and
  * TLS), e.g. when the microphone button is pressed, so it sends audio at
  * once. Blocks until they are open (connect timeout 8 s). The next
@@ -109,6 +121,9 @@ int gts_session_speech_ended(gts_session *session);
 /* Normal stop: send the end marker and wait for the final transcript.
  * May be called once; the session must still be freed afterwards. */
 int gts_session_finish(gts_session *session, char **text, char **error);
+
+/* As gts_session_finish, with the result as JSON (see gts_recognize_details). */
+int gts_session_finish_details(gts_session *session, char **json, char **error);
 
 /* Abort from any thread, including while another thread is in write/finish. */
 void gts_session_cancel(gts_session *session);

@@ -177,6 +177,7 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeRecognize<'l>(
     locale: JString<'l>,
     profile: JString<'l>,
     on_partial: JObject<'l>,
+    details: jboolean,
 ) -> jstring {
     run(&mut env, std::ptr::null_mut(), |env| {
         let opts = options(env, timeout, &proxy, &locale, &profile)?;
@@ -184,7 +185,8 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeRecognize<'l>(
         let data = bytes(env, &pcm, 0, len)?;
         let cb = listener(env, &on_partial)?;
         let result = gtscribe_core::recognize(&data[..], paced != JNI_FALSE, &opts, cb)?;
-        Ok(env.new_string(result.text)?.into_raw())
+        let out = if details != JNI_FALSE { result.to_json() } else { result.text };
+        Ok(env.new_string(out)?.into_raw())
     })
 }
 
@@ -277,14 +279,20 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeSpeechEnded<'l>(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFinish<'l>(mut env: JNIEnv<'l>, _: JClass<'l>, handle: jlong) -> jstring {
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFinish<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+    details: jboolean,
+) -> jstring {
     run(&mut env, std::ptr::null_mut(), |env| {
         let session = unsafe { session(handle)? };
         // Take the session out so cancel() never waits for this lock.
         let taken = session.inner.lock().unwrap_or_else(|p| p.into_inner()).take();
         let s = taken.ok_or_else(|| Failure::Argument("session already finished".into()))?;
         let result = s.finish()?;
-        Ok(env.new_string(result.text)?.into_raw())
+        let out = if details != JNI_FALSE { result.to_json() } else { result.text };
+        Ok(env.new_string(out)?.into_raw())
     })
 }
 

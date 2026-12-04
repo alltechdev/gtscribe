@@ -150,6 +150,15 @@ public class LiveTest {
                 Gtscribe.format("\u00fcn\u00efcode \ud83d\ude42 ok", Gtscribe.FORMAT_SENTENCES, true)),
                 "format keeps non-ASCII text");
         check(codeOf(() -> Gtscribe.format(null, 0, true)) == GtscribeException.ARGUMENT, "format null");
+        String details = Gtscribe.recognizeDetails(pcm, false, 60, null, null, null, null);
+        check(details.startsWith("{\"text\": \"and so my fellow Americans ask not"), "details: text first");
+        check(details.contains("\"confidence\": 0.") && details.contains("\"segments\": [{\"start_s\": 0.")
+                && details.contains("\"alternatives\": [{\"text\": \""), "details: confidence, segment times and other readings");
+        try (Gtscribe.Session d = new Gtscribe.Session(null)) {
+            d.write(pcm, 0, pcm.length);
+            String json = d.finishDetails();
+            check(json.contains("\"segments\": [{") && json.contains("for your country\""), "details: session finish");
+        }
         Gtscribe.LivePunctuation live = new Gtscribe.LivePunctuation();
         {
             String[] words = "what time is it i think we should leave now".split(" ");
