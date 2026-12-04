@@ -206,7 +206,10 @@ better than waiting 0.2 s for more partials. Reproduce with
 
 The CLI uses it with `--text-mode auto` when audio goes out at speaking
 speed (from stdin, or a file with `--paced`), for partials and the final
-text. Not wired in yet: the relay and the C and Java bindings punctuate
+text. Live on JFK (platforms run 47425011889) it gives "And so my fellow
+Americans, ask not, what your country can do for you? Ask what you can do
+for your country.", where text alone gave "And so my fellow Americans ask
+not. What your country can do for you? …". Not wired in yet: the relay and the C and Java bindings punctuate
 from text alone until they run a `PauseDetector` on their audio and call
 `LivePunctuator::pause`.
 

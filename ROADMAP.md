@@ -567,7 +567,11 @@ so the web path is a relay built from the same core.
       at the new connect-retry test, because Windows itself retries a
       refused local connect for about two seconds (the test now allows
       for it; a unit test covers the retry on every platform). Run
-      47417239544: Linux, Windows and Android all passed in full
+      47417239544: Linux, Windows and Android all passed in full. Run
+      47425011889: all passed again, with the CLI's auto mode at speaking
+      speed checked live on Windows: "And so my fellow Americans, ask not,
+      what your country can do for you? Ask what you can do for your
+      country." (commas from the pauses after "Americans" and "not")
 
 ## 10. Handling changes to the undocumented API
 
