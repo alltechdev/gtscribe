@@ -16,6 +16,10 @@ gtscribe canary tests/fixtures/public-jfk.pcm \
 
 Exit 0 healthy, 3 the service appears to have changed, 4 network problem.
 The `canary` workflow runs it daily and keeps one issue open while it fails.
+To see that work without a real failure, push `.github/run-canary` with
+a first line starting with `drill`: the canary then expects a text the
+service never returns, and the issue it opens says it is a drill. The
+next ordinary run closes it.
 Applications can do the same with `Error::drift_class()` on real sessions.
 
 ## What each class means

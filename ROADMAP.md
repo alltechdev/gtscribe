@@ -666,8 +666,14 @@ quickly, capture evidence, and make most fixes shippable as data.
       pending
 - [x] Canary workflow (`canary.yml`, daily, about two runner minutes): first
       run on GitHub healthy, no new response fields
-- [~] Its issue handling (open, update, close, attach evidence) has not been
-      exercised, since nothing has failed yet
+- [x] Its issue handling exercised with a drill (the marker file starting
+      with "drill" makes the canary expect the wrong text). Run 47435172637
+      found a bug: the issue text was pasted into the script, and the quotes
+      in a new-field list ended its string. Fixed (values come through the
+      environment); run 47435900014 opened issue 1 with the class and the
+      record and kept the raw exchange; healthy run 47436597397 closed it.
+      The drill also showed a response field not seen before (level 2,
+      field 20: a label after the last segment), now listed as known
 - [x] Fallback profiles tried in order (`Options::fallback_profiles`;
       `---` between profiles in the CLI's `--profile` file, C `profile` and
       Java `profile`): switch only on HTTP 4xx, rejected status, framing or
