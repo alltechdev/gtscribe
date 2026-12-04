@@ -122,6 +122,12 @@ int gts_session_speech_ended(gts_session *session);
  * May be called once; the session must still be freed afterwards. */
 int gts_session_finish(gts_session *session, char **text, char **error);
 
+/* How many words at the start of the latest partial result the service
+ * marks as settled: they rarely change again, the words after them often
+ * do, so an application can show the two parts differently. Meant to be
+ * called from the partial callback. Returns -1 for NULL. */
+int gts_session_settled_words(gts_session *session);
+
 /* As gts_session_finish, with the result as JSON (see gts_recognize_details). */
 int gts_session_finish_details(gts_session *session, char **json, char **error);
 

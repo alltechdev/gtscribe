@@ -17,6 +17,7 @@ or promised anything about these endpoints.
 | March 2016 | Public write-up of Google app 5.9 traffic ([yangwenbo.com](https://yangwenbo.com/articles/google-app-api-protocol-voice-search.html)) | `https://www.google.com/m/voice-search/up` and `/down` with `pair`; 10-byte upload preamble; big-endian 4-byte length frames; request fields 293000, 293100, 293101, 294000, 294500, 27423252, 77499489; response field 1253625; completion flag in field 1 |
 | 2026 (revision12 APK) | The implementation gtscribe was derived from | Same paths, same preamble length, same framing, same field numbers |
 | December 2026 | gtscribe live tests | All of the above still accepted and answered by the live service |
+| 4 December 2026 | gtscribe canary (GitHub runner, direct connection) | A response message not seen in earlier captures: after the last segment, a field 20 holding a short label ("gmm-mercator"). Additive: the decoder skipped it and the transcript was unaffected |
 
 ### Field-by-field comparison, 2016 capture vs today
 
@@ -58,5 +59,5 @@ or promised anything about these endpoints.
 - [ ] Check whether the 2016 request (AMR-WB, dashed pair) is still accepted
       today, which would show how far back compatibility reaches
 - [ ] Chromium `full-duplex/v1` change log as a second, fully public timeline
-- [ ] Record each canary result over time in this file, so the history keeps
-      growing from now on
+- [~] Record each canary result over time in this file, so the history keeps
+      growing from now on (started: the 4 December 2026 row above)

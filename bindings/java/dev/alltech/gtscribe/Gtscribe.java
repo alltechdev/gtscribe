@@ -225,6 +225,16 @@ public final class Gtscribe {
             return handle != 0 && nativeSpeechEnded(handle);
         }
 
+        /**
+         * How many words at the start of the latest partial result the
+         * service marks as settled: they rarely change again, the words
+         * after them often do, so the two parts can be shown differently.
+         * Meant to be called from the partial listener; 0 once closed.
+         */
+        public synchronized int settledWords() {
+            return handle == 0 ? 0 : nativeSettledWords(handle);
+        }
+
         /** Normal stop: waits for and returns the final transcript. */
         public String finish() throws GtscribeException {
             return nativeFinish(live(), false);
@@ -283,6 +293,8 @@ public final class Gtscribe {
     private static native boolean nativeSpeechEnded(long handle);
 
     private static native String nativeFinish(long handle, boolean details) throws GtscribeException;
+
+    private static native int nativeSettledWords(long handle);
 
     private static native void nativeCancel(long handle);
 

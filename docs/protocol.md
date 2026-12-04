@@ -346,6 +346,10 @@ Related live observations:
   long recording uploaded at once that is well after the upload ended (69 s
   for 199 s of audio), while partial results keep arriving on `/down`. A
   read timeout on `/up` must not be applied while `/down` is delivering.
+- With audio sent as it is spoken and followed by half a second of
+  silence, the complete result has come on `/up` instead of `/down` (seen
+  from GitHub runners on a direct connection, not through the proxy of the
+  development machine). The text is the same; a client must accept either.
 - An utterance of one short word is often dropped when the audio stops
   right after it; half a second of silence after the audio is enough to
   keep it (see `accuracy.md`).

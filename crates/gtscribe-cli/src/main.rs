@@ -284,6 +284,10 @@ fn transcribe(args: &[String]) -> ExitCode {
     let live = std::sync::Arc::new(std::sync::Mutex::new(gtscribe_auto::LivePunctuator::new()));
     let pauses = auto && (paced || path == "-");
     let partial_live = live.clone();
+    // How many words at the start of each partial the service marks as
+    // settled (the rest may still change).
+    let settled = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    options.settled_words = Some(settled.clone());
     let on_partial = move |text: &str| {
         // The punctuator follows every partial, shown or not, so that
         // pauses land on the right word.
@@ -295,6 +299,7 @@ fn transcribe(args: &[String]) -> ExitCode {
                 Some(shown) => format!("\"raw_text\": {}, \"text\": {}", json_str(text), json_str(shown)),
                 None => text_fields(text, mode, identifier, false),
             };
+            let fields = format!("{fields}, \"settled_words\": {}", settled.load(std::sync::atomic::Ordering::SeqCst));
             let _ = writeln!(err, "{}", partial_line(&fields, t));
         }
     };

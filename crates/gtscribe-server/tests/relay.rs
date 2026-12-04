@@ -456,3 +456,30 @@ fn final_record_carries_the_confidence_when_the_service_gives_one() {
         assert_eq!(last, expected);
     }
 }
+
+#[test]
+fn partial_records_say_how_many_words_are_settled() {
+    // "and so" settled (0.9), " my fel" still open (0.01).
+    let token = |text: &str, stability: f64| {
+        let mut t = blob(1, text.as_bytes());
+        gtscribe_core::wire::put_varint(&mut t, (2 << 3) | 1);
+        t.extend_from_slice(&stability.to_le_bytes());
+        blob(1, &t)
+    };
+    let mut block = token("and so", 0.9);
+    block.extend(token(" my fel", 0.01));
+    let event = gtscribe_core::wire::frame(&blob(1_253_625, &blob(1, &blob(4, &block)))).unwrap();
+    for (format, expected) in [
+        (false, "{\"type\":\"partial\",\"text\":\"and so my fel\",\"settled_words\":2}"),
+        (true, "{\"type\":\"partial\",\"raw_text\":\"and so my fel\",\"text\":\"And so my fel\",\"settled_words\":2}"),
+    ] {
+        let port = start(Config { upstream: scripted_upstream(event.clone(), false), format, ..Config::default() });
+        let mut c = upgrade(port, None).unwrap();
+        ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
+        match ws::read_message(&mut c, false).unwrap() {
+            ws::Message::Text(t) => assert_eq!(t, expected),
+            _ => panic!("expected a partial record"),
+        }
+        ws::write_text(&mut c, "cancel", true).unwrap();
+    }
+}

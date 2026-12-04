@@ -8,6 +8,7 @@
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
   button { font: inherit; padding: .5rem 1rem; }
   #text { min-height: 6rem; border: 1px solid #999; border-radius: .25rem; padding: .75rem; margin-top: 1rem; white-space: pre-wrap; }
+  #text .open { color: #888; }
   #status { color: #555; margin-left: .75rem; }
 </style>
 </head>
@@ -21,6 +22,17 @@
   const text = document.getElementById("text");
   const status = document.getElementById("status");
   let session = null;
+  // The words the service still may change are shown lighter.
+  function showPartial(t, record) {
+    const settled = record && typeof record.settled_words === "number" ? record.settled_words : 0;
+    let end = 0;
+    const word = /\S+/g;
+    for (let n = 0; n < settled && word.exec(t); n++) end = word.lastIndex;
+    const open = document.createElement("span");
+    open.className = "open";
+    open.textContent = t.slice(end);
+    text.replaceChildren(t.slice(0, end), open);
+  }
   toggle.onclick = async () => {
     if (session) {
       const current = session;
@@ -39,7 +51,7 @@
     try {
       status.textContent = "starting";
       const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
-      const started = await Gtscribe.start({ url, onPartial: (t) => { text.textContent = t; } });
+      const started = await Gtscribe.start({ url, onPartial: showPartial });
       session = started;
       status.textContent = "listening";
       toggle.textContent = "Stop";

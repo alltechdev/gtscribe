@@ -237,6 +237,20 @@ pub unsafe extern "C" fn gts_preconnect(opts: *const GtsOptions, error: *mut *mu
 pub struct GtsSession {
     cancel: CancelToken,
     inner: Mutex<Option<StreamingSession>>,
+    settled: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// How many words at the start of the latest partial are settled; see
+/// `gtscribe.h`.
+///
+/// # Safety
+/// `session` must be a live session pointer or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn gts_session_settled_words(session: *mut GtsSession) -> c_int {
+    match session.as_ref() {
+        Some(s) => s.settled.load(std::sync::atomic::Ordering::SeqCst).min(c_int::MAX as usize) as c_int,
+        None => -1,
+    }
 }
 
 /// # Safety
@@ -251,14 +265,16 @@ pub unsafe extern "C" fn gts_session_start(
     clear(error);
     let mut out = std::ptr::null_mut();
     guard(error, || {
-        let opts = match options(opts) {
+        let mut opts = match options(opts) {
             Ok(o) => o,
             Err(m) => return bad(&m, error),
         };
         let cancel = opts.cancel.clone();
+        let settled = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        opts.settled_words = Some(settled.clone());
         match StreamingSession::start(opts, callback(on_partial, user)) {
             Ok(s) => {
-                out = Box::into_raw(Box::new(GtsSession { cancel, inner: Mutex::new(Some(s)) }));
+                out = Box::into_raw(Box::new(GtsSession { cancel, inner: Mutex::new(Some(s)), settled }));
                 OK
             }
             Err(e) => fail(&e, error),

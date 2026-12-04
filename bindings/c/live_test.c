@@ -24,6 +24,27 @@ static void on_partial(const char *text, void *user) {
   snprintf(s->last, sizeof s->last, "%s", text);
 }
 
+/* For the settled-words check: the session and what its callback saw. */
+struct settle { gts_session *session; int calls, max_settled, more_than_words, open_tail; };
+
+static int count_words(const char *t) {
+  int n = 0, in_word = 0;
+  for (; *t; t++) {
+    if (*t == ' ') in_word = 0;
+    else if (!in_word) { in_word = 1; n++; }
+  }
+  return n;
+}
+
+static void on_settle(const char *text, void *user) {
+  struct settle *s = user;
+  int settled = gts_session_settled_words(s->session), words = count_words(text);
+  s->calls++;
+  if (settled > s->max_settled) s->max_settled = settled;
+  if (settled > words) s->more_than_words++;
+  if (settled < words) s->open_tail++;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) { fprintf(stderr, "usage: live_test <jfk.pcm>\n"); return 2; }
   FILE *f = fopen(argv[1], "rb");
@@ -74,6 +95,25 @@ int main(int argc, char **argv) {
   CHECK(gts_recognize_details(pcm, (size_t)len, 0, &opt, NULL, NULL, NULL, &error) == GTS_ERR_ARGUMENT, "details: NULL json rejected");
   gts_string_free(error);
   error = NULL;
+  {
+    /* Settled words: read from inside the partial callback. */
+    struct settle st = {0};
+    st.session = gts_session_start(&opt, on_settle, &st, &error);
+    CHECK(st.session != NULL && gts_session_settled_words(st.session) == 0, "settled words: 0 before any partial");
+    CHECK(gts_session_settled_words(NULL) == -1, "settled words: NULL session");
+    if (st.session) {
+      for (long off = 0; off < len; off += 3200)
+        gts_session_write(st.session, pcm + off, (size_t)(len - off < 3200 ? len - off : 3200), NULL);
+      rc = gts_session_finish(st.session, &text, &error);
+      CHECK(rc == GTS_OK && st.calls > 5 && st.max_settled >= 7 && st.more_than_words == 0 && st.open_tail > 0,
+            "settled words: grow with the partials, never beyond them, tail left open");
+      printf("     %d partials, up to %d settled words, %d with an open tail\n", st.calls, st.max_settled, st.open_tail);
+      gts_string_free(text);
+      gts_session_free(st.session);
+    }
+    gts_string_free(error);
+    text = error = NULL;
+  }
   {
     gts_session *d = gts_session_start(&opt, NULL, NULL, &error);
     CHECK(d != NULL, "details: session start");

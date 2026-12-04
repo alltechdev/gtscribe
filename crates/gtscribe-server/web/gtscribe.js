@@ -2,7 +2,9 @@
 //
 //   const session = await Gtscribe.start({
 //     url: "wss://forum.example/gtscribe/ws",
-//     onPartial: (text) => { box.value = text; },   // replaces the draft
+//     onPartial: (text, record) => { box.value = text; },   // replaces the
+//         // draft; record.settled_words says how many words at its start
+//         // the service will hardly change again (the rest often does)
 //     onFinal: (record) => { ... },                 // optional: the whole final
 //                                                   // record (text, raw_text,
 //                                                   // confidence from 0 to 1)

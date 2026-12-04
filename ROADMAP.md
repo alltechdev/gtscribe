@@ -73,8 +73,17 @@ using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
       Linux (W `result_as_json` for the format)
 - [~] The same in .NET (`RecognizeDetails`, `FinishDetails`): written, first
       Windows run pending
-- [ ] Stability of partial results (the service marks the settled part of
-      each draft) passed on to applications
+- [x] Settled words of partial results: the service marks the part of each
+      draft it will hardly change again; `Options::settled_words` (Rust),
+      `gts_session_settled_words` (C), `Session.settledWords()` (Java),
+      `settled_words` in the relay's and the CLI's partial records; the
+      relay's test page shows the open words lighter (W
+      `settled_word_count_accompanies_each_partial` on the recorded
+      response: all but the last one or two words; relay test
+      `partial_records_say_how_many_words_are_settled`; live in the CLI and
+      in the C and Java test programs on Linux; Chrome test still passes)
+- [~] The same in .NET (`Session.SettledWords`): written, first Windows run
+      pending
 
 ## 2. Edge-case matrix
 

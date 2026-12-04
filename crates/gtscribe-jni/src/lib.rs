@@ -155,6 +155,15 @@ fn bytes(env: &mut JNIEnv, pcm: &JByteArray, offset: jint, length: jint) -> Resu
 struct Session {
     cancel: CancelToken,
     inner: Mutex<Option<StreamingSession>>,
+    settled: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeSettledWords<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) -> jint {
+    match unsafe { (handle as *const Session).as_ref() } {
+        Some(s) => s.settled.load(std::sync::atomic::Ordering::SeqCst).min(jint::MAX as usize) as jint,
+        None => 0,
+    }
 }
 
 unsafe fn session<'a>(handle: jlong) -> Result<&'a Session, Failure> {
@@ -215,11 +224,13 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeStart<'l>(
     on_partial: JObject<'l>,
 ) -> jlong {
     run(&mut env, 0, |env| {
-        let opts = options(env, timeout, &proxy, &locale, &profile)?;
+        let mut opts = options(env, timeout, &proxy, &locale, &profile)?;
         let cancel = opts.cancel.clone();
+        let settled = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        opts.settled_words = Some(settled.clone());
         let cb = listener(env, &on_partial)?;
         let s = StreamingSession::start(opts, cb)?;
-        Ok(Box::into_raw(Box::new(Session { cancel, inner: Mutex::new(Some(s)) })) as jlong)
+        Ok(Box::into_raw(Box::new(Session { cancel, inner: Mutex::new(Some(s)), settled })) as jlong)
     })
 }
 

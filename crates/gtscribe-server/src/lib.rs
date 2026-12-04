@@ -219,18 +219,24 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     // The last partial as shown to the client, for the error record.
     let shown = Arc::new(Mutex::new(None::<String>));
     let live = Arc::new(Mutex::new(gtscribe_auto::LivePunctuator::new()));
+    // How many words at the start of each partial the service marks as
+    // settled; the rest may still change. Formatting keeps the words, so
+    // the count holds for `text` as well as `raw_text`.
+    let settled = Arc::new(AtomicUsize::new(0));
+    upstream.settled_words = Some(settled.clone());
     let on_partial = {
         let (send, shown, live) = (send.clone(), shown.clone(), live.clone());
         move |raw: &str| {
+            let settled = settled.load(Ordering::SeqCst);
             let text = if punctuate {
                 live.lock().unwrap_or_else(|p| p.into_inner()).partial(raw)
             } else {
                 partial_text(raw, format, grammar)
             };
             let record = if format || punctuate || grammar {
-                format!("{{\"type\":\"partial\",\"raw_text\":{},\"text\":{}}}", json_str(raw), json_str(&text))
+                format!("{{\"type\":\"partial\",\"raw_text\":{},\"text\":{},\"settled_words\":{settled}}}", json_str(raw), json_str(&text))
             } else {
-                format!("{{\"type\":\"partial\",\"text\":{}}}", json_str(raw))
+                format!("{{\"type\":\"partial\",\"text\":{},\"settled_words\":{settled}}}", json_str(raw))
             };
             *shown.lock().unwrap_or_else(|p| p.into_inner()) = Some(text);
             send(record)

@@ -150,6 +150,28 @@ public class LiveTest {
                 Gtscribe.format("\u00fcn\u00efcode \ud83d\ude42 ok", Gtscribe.FORMAT_SENTENCES, true)),
                 "format keeps non-ASCII text");
         check(codeOf(() -> Gtscribe.format(null, 0, true)) == GtscribeException.ARGUMENT, "format null");
+        {
+            final Gtscribe.Session[] holder = new Gtscribe.Session[1];
+            final int[] seen = new int[4]; // partials, most settled, beyond the words, open tail
+            holder[0] = new Gtscribe.Session(60, null, partial -> {
+                int settled = holder[0].settledWords();
+                int words = partial.trim().isEmpty() ? 0 : partial.trim().split("\\s+").length;
+                seen[0]++;
+                seen[1] = Math.max(seen[1], settled);
+                if (settled > words) seen[2]++;
+                if (settled < words) seen[3]++;
+            });
+            check(holder[0].settledWords() == 0, "settled words: 0 before any partial");
+            for (int off = 0; off < pcm.length; off += 3200) {
+                holder[0].write(pcm, off, Math.min(3200, pcm.length - off));
+            }
+            holder[0].finish();
+            check(seen[0] > 5 && seen[1] >= 7 && seen[2] == 0 && seen[3] > 0,
+                    "settled words: grow with the partials, never beyond them, tail left open (" + seen[0] + " partials, up to "
+                            + seen[1] + ")");
+            holder[0].close();
+            check(holder[0].settledWords() == 0, "settled words: 0 after close");
+        }
         String details = Gtscribe.recognizeDetails(pcm, false, 60, null, null, null, null);
         check(details.startsWith("{\"text\": \"and so my fellow Americans ask not"), "details: text first");
         check(details.contains("\"confidence\": 0.") && details.contains("\"segments\": [{\"start_s\": 0.")

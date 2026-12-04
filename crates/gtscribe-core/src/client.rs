@@ -233,8 +233,10 @@ impl<R: Read> Read for Tee<'_, R> {
 /// The final text and its segments.
 type Decoded = (String, Vec<wire::Segment>);
 
-fn decode(src: &mut dyn Read, capture: &Shared, emitter: &Emitter<'_>) -> Result<Decoded> {
+fn decode(src: &mut dyn Read, opts: &Options, emitter: &Emitter<'_>) -> Result<Decoded> {
+    let capture = &opts.capture;
     let mut decoder = wire::ResultDecoder::new();
+    decoder.settled_words = opts.settled_words.clone();
     let r = wire::read_results_into(src, &mut decoder, &mut |t| emitter.emit(t));
     with_capture(capture, |c| c.unused_fields.extend(decoder.unused_fields.iter().copied()));
     r.map(|text| (text, std::mem::take(&mut decoder.segments)))
@@ -269,6 +271,11 @@ pub struct Options {
     /// the last word; see docs/accuracy.md for the measurements behind the
     /// default. Nothing is added when no audio was sent. Zero disables.
     pub trailing_silence: Duration,
+    /// When set, it holds, each time the partial callback runs, how many
+    /// words at the start of that partial the service marks as settled
+    /// (they rarely change again; the words after them often do). An
+    /// application can show the two parts differently.
+    pub settled_words: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     /// When set, the raw exchange is recorded here (see [`Capture`]).
     pub capture: Option<std::sync::Arc<std::sync::Mutex<Capture>>>,
     /// Configuration values and request paths (locale, client metadata...).
@@ -294,6 +301,7 @@ impl Default for Options {
             retries: 2,
             down_ready_timeout: Duration::from_secs(5),
             trailing_silence: Duration::from_millis(500),
+            settled_words: None,
             capture: None,
             profile: wire::Profile::default(),
             fallback_profiles: Vec::new(),
@@ -537,7 +545,7 @@ fn download(
         return Err(Error::Http { route: "down", status: head.status });
     }
     state.store(DOWN_READY, std::sync::atomic::Ordering::SeqCst);
-    decode(&mut Tee { inner: conn.body(&head), capture: &opts.capture, down: true, heard: Some(heard) }, &opts.capture, emitter)
+    decode(&mut Tee { inner: conn.body(&head), capture: &opts.capture, down: true, heard: Some(heard) }, opts, emitter)
 }
 
 /// `replayed` bytes are audio being re-sent after a retry: they go out at
@@ -829,7 +837,7 @@ fn attempt_once(
             if n == 1 {
                 with_capture(&opts.capture, |c| Capture::push(&mut c.up_response, &first_byte));
                 let mut src = io::Cursor::new(first_byte).chain(Tee { inner: body, capture: &opts.capture, down: false, heard: None });
-                let (text, segments) = decode(&mut src, &opts.capture, emitter).map_err(up)?;
+                let (text, segments) = decode(&mut src, opts, emitter).map_err(up)?;
                 control.check().map_err(Failed::Local)?;
                 return Ok(Transcript { text, channel: Channel::Up, profile: 0, segments });
             }

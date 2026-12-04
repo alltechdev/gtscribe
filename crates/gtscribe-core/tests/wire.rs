@@ -587,3 +587,66 @@ fn result_as_json() {
     let empty = Transcript { text: String::new(), channel: Channel::Up, profile: 0, segments: Vec::new() };
     assert_eq!(empty.to_json(), "{\"text\": \"\", \"confidence\": null, \"channel\": \"up\", \"segments\": []}");
 }
+
+#[test]
+fn settled_word_count_accompanies_each_partial() {
+    use gtscribe_core::wire::{read_results_into, ResultDecoder};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let shared = Arc::new(AtomicUsize::new(usize::MAX));
+    let mut decoder = ResultDecoder::new();
+    decoder.settled_words = Some(shared.clone());
+    let mut seen: Vec<(usize, usize, String)> = Vec::new();
+    read_results_into(&mut io::Cursor::new(fixture("public-jfk-response.bin")), &mut decoder, &mut |text| {
+        seen.push((shared.load(Ordering::SeqCst), text.split_whitespace().count(), text.to_owned()));
+        Ok(())
+    })
+    .unwrap();
+    for (settled, words, text) in seen.iter().step_by(6) {
+        eprintln!("{settled:2} of {words:2}: {text}");
+    }
+    assert!(seen.len() > 10);
+    // Never more than the words shown; some partials have an open tail and
+    // some a settled start; committed segments stay settled.
+    assert!(seen.iter().all(|(settled, words, _)| settled <= words));
+    assert!(seen.iter().any(|(settled, words, _)| settled < words));
+    assert!(seen.iter().any(|(settled, _, _)| *settled > 0));
+    let last = seen.last().unwrap();
+    assert!(last.0 >= 7, "the first two segments (7 words) are committed by the end: {last:?}");
+
+    // A draft without stability marks is all open; committed words are settled.
+    let mut result = blob(3, &blob(3, &blob(1, b"hello there")));
+    result.extend(blob(4, &blob(1, &blob(1, b" general kenobi"))));
+    let message = blob(1_253_625, &blob(1, &result));
+    let mut decoder = ResultDecoder::new();
+    decoder.settled_words = Some(shared.clone());
+    let mut got = Vec::new();
+    decoder.feed(&message, &mut |t| {
+        got.push((shared.load(Ordering::SeqCst), t.to_owned()));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(got, [(2, "hello there general kenobi".to_owned())]);
+
+    // Marked tokens: settled ones count until the first open one.
+    let token = |text: &str, stability: f64| {
+        let mut t = blob(1, text.as_bytes());
+        put_varint(&mut t, (2 << 3) | 1);
+        t.extend_from_slice(&stability.to_le_bytes());
+        blob(1, &t)
+    };
+    let mut block = token("and so", 0.9);
+    block.extend(token(" my fellow", 0.9));
+    block.extend(token(" amer", 0.01));
+    block.extend(token(" icans", 0.9));
+    let message = blob(1_253_625, &blob(1, &blob(4, &block)));
+    let mut decoder = ResultDecoder::new();
+    decoder.settled_words = Some(shared.clone());
+    let mut got = Vec::new();
+    decoder.feed(&message, &mut |t| {
+        got.push((shared.load(Ordering::SeqCst), t.to_owned()));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(got, [(4, "and so my fellow amer icans".to_owned())]);
+}

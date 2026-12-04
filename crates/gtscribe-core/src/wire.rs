@@ -403,6 +403,17 @@ fn float_field(message: &[Field<'_>], number: u32) -> Option<f32> {
     })
 }
 
+fn double_field(message: &[Field<'_>], number: u32) -> Option<f64> {
+    message.iter().find_map(|f| match f.value {
+        Value::Bytes(b) if f.number == number && f.wire == 1 && b.len() == 8 => {
+            let mut raw = [0u8; 8];
+            raw.copy_from_slice(b);
+            Some(f64::from_le_bytes(raw)).filter(|v| v.is_finite())
+        }
+        _ => None,
+    })
+}
+
 /// Incremental response decoder: feed it complete frame payloads.
 #[derive(Debug, Default)]
 pub struct ResultDecoder {
@@ -410,6 +421,10 @@ pub struct ResultDecoder {
     /// The committed segments with their times, confidence and other
     /// readings; `committed_text` is their texts joined with spaces.
     pub segments: Vec<Segment>,
+    /// When set, receives before each partial result the number of words
+    /// at its start that the service marks as settled: committed segments
+    /// and the settled part of the current draft. The rest may still change.
+    pub settled_words: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     empty_frames: u32,
     /// Response fields this decoder does not use, as (nesting level, field
     /// number, wire type). Level 0 is the frame, 1 the recognition envelope,
@@ -488,11 +503,21 @@ impl ResultDecoder {
                     }
                 }
                 let mut draft = String::new();
+                // The service marks each token of a draft as settled (0.9)
+                // or still open to change (0.01); the settled ones come first.
+                let (mut settled_draft, mut open) = (0, false);
                 for partial in blobs(&result, 4) {
                     for token in blobs(&fields(partial)?, 1) {
-                        draft.push_str(&first_text(&fields(token)?, 1)?);
+                        let token = fields(token)?;
+                        draft.push_str(&first_text(&token, 1)?);
+                        open |= !double_field(&token, 2).is_some_and(|stability| stability >= 0.5);
+                        if !open {
+                            settled_draft = draft.len();
+                        }
                     }
                 }
+                let settled_words = self.committed.iter().map(|c| c.split_whitespace().count()).sum::<usize>()
+                    + draft[..settled_draft].split_whitespace().count();
                 let draft = draft.trim();
                 let mut text = self.committed.join(" ");
                 if !draft.is_empty() {
@@ -502,6 +527,9 @@ impl ResultDecoder {
                     text.push_str(draft);
                 }
                 if !text.is_empty() {
+                    if let Some(shared) = &self.settled_words {
+                        shared.store(settled_words, std::sync::atomic::Ordering::SeqCst);
+                    }
                     on_partial(&text)?;
                 }
             }

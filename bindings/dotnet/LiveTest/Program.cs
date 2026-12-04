@@ -76,6 +76,25 @@ static class Program
             Check(CodeOf(() => s.Finish()) != 0, "second finish fails cleanly");
         }
 
+        // Settled words, read from inside the partial callback.
+        {
+            Session live = null;
+            int calls = 0, most = 0, beyond = 0, open = 0;
+            live = new Session(p =>
+            {
+                int settled = live.SettledWords;
+                int words = p.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length;
+                calls++;
+                most = Math.Max(most, settled);
+                if (settled > words) beyond++;
+                if (settled < words) open++;
+            });
+            for (int off = 0; off < pcm.Length; off += 3200) live.Write(pcm, off, Math.Min(3200, pcm.Length - off));
+            live.Finish();
+            Check(calls > 5 && most >= 7 && beyond == 0 && open > 0, "settled words (" + calls + " partials, up to " + most + ")");
+            live.Dispose();
+        }
+
         // Another locale.
         string british = Recognizer.Recognize(pcm, new Options { Locale = "en_GB" });
         Check(british.Length > 40, "en_GB locale: " + british);
