@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.Button;
@@ -29,6 +30,7 @@ import java.io.InputStream;
  * plain focusable Button, so a D-pad or keypad works.
  */
 public class MainActivity extends Activity {
+    private static final String TAG = "gtscribe";
     private static final int SAMPLE_RATE = 16000;
     private static final int CHUNK_BYTES = 3200; // 100 ms of 16-bit mono
     private static final int REQUEST_MIC = 1;
@@ -89,6 +91,12 @@ public class MainActivity extends Activity {
             status.setText("native library missing: " + e.getMessage());
             startStop.setEnabled(false);
             selfTest.setEnabled(false);
+            Log.e(TAG, "Self-test error: native library missing: " + e.getMessage());
+            return;
+        }
+        // adb shell am start -n dev.alltech.gtscribe.sample/.MainActivity --ez selftest true
+        if (getIntent().getBooleanExtra("selftest", false)) {
+            runSelfTest();
         }
     }
 
@@ -227,11 +235,13 @@ public class MainActivity extends Activity {
                 long ms = (System.nanoTime() - t0) / 1_000_000L;
                 String formatted = Gtscribe.format(raw, Gtscribe.FORMAT_AUTO, true);
                 boolean pass = FIXTURE_EXPECTED.equals(raw);
+                Log.i(TAG, "Self-test " + (pass ? "PASSED" : "FAILED") + " in " + ms + " ms: " + formatted);
                 post(() -> {
                     text.setText(formatted);
                     status.setText("Self-test " + (pass ? "PASSED" : "FAILED: unexpected text") + " in " + ms + " ms");
                 });
             } catch (GtscribeException e) {
+                Log.e(TAG, "Self-test error " + e.getCode() + ": " + e.getMessage());
                 post(() -> status.setText("Self-test error " + e.getCode() + ": " + e.getMessage()));
             } finally {
                 post(this::idle);
