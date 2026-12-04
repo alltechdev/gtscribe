@@ -1,0 +1,306 @@
+//! Offline protocol tests, ported from the Python reference suite.
+
+use gvoi_core::wire::*;
+use gvoi_core::Error;
+use std::io::{self, Read};
+
+const EXPECTED: &str =
+    "and so my fellow Americans ask not what your country can do for you ask what you can do for your country";
+
+fn fixture(name: &str) -> Vec<u8> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/");
+    std::fs::read(format!("{path}{name}")).unwrap()
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn vector(key: &str) -> String {
+    let json = String::from_utf8(fixture("wire-vectors.json")).unwrap();
+    let start = json.find(&format!("\"{key}\"")).unwrap();
+    let rest = &json[start + key.len() + 2..];
+    let rest = &rest[rest.find(':').unwrap() + 1..];
+    let rest = rest.trim_start();
+    if let Some(s) = rest.strip_prefix('"') {
+        s[..s.find('"').unwrap()].to_owned()
+    } else {
+        rest[..rest.find(|c: char| !c.is_ascii_digit()).unwrap()].to_owned()
+    }
+}
+
+fn blob(n: u64, b: &[u8]) -> Vec<u8> {
+    let mut v = Vec::new();
+    put_blob(&mut v, n, b);
+    v
+}
+
+fn integer(n: u64, x: u64) -> Vec<u8> {
+    let mut v = Vec::new();
+    put_integer(&mut v, n, x);
+    v
+}
+
+fn event(fin: Option<&[u8]>, partial: Option<&str>, status: Option<u64>) -> Vec<u8> {
+    let mut result = Vec::new();
+    if let Some(f) = fin {
+        result.extend(blob(3, &blob(3, &blob(1, f))));
+    }
+    if let Some(p) = partial {
+        result.extend(blob(4, &blob(1, &blob(1, p.as_bytes()))));
+    }
+    let mut message = if result.is_empty() { Vec::new() } else { blob(1_253_625, &blob(1, &result)) };
+    if let Some(s) = status {
+        message.extend(integer(1, s));
+    }
+    frame(&message).unwrap()
+}
+
+fn decode(data: &[u8]) -> gvoi_core::Result<String> {
+    read_results(&mut io::Cursor::new(data), &mut |_| Ok(()))
+}
+
+fn decode_partials(data: &[u8]) -> (gvoi_core::Result<String>, Vec<String>) {
+    let mut partials = Vec::new();
+    let r = read_results(&mut io::Cursor::new(data), &mut |t| {
+        partials.push(t.to_owned());
+        Ok(())
+    });
+    (r, partials)
+}
+
+struct OneByte(io::Cursor<Vec<u8>>);
+impl Read for OneByte {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = buf.len().min(1);
+        self.0.read(&mut buf[..n])
+    }
+}
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn bytes(&mut self, n: usize) -> Vec<u8> {
+        (0..n).map(|_| self.next() as u8).collect()
+    }
+}
+
+#[test]
+fn header_matches_recovered_vector_exactly() {
+    let id = vector("request_id");
+    let h = header(&id);
+    assert_eq!(h.len(), 225);
+    assert_eq!(vector("header_length"), "225");
+    assert_eq!(hex(&h), vector("header_hex"));
+    assert_eq!(hex(&PREAMBLE), vector("preamble_hex"));
+    let prefix = upload_prefix(&id);
+    assert_eq!(hex(&prefix[..14]), "0000c548232af5c805ff000000e1");
+}
+
+#[test]
+fn audio_and_end_frames_match_vectors() {
+    assert_eq!(vector("pcm_hex"), "0080ff7f");
+    assert_eq!(hex(&audio_frame(&[0x00, 0x80, 0xff, 0x7f]).unwrap()), vector("audio_frame_hex"));
+    assert_eq!(hex(&END_FRAME), vector("end_frame_hex"));
+    assert_eq!(audio_frame(&[0u8; CHUNK_BYTES]).unwrap().len(), 3215);
+}
+
+#[test]
+fn bad_audio_chunks_rejected() {
+    for chunk in [&b""[..], b"\0", b"abc"] {
+        assert!(matches!(audio_frame(chunk), Err(Error::Protocol(_))));
+    }
+}
+
+#[test]
+fn real_captured_response() {
+    let (r, partials) = decode_partials(&fixture("public-jfk-response.bin"));
+    assert_eq!(r.unwrap(), EXPECTED);
+    assert_eq!(partials.len(), 43);
+    assert_eq!(partials[0], "and");
+    assert_eq!(partials[4], "and so my fellow");
+}
+
+#[test]
+fn one_byte_network_reads() {
+    let mut src = OneByte(io::Cursor::new(fixture("public-jfk-response.bin")));
+    assert_eq!(read_results(&mut src, &mut |_| Ok(())).unwrap(), EXPECTED);
+}
+
+#[test]
+fn every_truncation_rejected() {
+    let data = event(Some(b"hello"), None, Some(1));
+    for cut in 0..data.len() {
+        assert!(matches!(decode(&data[..cut]), Err(Error::Protocol(_))), "cut {cut}");
+    }
+    assert_eq!(decode(&data).unwrap(), "hello");
+}
+
+#[test]
+fn varint_roundtrip_boundaries_and_random() {
+    let mut values = vec![0, 1, 127, 128, 255, 16383, 16384, 1 << 32, 1 << 63, u64::MAX];
+    let mut rng = Rng(4810);
+    values.extend((0..1000).map(|_| rng.next()));
+    for v in values {
+        let mut b = Vec::new();
+        put_varint(&mut b, v);
+        let mut off = 0;
+        assert_eq!(read_varint(&b, &mut off).unwrap(), v);
+        assert_eq!(off, b.len());
+    }
+}
+
+#[test]
+fn varint_overflow_and_truncation() {
+    let mut ten = vec![0xffu8; 9];
+    ten.push(0x02);
+    for data in [vec![0x80u8], vec![0x80; 10], ten] {
+        let mut off = 0;
+        assert!(read_varint(&data, &mut off).is_err(), "{data:?}");
+    }
+}
+
+#[test]
+fn field_types_and_unknown_fields() {
+    let mut data = integer(1, 42);
+    data.extend(blob(2, b"hello"));
+    data.push(0x19);
+    data.extend([0u8; 8]);
+    data.push(0x25);
+    data.extend([0u8; 4]);
+    let f = fields(&data).unwrap();
+    let kinds: Vec<_> = f.iter().map(|x| (x.number, x.wire)).collect();
+    assert_eq!(kinds, [(1, 0), (2, 2), (3, 1), (4, 5)]);
+    let mut msg = blob(987_654, b"ignored");
+    msg.extend(integer(1, 1));
+    assert_eq!(decode(&frame(&msg).unwrap()).unwrap(), "");
+}
+
+#[test]
+fn invalid_field_number_type_length_count() {
+    let mut big = Vec::new();
+    put_varint(&mut big, 536_870_912 << 3);
+    big.push(0);
+    let many: Vec<u8> = integer(1, 0).repeat(16_385);
+    let cases: Vec<Vec<u8>> = vec![
+        vec![0],
+        vec![0x0b],
+        vec![0x0a, 0xff, 0xff, 0x01],
+        [vec![0x09], vec![0; 7]].concat(),
+        [vec![0x0d], vec![0; 3]].concat(),
+        big,
+        many,
+    ];
+    for c in cases {
+        assert!(fields(&c).is_err(), "{:?}", &c[..c.len().min(10)]);
+    }
+    assert_eq!(fields(&integer(1, 0).repeat(16_384)).unwrap().len(), 16_384);
+}
+
+#[test]
+fn frame_size_limits() {
+    for size in [MAX_FRAME as u32 + 1, u32::MAX] {
+        assert!(decode(&size.to_be_bytes()).is_err());
+    }
+    assert!(frame(&vec![0; MAX_FRAME + 1]).is_err());
+}
+
+#[test]
+fn empty_frames_and_flood_guard_reset() {
+    let empty = frame(b"").unwrap();
+    let mut data = empty.repeat(4096);
+    data.extend(event(Some(b"one"), None, None));
+    data.extend(empty.repeat(4096));
+    data.extend(event(Some(b"two"), None, Some(1)));
+    assert_eq!(decode(&data).unwrap(), "one two");
+    let mut flood = empty.repeat(4097);
+    flood.extend(event(None, None, Some(1)));
+    assert!(decode(&flood).is_err());
+}
+
+#[test]
+fn rejected_and_unknown_statuses() {
+    for s in [2, 3] {
+        assert!(matches!(decode(&event(None, None, Some(s))), Err(Error::Protocol(_))));
+    }
+    let mut data = event(None, None, Some(999));
+    data.extend(event(Some(b"later"), None, Some(1)));
+    assert_eq!(decode(&data).unwrap(), "later");
+}
+
+#[test]
+fn unicode_and_invalid_utf8() {
+    let text = "café שלום ייִדיש 🙂";
+    assert_eq!(decode(&event(Some(text.as_bytes()), None, Some(1))).unwrap(), text);
+    assert!(decode(&event(Some(b"\xff"), None, Some(1))).is_err());
+}
+
+#[test]
+fn partials_replace_and_finals_append() {
+    let mut data = event(None, Some("hel"), None);
+    data.extend(event(None, Some("hello"), None));
+    data.extend(event(Some(b"hello"), Some("wor"), None));
+    data.extend(event(Some(b"world"), None, Some(1)));
+    let (r, p) = decode_partials(&data);
+    assert_eq!(r.unwrap(), "hello world");
+    assert_eq!(p, ["hel", "hello", "hello wor", "hello world"]);
+}
+
+#[test]
+fn first_final_alternative_only() {
+    let mut segment = blob(3, &blob(1, b"first"));
+    segment.extend(blob(3, &blob(1, b"second")));
+    let mut payload = blob(1_253_625, &blob(1, &blob(3, &segment)));
+    payload.extend(integer(1, 1));
+    assert_eq!(decode(&frame(&payload).unwrap()).unwrap(), "first");
+}
+
+#[test]
+fn partial_tokens_concatenated() {
+    let mut tokens = blob(1, &blob(1, b"hello"));
+    tokens.extend(blob(1, &blob(1, b" world")));
+    let mut data = frame(&blob(1_253_625, &blob(1, &blob(4, &tokens)))).unwrap();
+    data.extend(event(None, None, Some(1)));
+    let (r, p) = decode_partials(&data);
+    assert_eq!(r.unwrap(), "");
+    assert_eq!(p, ["hello world"]);
+}
+
+#[test]
+fn raw_text_preserved() {
+    for t in ["i has two apple", "hello comma world period", "Hello, world! How are you?", "john@example.com",
+        "can't", "NASA", "12.50", "line one\nline two"]
+    {
+        assert_eq!(decode(&event(Some(t.as_bytes()), None, Some(1))).unwrap(), t);
+    }
+}
+
+#[test]
+fn whitespace_final_and_partial_only_completion() {
+    assert_eq!(decode(&event(Some(b" \t\n"), None, Some(1))).unwrap(), "");
+    assert_eq!(decode(&event(None, Some("draft"), Some(1))).unwrap(), "");
+}
+
+#[test]
+fn random_malformed_payloads_never_panic() {
+    let mut rng = Rng(4810);
+    for _ in 0..5000 {
+        let n = (rng.next() % 256) as usize;
+        let data = rng.bytes(n);
+        let _ = fields(&data);
+        let _ = decode(&frame(&data).unwrap());
+    }
+}
+
+#[test]
+fn callback_error_aborts_decoding() {
+    let r = read_results(&mut io::Cursor::new(fixture("public-jfk-response.bin")), &mut |_| {
+        Err(Error::Cancelled)
+    });
+    assert!(matches!(r, Err(Error::Cancelled)));
+}

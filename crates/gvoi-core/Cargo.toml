@@ -1,0 +1,15 @@
+[package]
+name = "gvoi-core"
+description = "Client for Google's paired /down + /up voice-search speech endpoints"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+rustls-native-certs = "0.8"

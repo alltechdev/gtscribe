@@ -1,0 +1,347 @@
+//! Byte-level encoding and decoding of the S3 framing and protobuf messages.
+//!
+//! Field numbers and values reproduce the inspected revision12 implementation
+//! exactly; see `docs/protocol.md`. Names are descriptive, not a Google schema.
+
+use crate::error::{Error, Result};
+use std::io::{self, Read};
+
+/// Sent once at the start of the `/up` body, before the first length prefix.
+pub const PREAMBLE: [u8; 10] = [0x00, 0x00, 0xc5, 0x48, 0x23, 0x2a, 0xf5, 0xc8, 0x05, 0xff];
+/// Largest accepted frame or protobuf message (4 MiB).
+pub const MAX_FRAME: usize = 4 * 1024 * 1024;
+/// 100 ms of 16 kHz mono s16le PCM.
+pub const CHUNK_BYTES: usize = 3200;
+/// PCM bytes per second (16,000 samples x 2 bytes).
+pub const BYTES_PER_SECOND: u64 = 32_000;
+/// Maximum fields accepted in one protobuf message.
+pub const MAX_FIELDS: usize = 16_384;
+/// Maximum consecutive zero-length response frames.
+pub const MAX_EMPTY_FRAMES: u32 = 4096;
+/// The framed end-of-audio message: `F(I(2,1) || I(3,1))`.
+pub const END_FRAME: [u8; 8] = [0x00, 0x00, 0x00, 0x04, 0x10, 0x01, 0x18, 0x01];
+
+const MAX_FIELD_NUMBER: u64 = 536_870_911;
+
+// ---------------------------------------------------------------- encoding
+
+/// Append an unsigned protobuf varint.
+pub fn put_varint(out: &mut Vec<u8>, mut value: u64) {
+    while value >= 0x80 {
+        out.push((value as u8 & 0x7f) | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
+/// `I(tag, n)`: wire type 0.
+pub fn put_integer(out: &mut Vec<u8>, number: u64, value: u64) {
+    put_varint(out, number << 3);
+    put_varint(out, value);
+}
+
+/// `B(tag, x)`: wire type 2.
+pub fn put_blob(out: &mut Vec<u8>, number: u64, bytes: &[u8]) {
+    put_varint(out, (number << 3) | 2);
+    put_varint(out, bytes.len() as u64);
+    out.extend_from_slice(bytes);
+}
+
+fn nested(build: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+    let mut v = Vec::new();
+    build(&mut v);
+    v
+}
+
+/// The configuration message with the exact revision12 field values.
+/// `request_id` is a dashed UUID v4 string (36 characters).
+pub fn header(request_id: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(232);
+    put_blob(&mut out, 1, b"recognizer");
+    put_integer(&mut out, 2, 1);
+    put_blob(
+        &mut out,
+        293_100,
+        &nested(|a| {
+            a.push(0x15); // field 2, wire type 5
+            a.extend_from_slice(&16000.0f32.to_le_bytes());
+            put_integer(a, 3, 0);
+            put_integer(a, 4, 1);
+        }),
+    );
+    put_blob(
+        &mut out,
+        294_000,
+        &nested(|m| {
+            put_blob(m, 1, b"");
+            put_blob(m, 2, b"voice-access");
+            put_blob(m, 8, b"Android");
+            put_blob(m, 9, b"E4810 dictation test");
+            put_blob(m, 11, b"E4810");
+            put_blob(m, 16, b"com.google.android.apps.accessibility.voiceaccess");
+        }),
+    );
+    put_blob(
+        &mut out,
+        293_000,
+        &nested(|l| {
+            put_blob(
+                l,
+                2,
+                &nested(|inner| {
+                    put_blob(inner, 1, b"en_US");
+                    put_integer(inner, 2, 2);
+                }),
+            );
+        }),
+    );
+    put_blob(
+        &mut out,
+        294_500,
+        &nested(|s| {
+            for (n, v) in [(3, 5), (5, 1), (7, 0), (13, 0), (20, 1), (21, 1)] {
+                put_integer(s, n, v);
+            }
+        }),
+    );
+    put_blob(&mut out, 27_423_252, &nested(|r| put_blob(r, 1, request_id.as_bytes())));
+    put_blob(&mut out, 77_499_489, &nested(|z| put_integer(z, 1, 0)));
+    out
+}
+
+/// `F(x)`: four-byte big-endian length prefix plus payload.
+pub fn frame(payload: &[u8]) -> Result<Vec<u8>> {
+    if payload.len() > MAX_FRAME {
+        return Err(Error::protocol("frame exceeds 4 MiB"));
+    }
+    let mut out = Vec::with_capacity(payload.len() + 4);
+    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    out.extend_from_slice(payload);
+    Ok(out)
+}
+
+/// `F(I(2,1) || B(293101, B(1, pcm)))` for one nonempty, even-length chunk.
+pub fn audio_frame(pcm: &[u8]) -> Result<Vec<u8>> {
+    if pcm.is_empty() || pcm.len() % 2 != 0 {
+        return Err(Error::protocol("audio chunk must contain whole signed 16-bit samples"));
+    }
+    let mut inner = Vec::with_capacity(pcm.len() + 4);
+    put_blob(&mut inner, 1, pcm);
+    let mut msg = Vec::with_capacity(inner.len() + 8);
+    put_integer(&mut msg, 2, 1);
+    put_blob(&mut msg, 293_101, &inner);
+    frame(&msg)
+}
+
+/// The opening of the `/up` body: preamble plus the framed header.
+pub fn upload_prefix(request_id: &str) -> Vec<u8> {
+    let mut out = PREAMBLE.to_vec();
+    out.extend_from_slice(&frame(&header(request_id)).expect("header is small"));
+    out
+}
+
+// ---------------------------------------------------------------- decoding
+
+/// Decoded protobuf field value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Value<'a> {
+    /// Wire type 0.
+    Varint(u64),
+    /// Wire types 1 (8 bytes), 2 (length-delimited) and 5 (4 bytes).
+    Bytes(&'a [u8]),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Field<'a> {
+    pub number: u32,
+    pub wire: u8,
+    pub value: Value<'a>,
+}
+
+/// Read one varint at `*offset`, advancing it.
+pub fn read_varint(data: &[u8], offset: &mut usize) -> Result<u64> {
+    let mut value: u64 = 0;
+    let mut shift = 0u32;
+    while shift < 64 {
+        let Some(&byte) = data.get(*offset) else {
+            return Err(Error::protocol("truncated protobuf varint"));
+        };
+        *offset += 1;
+        if shift == 63 && byte & 0xfe != 0 {
+            return Err(Error::protocol("protobuf varint overflow"));
+        }
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte < 0x80 {
+            return Ok(value);
+        }
+        shift += 7;
+    }
+    Err(Error::protocol("invalid protobuf varint"))
+}
+
+/// Split one protobuf message into fields, validating every tag and length.
+pub fn fields(data: &[u8]) -> Result<Vec<Field<'_>>> {
+    if data.len() > MAX_FRAME {
+        return Err(Error::protocol("protobuf message exceeds 4 MiB"));
+    }
+    let mut offset = 0usize;
+    let mut out = Vec::new();
+    while offset < data.len() {
+        let tag = read_varint(data, &mut offset)?;
+        let number = tag >> 3;
+        let wire = (tag & 7) as u8;
+        if !(1..=MAX_FIELD_NUMBER).contains(&number) || out.len() >= MAX_FIELDS {
+            return Err(Error::protocol("invalid protobuf field count or number"));
+        }
+        let value = match wire {
+            0 => Value::Varint(read_varint(data, &mut offset)?),
+            1 | 2 | 5 => {
+                let size = match wire {
+                    2 => read_varint(data, &mut offset)?,
+                    1 => 8,
+                    _ => 4,
+                };
+                if size > (data.len() - offset) as u64 {
+                    return Err(Error::protocol("truncated protobuf field"));
+                }
+                let size = size as usize;
+                let bytes = &data[offset..offset + size];
+                offset += size;
+                Value::Bytes(bytes)
+            }
+            other => {
+                return Err(Error::protocol(format!("unsupported protobuf wire type {other}")));
+            }
+        };
+        out.push(Field { number: number as u32, wire, value });
+    }
+    Ok(out)
+}
+
+/// All length-delimited (wire type 2) values for `number`.
+pub fn blobs<'a>(message: &[Field<'a>], number: u32) -> Vec<&'a [u8]> {
+    message
+        .iter()
+        .filter(|f| f.number == number && f.wire == 2)
+        .filter_map(|f| match f.value {
+            Value::Bytes(b) => Some(b),
+            Value::Varint(_) => None,
+        })
+        .collect()
+}
+
+fn first_text(message: &[Field<'_>], number: u32) -> Result<String> {
+    match blobs(message, number).first() {
+        Some(b) => std::str::from_utf8(b)
+            .map(str::to_owned)
+            .map_err(|_| Error::protocol("invalid UTF-8 in transcript")),
+        None => Ok(String::new()),
+    }
+}
+
+/// Incremental response decoder: feed it complete frame payloads.
+#[derive(Debug, Default)]
+pub struct ResultDecoder {
+    committed: Vec<String>,
+    empty_frames: u32,
+}
+
+impl ResultDecoder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Committed text so far, segments joined with one space.
+    pub fn committed_text(&self) -> String {
+        self.committed.join(" ")
+    }
+
+    /// Process one frame payload. Calls `on_partial` with each display
+    /// hypothesis (committed prefix + current draft). Returns
+    /// `Ok(Some(final_text))` once the server reports completion.
+    pub fn feed(&mut self, payload: &[u8], on_partial: &mut dyn FnMut(&str) -> Result<()>) -> Result<Option<String>> {
+        if payload.is_empty() {
+            self.empty_frames += 1;
+            if self.empty_frames > MAX_EMPTY_FRAMES {
+                return Err(Error::protocol("empty response flood"));
+            }
+            return Ok(None);
+        }
+        self.empty_frames = 0;
+        let message = fields(payload)?;
+        for recognition in blobs(&message, 1_253_625) {
+            for event in blobs(&fields(recognition)?, 1) {
+                let result = fields(event)?;
+                for segment in blobs(&result, 3) {
+                    let segment = fields(segment)?;
+                    if let Some(first) = blobs(&segment, 3).first() {
+                        let text = first_text(&fields(first)?, 1)?;
+                        let text = text.trim();
+                        if !text.is_empty() {
+                            self.committed.push(text.to_owned());
+                        }
+                    }
+                }
+                let mut draft = String::new();
+                for partial in blobs(&result, 4) {
+                    for token in blobs(&fields(partial)?, 1) {
+                        draft.push_str(&first_text(&fields(token)?, 1)?);
+                    }
+                }
+                let draft = draft.trim();
+                let mut text = self.committed.join(" ");
+                if !draft.is_empty() {
+                    if !text.is_empty() {
+                        text.push(' ');
+                    }
+                    text.push_str(draft);
+                }
+                if !text.is_empty() {
+                    on_partial(&text)?;
+                }
+            }
+        }
+        let status = message.iter().find_map(|f| match (f.number, f.value) {
+            (1, Value::Varint(v)) if f.wire == 0 => Some(v),
+            _ => None,
+        });
+        match status {
+            Some(1) => Ok(Some(self.committed_text())),
+            Some(s @ (2 | 3)) => Err(Error::protocol(format!("server rejected recognition: status={s}"))),
+            _ => Ok(None),
+        }
+    }
+}
+
+fn read_exact_or_incomplete<R: Read + ?Sized>(src: &mut R, buf: &mut [u8]) -> Result<()> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match src.read(&mut buf[filled..]) {
+            Ok(0) => return Err(Error::protocol("incomplete recognition response (EOF before completion)")),
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+/// Read framed responses from `src` until completion. EOF before a
+/// completion status is an error.
+pub fn read_results<R: Read + ?Sized>(src: &mut R, on_partial: &mut dyn FnMut(&str) -> Result<()>) -> Result<String> {
+    let mut decoder = ResultDecoder::new();
+    let mut len = [0u8; 4];
+    let mut payload = Vec::new();
+    loop {
+        read_exact_or_incomplete(src, &mut len)?;
+        let size = u32::from_be_bytes(len) as usize;
+        if size > MAX_FRAME {
+            return Err(Error::protocol(format!("invalid response frame size: {size}")));
+        }
+        payload.resize(size, 0);
+        read_exact_or_incomplete(src, &mut payload)?;
+        if let Some(text) = decoder.feed(&payload, on_partial)? {
+            return Ok(text);
+        }
+    }
+}

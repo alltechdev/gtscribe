@@ -1,0 +1,9 @@
+/target
+**/*.rs.bk
+__pycache__/
+*.pyc
+/out
+.build/
+.gradle/
+build/
+local.properties

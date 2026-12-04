@@ -1,0 +1,70 @@
+use std::fmt;
+use std::io;
+
+/// Every way a recognition session can fail.
+#[derive(Debug)]
+pub enum Error {
+    /// Malformed or rejected protocol data (bad framing, bad protobuf,
+    /// invalid UTF-8, server status 2/3, odd PCM byte count, ...).
+    Protocol(String),
+    /// A non-200 HTTP status on `/up` or `/down`. Redirects are not followed.
+    Http { route: &'static str, status: u16 },
+    /// The HTTPS proxy refused or failed the CONNECT tunnel.
+    Proxy(String),
+    /// TLS configuration or handshake failure.
+    Tls(String),
+    /// Socket or PCM-source I/O failure.
+    Io(io::Error),
+    /// A network wait, startup wait, or the overall session deadline expired.
+    Timeout(String),
+    /// The session was cancelled through a [`crate::CancelToken`] or
+    /// [`crate::StreamingSession::cancel`].
+    Cancelled,
+}
+
+impl Error {
+    pub(crate) fn protocol(msg: impl Into<String>) -> Self {
+        Error::Protocol(msg.into())
+    }
+
+    /// True for cancellation (CLI exit status 130).
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self, Error::Cancelled)
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Protocol(m) => write!(f, "protocol error: {m}"),
+            Error::Http { route, status } => write!(f, "{route} HTTP {status}"),
+            Error::Proxy(m) => write!(f, "proxy error: {m}"),
+            Error::Tls(m) => write!(f, "TLS error: {m}"),
+            Error::Io(e) => write!(f, "I/O error: {e}"),
+            Error::Timeout(m) => write!(f, "timeout: {m}"),
+            Error::Cancelled => write!(f, "recognition cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Error::Io(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        match e.kind() {
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
+                Error::Timeout(format!("network read/write: {e}"))
+            }
+            _ => Error::Io(e),
+        }
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
