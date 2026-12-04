@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
     private volatile Gtscribe.Session session;
     /** A partial result is on screen that no final result has confirmed yet. */
     private volatile boolean unconfirmed;
+    /** Punctuation for the microphone session's partials, settling instead of flickering. */
+    private volatile Gtscribe.LivePunctuation punctuation;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -178,7 +180,9 @@ public class MainActivity extends Activity {
     /** Worker thread: microphone -> session -> final text. */
     private void record(AudioRecord rec) {
         unconfirmed = false;
-        try (Gtscribe.Session s = new Gtscribe.Session(this::showPartial)) {
+        try (Gtscribe.LivePunctuation live = new Gtscribe.LivePunctuation();
+                Gtscribe.Session s = new Gtscribe.Session(this::showPartial)) {
+            punctuation = live;
             session = s;
             if (destroyed) {
                 s.cancel();
@@ -196,7 +200,7 @@ public class MainActivity extends Activity {
             }
             rec.stop();
             String raw = s.finish();
-            String result = raw.isEmpty() ? "(nothing recognized)" : Gtscribe.format(raw, Gtscribe.FORMAT_AUTO, true);
+            String result = raw.isEmpty() ? "(nothing recognized)" : live.finish(raw);
             unconfirmed = false;
             post(() -> {
                 text.setText(result);
@@ -212,6 +216,7 @@ public class MainActivity extends Activity {
             post(() -> status.setText("Error: " + e.getMessage()));
         } finally {
             session = null;
+            punctuation = null;
             recording = false;
             rec.release();
             post(this::idle);
@@ -278,7 +283,17 @@ public class MainActivity extends Activity {
             throw new IllegalStateException("activity destroyed");
         }
         unconfirmed = true;
-        post(() -> text.setText(partial));
+        Gtscribe.LivePunctuation live = punctuation;
+        String shown = partial;
+        if (live != null) {
+            try {
+                shown = live.partial(partial);
+            } catch (GtscribeException e) {
+                // Show the raw words rather than nothing.
+            }
+        }
+        String text = shown;
+        post(() -> this.text.setText(text));
     }
 
     private void idle() {

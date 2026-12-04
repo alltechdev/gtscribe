@@ -110,10 +110,31 @@ void gts_session_free(gts_session *session);
 #define GTS_FORMAT_AUTO_GRAMMAR 3 /* GTS_FORMAT_AUTO, then certain grammar fixes; can change words */
 
 /* Format recognized text. Cheap enough to call on every partial with
- * GTS_FORMAT_SENTENCES; use GTS_FORMAT_AUTO on the final text.
+ * GTS_FORMAT_SENTENCES; use GTS_FORMAT_AUTO on the final text, or
+ * gts_live_* below for punctuated partials.
  * `sentence_start` != 0 if the text begins a sentence. Returns a new string
  * (release with gts_string_free) or NULL if `text` is NULL or not UTF-8. */
 char *gts_format(const char *text, int mode, int sentence_start);
+
+/* Punctuation for partial results that settles instead of flickering
+ * (English). Give it every partial, then the final text; one utterance at a
+ * time. A mark is shown once four words follow it and is not taken back
+ * while the recognizer keeps the words around it. Words are never changed.
+ * Calls on one gts_live must not overlap; use one per session. */
+typedef struct gts_live gts_live;
+
+gts_live *gts_live_new(void);
+
+/* Text to show for this partial result. Returns a new string (release with
+ * gts_string_free), or NULL if an argument is NULL or `text` is not UTF-8. */
+char *gts_live_partial(gts_live *live, const char *text);
+
+/* Text to show for the final result (as GTS_FORMAT_AUTO); `live` is then
+ * ready for the next utterance. Same return rules as gts_live_partial. */
+char *gts_live_finish(gts_live *live, const char *text);
+
+/* NULL is ignored. */
+void gts_live_free(gts_live *live);
 
 /* Release a string returned by this library. NULL is ignored. */
 void gts_string_free(char *s);

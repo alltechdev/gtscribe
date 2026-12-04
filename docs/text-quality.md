@@ -64,7 +64,9 @@ a period and then takes it back when the speaker goes on.
 `gtscribe_auto::LivePunctuator` shows a mark only once four words follow it
 (`LIVE_HOLD_WORDS`) and keeps it while the recognizer keeps the words around
 it. The final result is punctuated as before. It is used by the relay with
-`--punctuate` and by the CLI's partial lines with `--text-mode auto`.
+`--punctuate`, by the CLI's partial lines with `--text-mode auto` and by the
+Android sample app, and is available as `gts_live_*` in C and
+`Gtscribe.LivePunctuation` in Java.
 
 Measured with `cargo run --release -p gtscribe-auto --example flicker`. Real
 partials come from the saved JFK response; the other sequences grow one

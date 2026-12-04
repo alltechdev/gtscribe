@@ -356,6 +356,68 @@ fn auto_punctuate(raw: &str) -> String {
     gtscribe_text::format(raw, gtscribe_text::Format::default())
 }
 
+/// Settling punctuation for partial results; see `gtscribe.h`.
+pub struct GtsLive {
+    #[cfg(feature = "punctuation")]
+    inner: Mutex<gtscribe_auto::LivePunctuator>,
+}
+
+#[no_mangle]
+pub extern "C" fn gts_live_new() -> *mut GtsLive {
+    Box::into_raw(Box::new(GtsLive {
+        #[cfg(feature = "punctuation")]
+        inner: Mutex::new(gtscribe_auto::LivePunctuator::new()),
+    }))
+}
+
+unsafe fn live_text(live: *mut GtsLive, text: *const c_char, finish: bool) -> *mut c_char {
+    let (Some(live), false) = (live.as_ref(), text.is_null()) else { return std::ptr::null_mut() };
+    let Ok(raw) = CStr::from_ptr(text).to_str() else { return std::ptr::null_mut() };
+    let out = catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(feature = "punctuation")]
+        {
+            let mut p = live.inner.lock().unwrap_or_else(|p| p.into_inner());
+            if finish {
+                p.finish(raw)
+            } else {
+                p.partial(raw)
+            }
+        }
+        #[cfg(not(feature = "punctuation"))]
+        {
+            let _ = (live, finish);
+            gtscribe_text::format(raw, gtscribe_text::Format::default())
+        }
+    }));
+    match out {
+        Ok(s) => c_string(&s),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// # Safety
+/// `live` from [`gts_live_new`] (or NULL); `text` NUL-terminated or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn gts_live_partial(live: *mut GtsLive, text: *const c_char) -> *mut c_char {
+    live_text(live, text, false)
+}
+
+/// # Safety
+/// As [`gts_live_partial`].
+#[no_mangle]
+pub unsafe extern "C" fn gts_live_finish(live: *mut GtsLive, text: *const c_char) -> *mut c_char {
+    live_text(live, text, true)
+}
+
+/// # Safety
+/// `live` from [`gts_live_new`], not used afterwards, or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn gts_live_free(live: *mut GtsLive) {
+    if !live.is_null() {
+        drop(Box::from_raw(live));
+    }
+}
+
 /// Format recognized text; see `gtscribe.h`.
 ///
 /// # Safety
@@ -423,6 +485,32 @@ mod tests {
         let bad = CString::new("locale = en_GB\n---\ncolour = blue").unwrap();
         o.profile = bad.as_ptr();
         assert_eq!(unsafe { options(&o) }.unwrap_err(), "profile: line 3: unknown key \"colour\"");
+    }
+
+    #[test]
+    fn live_punctuation_settles_and_handles_bad_arguments() {
+        let live = gts_live_new();
+        let words = "what time is it i think we should leave now";
+        let mut last = String::new();
+        let w: Vec<&str> = words.split(' ').collect();
+        for n in 1..=w.len() {
+            let text = CString::new(w[..n].join(" ")).unwrap();
+            let out = unsafe { gts_live_partial(live, text.as_ptr()) };
+            last = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_owned();
+            unsafe { gts_string_free(out) };
+            assert!(!last.ends_with(['.', '?', ',']), "{last}");
+        }
+        assert_eq!(last, "What time is it? I think we should leave now");
+        let text = CString::new(words).unwrap();
+        let out = unsafe { gts_live_finish(live, text.as_ptr()) };
+        assert_eq!(unsafe { CStr::from_ptr(out) }.to_str().unwrap(), "What time is it? I think we should leave now.");
+        unsafe { gts_string_free(out) };
+        let bad = [0xffu8, 0];
+        assert!(unsafe { gts_live_partial(live, bad.as_ptr() as *const c_char) }.is_null());
+        assert!(unsafe { gts_live_partial(live, std::ptr::null()) }.is_null());
+        assert!(unsafe { gts_live_finish(std::ptr::null_mut(), text.as_ptr()) }.is_null());
+        unsafe { gts_live_free(live) };
+        unsafe { gts_live_free(std::ptr::null_mut()) };
     }
 
     #[test]

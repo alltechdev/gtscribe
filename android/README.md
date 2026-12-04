@@ -7,8 +7,9 @@ Gradle project with two modules:
   arm64-v8a, armeabi-v7a and x86_64. minSdk 21. Declares `INTERNET`.
 - `sample` — one-screen app in plain Java (no AndroidX, no Kotlin).
   **Start/Stop** streams the microphone (`AudioRecord`, 16 kHz mono 16-bit)
-  into `Gtscribe.Session`, shows each partial in place of the previous one,
-  then the final text formatted with `FORMAT_AUTO`. If the session fails
+  into `Gtscribe.Session`, shows each partial in place of the previous one
+  with punctuation that settles (`Gtscribe.LivePunctuation`), then the
+  final text punctuated in full. If the session fails
   after partials were shown, the last one stays on screen and the status
   says it is unconfirmed. **Test with built-in recording** runs
   `Gtscribe.recognize` on `tests/fixtures/public-jfk.pcm` (bundled as an
@@ -65,9 +66,10 @@ try (Gtscribe.Session s = new Gtscribe.Session(partial -> runOnUiThread(() -> vi
 ```
 
 The app needs `RECORD_AUDIO` (runtime permission on Android 6+); `INTERNET`
-comes from the library manifest. Show partials with `FORMAT_SENTENCES` (or
-raw) and punctuate only the final text: `Gtscribe.format` is stateless, so
-punctuating every partial would make marks appear and disappear.
+comes from the library manifest. To punctuate partials, use one
+`Gtscribe.LivePunctuation` per session (`partial(text)` for each partial,
+`finish(text)` for the final text): `Gtscribe.format` is stateless, so
+punctuating every partial with it would make marks appear and disappear.
 
 ## What was verified
 

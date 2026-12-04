@@ -343,9 +343,12 @@ Must run on low-end phones and old desktops, so it is tiered:
       (`docs/text-quality.md`). Used by the relay (`--punctuate`) and the
       CLI (`--text-mode auto`); relay test
       `punctuated_partials_settle_instead_of_flickering`
-- [ ] Settling punctuation for partials in the C and Java interfaces
-      (today `gts_format`/`Gtscribe.format` are stateless, so apps punctuate
-      only the final text)
+- [~] Settling punctuation for partials in the C (`gts_live_new`,
+      `gts_live_partial`, `gts_live_finish`, `gts_live_free`) and Java
+      (`Gtscribe.LivePunctuation`) interfaces; the Android sample app uses
+      it. Run offline here (C unit tests and a C program on the static
+      library; Java under `-Xcheck:jni`); checks added to both live test
+      programs, first CI run pending
 - [x] Numbers written with `.`, `,` or `:` (`3.50`, `3,000`, `6:00`) no
       longer make a transcript count as already punctuated (17 of the 2,620
       LibriSpeech transcripts were only capitalized because of one);

@@ -204,6 +204,32 @@ int main(int argc, char **argv) {
   gts_string_free(fmt);
   CHECK(gts_format(NULL, GTS_FORMAT_AUTO, 1) == NULL, "format NULL");
 
+  /* Settling punctuation for partials: words arrive one at a time. */
+  {
+    const char *words[] = {"what", "time", "is", "it", "i", "think", "we", "should", "leave", "now"};
+    char partial[256] = "";
+    char *shown = NULL;
+    int trailing_mark = 0;
+    gts_live *live = gts_live_new();
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++) {
+      if (i) strcat(partial, " ");
+      strcat(partial, words[i]);
+      gts_string_free(shown);
+      shown = gts_live_partial(live, partial);
+      size_t n = shown ? strlen(shown) : 0;
+      if (n && strchr(".?,", shown[n - 1])) trailing_mark = 1;
+    }
+    CHECK(shown && strcmp(shown, "What time is it? I think we should leave now") == 0 && !trailing_mark,
+          "live punctuation of partials");
+    gts_string_free(shown);
+    shown = gts_live_finish(live, partial);
+    CHECK(shown && strcmp(shown, "What time is it? I think we should leave now.") == 0, "live punctuation final");
+    gts_string_free(shown);
+    CHECK(gts_live_partial(live, NULL) == NULL && gts_live_partial(NULL, "x") == NULL, "live punctuation NULL");
+    gts_live_free(live);
+    gts_live_free(NULL);
+  }
+
   free(pcm);
   printf("%s (%d failures)\n", failures ? "FAILED" : "ALL PASSED", failures);
   return failures ? 1 : 0;

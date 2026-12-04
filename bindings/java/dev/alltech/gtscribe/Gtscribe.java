@@ -93,6 +93,36 @@ public final class Gtscribe {
         return nativeRecognize(pcm, paced, timeoutSeconds, proxy, locale, profile, onPartial);
     }
 
+    /**
+     * Punctuation for partial results that settles instead of flickering
+     * (English): give it every partial, then the final text. A mark is shown
+     * once four words follow it and is not taken back while the recognizer
+     * keeps the words around it. Words are never changed. One per session;
+     * safe to call from the listener thread.
+     */
+    public static final class LivePunctuation implements AutoCloseable {
+        private long handle = nativeLiveNew();
+
+        /** Text to show for this partial result. */
+        public synchronized String partial(String text) throws GtscribeException {
+            return nativeLivePartial(handle, text);
+        }
+
+        /** Text to show for the final result (as FORMAT_AUTO); then ready for the next utterance. */
+        public synchronized String finish(String text) throws GtscribeException {
+            return nativeLiveFinish(handle, text);
+        }
+
+        @Override
+        public synchronized void close() {
+            if (handle != 0) {
+                long h = handle;
+                handle = 0;
+                nativeLiveFree(h);
+            }
+        }
+    }
+
     /** A live session: write audio as it is captured, then finish or cancel. */
     public static final class Session implements AutoCloseable {
         private long handle;
@@ -177,6 +207,14 @@ public final class Gtscribe {
     }
 
     private static native String nativeVersion();
+
+    private static native long nativeLiveNew();
+
+    private static native String nativeLivePartial(long handle, String text) throws GtscribeException;
+
+    private static native String nativeLiveFinish(long handle, String text) throws GtscribeException;
+
+    private static native void nativeLiveFree(long handle);
 
     private static native String nativeFormat(String text, int mode, boolean sentenceStart) throws GtscribeException;
 

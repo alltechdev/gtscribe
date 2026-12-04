@@ -144,6 +144,23 @@ public class LiveTest {
                 Gtscribe.format("\u00fcn\u00efcode \ud83d\ude42 ok", Gtscribe.FORMAT_SENTENCES, true)),
                 "format keeps non-ASCII text");
         check(codeOf(() -> Gtscribe.format(null, 0, true)) == GtscribeException.ARGUMENT, "format null");
+        Gtscribe.LivePunctuation live = new Gtscribe.LivePunctuation();
+        {
+            String[] words = "what time is it i think we should leave now".split(" ");
+            String shown = "";
+            boolean trailingMark = false;
+            for (int n = 1; n <= words.length; n++) {
+                shown = live.partial(String.join(" ", java.util.Arrays.copyOf(words, n)));
+                trailingMark |= shown.endsWith(".") || shown.endsWith("?") || shown.endsWith(",");
+            }
+            check("What time is it? I think we should leave now".equals(shown) && !trailingMark, "live punctuation of partials");
+            check("What time is it? I think we should leave now.".equals(live.finish(String.join(" ", words))),
+                    "live punctuation final");
+            check(codeOf(() -> live.partial(null)) == GtscribeException.ARGUMENT, "live punctuation null");
+            live.close();
+            live.close();
+            check(codeOf(() -> live.partial("x")) == GtscribeException.ARGUMENT, "live punctuation after close");
+        }
         check(codeOf(() -> Gtscribe.format("x", 99, true)) == GtscribeException.ARGUMENT, "format bad mode");
 
         Thread[] threads = new Thread[4];

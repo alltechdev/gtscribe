@@ -76,8 +76,9 @@ when the service rejects the one before; see
 Punctuation and grammar fixes are English only: format mode 2 (punctuation)
 or 3 (and grammar) in C and Java, `--text-mode auto [--grammar]` in the CLI,
 `--punctuate [--grammar]` on the relay. Partial results get punctuation that
-settles instead of flickering (`gtscribe_auto::LivePunctuator`, used by the
-CLI and the relay).
+settles instead of flickering: `gtscribe_auto::LivePunctuator` in Rust,
+`gts_live_*` in C, `Gtscribe.LivePunctuation` in Java; the CLI and the relay
+use it.
 
 ## Test
 

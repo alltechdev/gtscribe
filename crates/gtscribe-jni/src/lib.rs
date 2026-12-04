@@ -315,3 +315,54 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFormat<'l>(
         Ok(env.new_string(out)?.into_raw())
     })
 }
+
+// ---- settling punctuation for partial results (Gtscribe.LivePunctuation)
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveNew<'l>(_: JNIEnv<'l>, _: JClass<'l>) -> jlong {
+    Box::into_raw(Box::new(Mutex::new(gtscribe_auto::LivePunctuator::new()))) as jlong
+}
+
+fn live_text(env: &mut JNIEnv, handle: jlong, text: &JString, finish: bool) -> jstring {
+    run(env, std::ptr::null_mut(), |env| {
+        if handle == 0 {
+            return Err(Failure::Argument("punctuator is closed".into()));
+        }
+        if text.is_null() {
+            return Err(Failure::Argument("text is null".into()));
+        }
+        let raw: String = env.get_string(text)?.into();
+        // The Java class synchronizes and never passes a freed handle.
+        let live = unsafe { &*(handle as *const Mutex<gtscribe_auto::LivePunctuator>) };
+        let mut p = live.lock().unwrap_or_else(|p| p.into_inner());
+        let out = if finish { p.finish(&raw) } else { p.partial(&raw) };
+        Ok(env.new_string(out)?.into_raw())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLivePartial<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+    text: JString<'l>,
+) -> jstring {
+    live_text(&mut env, handle, &text, false)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveFinish<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+    text: JString<'l>,
+) -> jstring {
+    live_text(&mut env, handle, &text, true)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveFree<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) {
+    if handle != 0 {
+        drop(unsafe { Box::from_raw(handle as *mut Mutex<gtscribe_auto::LivePunctuator>) });
+    }
+}
