@@ -297,53 +297,6 @@ pub fn clips(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn words(s: &str) -> Vec<String> {
-        s.split_whitespace().map(str::to_string).collect()
-    }
-
-    #[test]
-    fn levels_are_per_20_ms_frame() {
-        let mut pcm = Vec::new();
-        for _ in 0..FRAME_SAMPLES {
-            pcm.extend_from_slice(&1000_i16.to_le_bytes());
-        }
-        for _ in 0..FRAME_SAMPLES {
-            pcm.extend_from_slice(&(-3_i16).to_le_bytes());
-        }
-        pcm.extend_from_slice(&[1, 2, 3]);
-        assert_eq!(levels(&pcm), vec![1000, 3]);
-    }
-
-    #[test]
-    fn marks_follow_the_reference() {
-        let (w, m) = labelled("Well, \"yes!\" said Tom's friend — is it so? No.");
-        assert_eq!(w, words("well yes said tom's friend is it so no"));
-        assert_eq!(m, vec![',', '.', '_', '_', '_', '_', '_', '?', '.']);
-        // A recognized word that differs still gets the mark at its place;
-        // the last word always ends the utterance.
-        let gold = gold_marks(&words("well yes said toms friend is it so"), &w, &m);
-        assert_eq!(gold, vec![',', '.', '_', '_', '_', '_', '_', '.']);
-    }
-
-    #[test]
-    fn pauses_are_quiet_runs_between_speech() {
-        let mut rms = vec![20.0; 10];
-        rms.extend(vec![2000.0; 10]);
-        rms.extend(vec![20.0; 25]);
-        rms.extend(vec![2000.0; 5]);
-        rms.extend(vec![20.0; 10]);
-        let found = pauses(&rms);
-        assert_eq!(found.len(), 1);
-        assert!((found[0].0 - 0.4).abs() < 1e-9 && (found[0].1 - 0.9).abs() < 1e-9, "{found:?}");
-        assert_eq!(sample(&words("a b c d e f"), 3), sample(&words("a b c d e f"), 3));
-        assert_eq!(sample(&words("a b c"), 3), words("a b c"));
-    }
-}
-
 /// `segment-clips`: the same lines as `pause-clips`, with the pauses the
 /// service itself reports: the gap between one segment of a result and the
 /// next (`gtscribe bench --segments`), on the last word of the earlier
@@ -399,4 +352,51 @@ pub fn segment_clips(args: &[String]) -> Result<(), String> {
     }
     eprintln!("{used} clips, {skipped} skipped, {gaps} gaps between segments");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(s: &str) -> Vec<String> {
+        s.split_whitespace().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn levels_are_per_20_ms_frame() {
+        let mut pcm = Vec::new();
+        for _ in 0..FRAME_SAMPLES {
+            pcm.extend_from_slice(&1000_i16.to_le_bytes());
+        }
+        for _ in 0..FRAME_SAMPLES {
+            pcm.extend_from_slice(&(-3_i16).to_le_bytes());
+        }
+        pcm.extend_from_slice(&[1, 2, 3]);
+        assert_eq!(levels(&pcm), vec![1000, 3]);
+    }
+
+    #[test]
+    fn marks_follow_the_reference() {
+        let (w, m) = labelled("Well, \"yes!\" said Tom's friend — is it so? No.");
+        assert_eq!(w, words("well yes said tom's friend is it so no"));
+        assert_eq!(m, vec![',', '.', '_', '_', '_', '_', '_', '?', '.']);
+        // A recognized word that differs still gets the mark at its place;
+        // the last word always ends the utterance.
+        let gold = gold_marks(&words("well yes said toms friend is it so"), &w, &m);
+        assert_eq!(gold, vec![',', '.', '_', '_', '_', '_', '_', '.']);
+    }
+
+    #[test]
+    fn pauses_are_quiet_runs_between_speech() {
+        let mut rms = vec![20.0; 10];
+        rms.extend(vec![2000.0; 10]);
+        rms.extend(vec![20.0; 25]);
+        rms.extend(vec![2000.0; 5]);
+        rms.extend(vec![20.0; 10]);
+        let found = pauses(&rms);
+        assert_eq!(found.len(), 1);
+        assert!((found[0].0 - 0.4).abs() < 1e-9 && (found[0].1 - 0.9).abs() < 1e-9, "{found:?}");
+        assert_eq!(sample(&words("a b c d e f"), 3), sample(&words("a b c d e f"), 3));
+        assert_eq!(sample(&words("a b c"), 3), words("a b c"));
+    }
 }

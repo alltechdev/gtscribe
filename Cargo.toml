@@ -13,6 +13,10 @@ repository = "https://github.com/alltechdev/gtscribe"
 rust-version = "1.85"
 
 [profile.release]
+# Built for size: the work is network and a little text processing (about
+# 10 ms of CPU for an 11 s recording either way), and every 100 kB counts on
+# a low-end phone.
+opt-level = "s"
 lto = true
 codegen-units = 1
-strip = "debuginfo"
+strip = true

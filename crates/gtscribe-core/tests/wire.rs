@@ -108,6 +108,19 @@ fn audio_and_end_frames_match_vectors() {
     assert_eq!(hex(&audio_frame(&[0x00, 0x80, 0xff, 0x7f]).unwrap()), vector("audio_frame_hex"));
     assert_eq!(hex(&END_FRAME), vector("end_frame_hex"));
     assert_eq!(audio_frame(&[0u8; CHUNK_BYTES]).unwrap().len(), 3215);
+    // The reusing form gives the same bytes whatever the buffer held, for
+    // every length around the points where a length prefix grows.
+    let mut reused = vec![7u8; 9];
+    for n in [2usize, 4, 120, 122, 124, 126, 128, 130, 3200, 16_376, 16_378, 16_380, 16_384, 40_000] {
+        let pcm: Vec<u8> = (0..n).map(|i| i as u8).collect();
+        let mut inner = Vec::new();
+        put_blob(&mut inner, 1, &pcm);
+        let mut msg = Vec::new();
+        put_integer(&mut msg, 2, 1);
+        put_blob(&mut msg, 293_101, &inner);
+        audio_frame_into(&mut reused, &pcm).unwrap();
+        assert_eq!(reused, frame(&msg).unwrap(), "{n} bytes");
+    }
 }
 
 #[test]

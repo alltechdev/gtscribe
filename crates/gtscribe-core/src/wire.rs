@@ -240,15 +240,40 @@ pub fn frame(payload: &[u8]) -> Result<Vec<u8>> {
 
 /// `F(I(2,1) || B(293101, B(1, pcm)))` for one nonempty, even-length chunk.
 pub fn audio_frame(pcm: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    audio_frame_into(&mut out, pcm)?;
+    Ok(out)
+}
+
+fn varint_len(mut value: u64) -> usize {
+    let mut n = 1;
+    while value >= 0x80 {
+        value >>= 7;
+        n += 1;
+    }
+    n
+}
+
+/// As [`audio_frame`], written into `out` (cleared first), so that one
+/// buffer serves a whole recording and the samples are copied once.
+pub fn audio_frame_into(out: &mut Vec<u8>, pcm: &[u8]) -> Result<()> {
     if pcm.is_empty() || pcm.len() % 2 != 0 {
         return Err(Error::protocol("audio chunk must contain whole signed 16-bit samples"));
     }
-    let mut inner = Vec::with_capacity(pcm.len() + 4);
-    put_blob(&mut inner, 1, pcm);
-    let mut msg = Vec::with_capacity(inner.len() + 8);
-    put_integer(&mut msg, 2, 1);
-    put_blob(&mut msg, 293_101, &inner);
-    frame(&msg)
+    let inner = 1 + varint_len(pcm.len() as u64) + pcm.len();
+    let payload = 2 + varint_len((293_101 << 3) | 2) + varint_len(inner as u64) + inner;
+    if payload > MAX_FRAME {
+        return Err(Error::protocol("frame exceeds 4 MiB"));
+    }
+    out.clear();
+    out.reserve(payload + 4);
+    out.extend_from_slice(&(payload as u32).to_be_bytes());
+    put_integer(out, 2, 1);
+    put_varint(out, (293_101 << 3) | 2);
+    put_varint(out, inner as u64);
+    put_blob(out, 1, pcm);
+    debug_assert_eq!(out.len(), payload + 4);
+    Ok(())
 }
 
 /// The opening of the `/up` body: preamble plus the framed header.

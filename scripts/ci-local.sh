@@ -11,6 +11,11 @@ step() { printf '\n== %s\n' "$*"; }
 step "offline tests (debug)"
 cargo test --workspace --quiet
 
+if cargo clippy --version >/dev/null 2>&1; then
+  step "lints"
+  cargo clippy --workspace --all-targets --quiet -- -D warnings
+fi
+
 step "release build"
 cargo build --release --workspace --quiet
 

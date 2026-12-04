@@ -66,6 +66,10 @@ using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
       `bench --segments`, relay final record `confidence` (relay test
       `final_record_carries_the_confidence_when_the_service_gives_one`),
       browser client `onFinal`
+- [x] Confidence checked against accuracy: on 2,620 LibriSpeech clips WER is
+      1.9 % at 0.97 and up, 5.8 % at 0.95 to 0.97, 11.3 % at 0.92 to 0.95,
+      19.2 % at 0.88 to 0.92 and 32.3 % below (`score --by confidence`,
+      docs/accuracy.md)
 - [x] Segments and confidence in C (`gts_recognize_details`,
       `gts_session_finish_details`) and Java (`recognizeDetails`,
       `Session.finishDetails`) as one JSON object
@@ -364,6 +368,11 @@ Must run on low-end phones and old desktops, so it is tiered:
       Details and the variants tried in [docs/text-quality.md](docs/text-quality.md)
 - [~] Commas: precision 82 % and recall 73 % on the category set, 60.7 %
       and 22.3 % over all held-out sources: still few on running text
+- [x] The service's own pauses (gaps between the segments of a result)
+      measured as a punctuation signal: 374 gaps in 48,361 words; sentence
+      end F1 73.3 → 75.6 %, comma F1 13.5 → 15.7 % on the held-out half.
+      Too small, and it cost a correct sentence end on JFK: not used by the
+      formatter (docs/text-quality.md)
 - [x] Commas in plain lists (`gtscribe_punct::list_commas`, a rule applied
       after the model): list category 1 of 11 → 10 of 11, category set 73 →
       79 % exact. The rule was written with those cases in view; on the
@@ -468,8 +477,19 @@ Measured live, reported as median and worst case over repeated runs.
 
 - [x] Time to first partial measured by `bench`/`score` (median, 90th
       percentile, max)
-- [ ] Also measure: connection setup alone, lag of each partial behind the
-      audio, delay from end of audio to final over many clips
+- [x] Lag of each partial behind the audio it covers, in real time: median
+      0.09 s, 90 % within 0.12 s, longest 0.19 s (1,862 partials of 65 clips,
+      4 at once; `bench --paced --partials`, `score`)
+- [x] Delay from the end of real-time audio to the final result over the same
+      65 clips: median 0.26 s, 90 % within 0.34 s, longest 0.51 s. It was
+      0.71 s while the trailing silence was paced like the audio; the silence
+      now goes out at once (`trailing_silence_is_not_paced`)
+- [x] Connection set-up alone (`examples/connect_time`): through the
+      development machine's proxy 0.17 to 0.20 s for the pair with full
+      handshakes, median 0.19 s resumed (22 rounds); direct from GitHub
+      runners 17 to 49 ms (`live_preconnect`)
+- [x] Lints (`cargo clippy -D warnings` over all targets) clean and part of
+      `scripts/ci-local.sh`
 - [x] Baseline numbers in [docs/performance.md](docs/performance.md)
 - [x] Both connections opened in parallel: first partial 0.55 s → 0.41 s
       median over 40 live sessions each
@@ -500,10 +520,17 @@ Measured live, reported as median and worst case over repeated runs.
       session; from the Android emulator 5 of 10 (the service does not
       always resume, perhaps depending on which front end answers)
 - [ ] Chunk size tuning (20/50/100 ms) measured for latency vs accuracy
-- [ ] Zero-copy framing and no per-chunk allocations
-- [x] Footprint measured live on x86-64: 4.8 MB peak memory for the whole
-      CLI process, 30 ms of CPU for an 11 s real-time session, 3 threads,
-      binaries 1.3–2.6 MB
+- [x] No per-chunk allocations: `wire::audio_frame_into` frames into one
+      reused buffer (same bytes as before for 14 lengths around the points
+      where a length prefix grows), the connection reuses its chunk buffer
+- [x] Footprint measured live on x86-64 (remeasured after the text
+      features grew it): 4.8 to 5.3 MB peak memory for the whole CLI
+      process (7.0 MB with punctuation and grammar), 30 ms of CPU for an
+      11 s real-time session, 3 threads
+- [x] Built for size (`opt-level = "s"`, symbols stripped): the Linux C
+      library went from 3.2 to 2.8 MB, back under the 3 MB budget, with the
+      same 10 ms of CPU per session; Android libraries 2.6 MB (arm64-v8a)
+      and 2.0 MB (armeabi-v7a)
 - [~] Low-end device budgets (docs/performance.md): met on x86-64; to be
       confirmed on a low-end ARM phone
 - [x] End-of-speech detector (`SilenceDetector`): fires two seconds after
@@ -617,8 +644,10 @@ so the web path is a relay built from the same core.
       malformed locales) and, live,
       `live_locale_asked_by_the_client_reaches_the_service` (JFK as es_ES
       comes back as Spanish words, as en-GB nearly unchanged)
-- [~] `gtscribe-server --profile FILE` (request profile and fallbacks, as in
-      the CLI): written, parsing shared with the CLI; not run
+- [x] `gtscribe-server --profile FILE` (request profile and fallbacks, as in
+      the CLI): run by hand against Google: a profile with `locale = es_ES`
+      gives Spanish words, `/ws?locale=en_US` on the same relay the English
+      transcript; a malformed or missing file ends with an error and exit 2
 - [ ] The same in Firefox; the fallback capture path (no AudioWorklet)
 - [~] Discourse theme component (`discourse-gtscribe/`): mic button in the
       composer, live text at the cursor, relay URL and group settings.

@@ -343,43 +343,6 @@ trait PcmSource {
     fn next_chunk(&mut self, control: &Control) -> Result<Option<Vec<u8>>>;
 }
 
-/// Adds silence after the last audio of `inner` ([`Options::trailing_silence`]).
-struct Padded<'a> {
-    inner: &'a mut dyn PcmSource,
-    /// Bytes of silence still to send once `inner` has ended.
-    left: usize,
-    heard: bool,
-    ended: bool,
-}
-
-impl<'a> Padded<'a> {
-    fn new(inner: &'a mut dyn PcmSource, silence: Duration) -> Self {
-        let samples = (silence.as_secs_f64() * 16_000.0).round() as usize;
-        Padded { inner, left: samples.min(16_000 * 30) * 2, heard: false, ended: false }
-    }
-}
-
-impl PcmSource for Padded<'_> {
-    fn next_chunk(&mut self, control: &Control) -> Result<Option<Vec<u8>>> {
-        if !self.ended {
-            match self.inner.next_chunk(control)? {
-                Some(chunk) => {
-                    self.heard = true;
-                    return Ok(Some(chunk));
-                }
-                None => self.ended = true,
-            }
-        }
-        if !self.heard || self.left == 0 {
-            return Ok(None);
-        }
-        control.check()?;
-        let n = self.left.min(CHUNK_BYTES);
-        self.left -= n;
-        Ok(Some(vec![0; n]))
-    }
-}
-
 struct ReaderSource<R>(R);
 
 fn read_some<R: Read>(r: &mut R, buf: &mut [u8]) -> Result<usize> {
@@ -581,6 +544,7 @@ fn upload(
         Ok(())
     };
     let mut first_audio: Option<Instant> = None;
+    let mut frame = Vec::new();
     while let Some(pcm) = source.next_chunk(control)? {
         pace(sent)?;
         // Stop early if the other connection shows this session is lost,
@@ -593,13 +557,29 @@ fn upload(
             first_audio = Some(now);
             with_capture(capture, |c| c.audio_started = Some(now));
         }
-        let frame = wire::audio_frame(&pcm)?;
+        wire::audio_frame_into(&mut frame, &pcm)?;
         with_capture(capture, |c| Capture::push(&mut c.up_request, &frame));
         conn.send_chunk(&frame)?;
         sent += pcm.len() as u64;
     }
     pace(sent)?;
     control.check()?;
+    // Silence after the last audio, so that a word right before the end is
+    // not lost. It goes out at once, also in a paced session: it stands for
+    // nothing the speaker has to wait for.
+    if first_audio.is_some() {
+        let silence = opts.profile.trailing_silence.unwrap_or(opts.trailing_silence);
+        let mut left = ((silence.as_secs_f64() * 16_000.0).round() as usize).min(16_000 * 30) * 2;
+        let quiet = [0u8; CHUNK_BYTES];
+        while left > 0 {
+            control.check()?;
+            let n = left.min(CHUNK_BYTES);
+            left -= n;
+            wire::audio_frame_into(&mut frame, &quiet[..n])?;
+            with_capture(capture, |c| Capture::push(&mut c.up_request, &frame));
+            conn.send_chunk(&frame)?;
+        }
+    }
     with_capture(capture, |c| Capture::push(&mut c.up_request, &END_FRAME));
     conn.send_chunk(&END_FRAME)?;
     conn.send(b"0\r\n\r\n")
@@ -652,8 +632,6 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
     let control = Control::new(opts.cancel.clone(), opts.timeout);
     control.check()?;
     let emitter = Emitter::new(control.clone(), on_partial);
-    let trailing = opts.profile.trailing_silence.unwrap_or(opts.trailing_silence);
-    let source: &mut dyn PcmSource = &mut Padded::new(source, trailing);
     let mut replay = Replay::default();
     let mut attempt = 0;
     let mut profile = 0;

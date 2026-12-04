@@ -1148,3 +1148,16 @@ fn profile_trailing_silence_wins_over_the_option() {
     recognize(&sample(3200)[..], false, &o, |_| {}).unwrap();
     assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]).len(), 3200);
 }
+
+#[test]
+fn trailing_silence_is_not_paced() {
+    // Half a second of audio at speaking speed, then three seconds of
+    // silence: the silence goes out at once.
+    let (mut o, log) = serve(empty(), hello());
+    o.trailing_silence = Duration::from_secs(3);
+    let started = Instant::now();
+    recognize(&sample(16_000)[..], true, &o, |_| {}).unwrap();
+    let took = started.elapsed();
+    assert!(took >= Duration::from_millis(350) && took < Duration::from_millis(2000), "{took:?}");
+    assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]).len(), 16_000 + 96_000);
+}

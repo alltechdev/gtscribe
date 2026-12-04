@@ -103,7 +103,8 @@ fn build_tls_config(extra_roots: &[Vec<u8>]) -> std::result::Result<Arc<ClientCo
 /// of verifying the certificate chain again.
 fn tls_config(extra_roots: &[Vec<u8>]) -> Result<Arc<ClientConfig>> {
     static CONFIG: OnceLock<std::result::Result<Arc<ClientConfig>, String>> = OnceLock::new();
-    static WITH_ROOTS: std::sync::Mutex<Vec<(Vec<Vec<u8>>, Arc<ClientConfig>)>> = std::sync::Mutex::new(Vec::new());
+    type ForRoots = (Vec<Vec<u8>>, Arc<ClientConfig>);
+    static WITH_ROOTS: std::sync::Mutex<Vec<ForRoots>> = std::sync::Mutex::new(Vec::new());
     if extra_roots.is_empty() {
         return CONFIG.get_or_init(|| build_tls_config(&[])).clone().map_err(Error::Tls);
     }
@@ -198,6 +199,8 @@ pub(crate) struct Conn {
     stream: Stream,
     buf: Vec<u8>,
     pos: usize,
+    /// Reused for each outgoing chunk.
+    out: Vec<u8>,
     /// For TLS: whether the handshake resumed an earlier session.
     pub resumed: Option<bool>,
     /// Opened ahead of time by [`preconnect`].
@@ -330,7 +333,7 @@ impl Conn {
         } else {
             Stream::Plain(tcp)
         };
-        Ok(Conn { stream, buf: Vec::new(), pos: 0, resumed, preconnected: false })
+        Ok(Conn { stream, buf: Vec::new(), pos: 0, out: Vec::new(), resumed, preconnected: false })
     }
 
     pub fn send(&mut self, bytes: &[u8]) -> Result<()> {
@@ -341,11 +344,15 @@ impl Conn {
 
     /// Send one HTTP chunk containing `data`.
     pub fn send_chunk(&mut self, data: &[u8]) -> Result<()> {
-        let mut out = Vec::with_capacity(data.len() + 16);
-        out.extend_from_slice(format!("{:x}\r\n", data.len()).as_bytes());
+        use std::io::Write as _;
+        let mut out = std::mem::take(&mut self.out);
+        out.clear();
+        let _ = write!(out, "{:x}\r\n", data.len());
         out.extend_from_slice(data);
         out.extend_from_slice(b"\r\n");
-        self.send(&out)
+        let sent = self.send(&out);
+        self.out = out;
+        sent
     }
 
     fn fill(&mut self) -> io::Result<usize> {

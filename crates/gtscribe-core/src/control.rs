@@ -177,11 +177,13 @@ impl Control {
     }
 }
 
+type PartialFn<'a> = Box<dyn FnMut(&str) + Send + 'a>;
+
 /// Serializes partial callbacks, drops consecutive duplicates, and stops
 /// delivering once the session is finished.
 pub(crate) struct Emitter<'a> {
     control: Control,
-    cb: Mutex<(Box<dyn FnMut(&str) + Send + 'a>, Option<String>)>,
+    cb: Mutex<(PartialFn<'a>, Option<String>)>,
     emitted: AtomicBool,
 }
 

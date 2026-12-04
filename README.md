@@ -3,7 +3,7 @@
 Fast speech-to-text through Google's paired voice-search endpoints. Pure Rust,
 live partial results, automatic punctuation and grammar fixes, no API key or
 account. Small
-enough for low-end phones (about 2 MB, 5 MB of memory). Plugs into Android,
+enough for low-end phones (2 to 3 MB, about 5 MB of memory). Plugs into Android,
 Linux, Windows and the web through a C library, JNI, a WebSocket relay, or
 the command line.
 
@@ -75,7 +75,10 @@ screen marked as such (the relay's error record carries it as `partial`).
 `HTTPS_PROXY` is honoured; TLS sessions are resumed between recognitions.
 Half a second of silence is sent after the last audio, because a word right
 before the end is otherwise often lost (`trailing_silence`,
-`--trailing-silence`).
+`--trailing-silence`). It goes out at once, so a live session does not wait
+for it: in real time a partial result is a median 0.09 s behind the audio
+it covers and the final result follows the last audio by a median 0.26 s
+([docs/performance.md](docs/performance.md)).
 To start sending audio without waiting for the connections, open them when
 a recording becomes likely (say, when the microphone button is pressed):
 `gtscribe_core::preconnect`, `gts_preconnect` (C) or `Gtscribe.preconnect`
@@ -128,7 +131,7 @@ to place sentence ends and commas. The same modes undo capitals the recognizer p
 | Single command words (Speech Commands, 1,022 clips) | 65 % recognized |
 | 16 other languages (FLEURS, 120 clips each) | 4.7 % (Spanish) to 10.7 % (Turkish) for ten of them; see [docs/languages.md](docs/languages.md) |
 | First partial result after starting | 0.4 s median |
-| Size and memory | about 2 MB, 5 MB |
+| Size and memory | 2.0 to 2.8 MB per platform, 5 to 7 MB while running |
 
 Recognition is Google's; these numbers measure it. Details and raw results:
 [docs/accuracy.md](docs/accuracy.md), [docs/performance.md](docs/performance.md).

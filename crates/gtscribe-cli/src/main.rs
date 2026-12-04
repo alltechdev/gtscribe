@@ -49,6 +49,7 @@ usage:
                      the one before; the final line then names the one used
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS] [--partials]
                  [--retries N] [--locale L] [--trailing-silence S] [--segments]
+                 [--chunk-ms MS]
       Transcribe many PCM files live and record text and timings.
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
       to the manifest. One JSON line per clip is appended to the results:
@@ -57,6 +58,8 @@ usage:
       --retries N    automatic retries per clip (default 2)
       --trailing-silence S   as for transcribe
       --locale L     recognition locale for every clip (default en_US)
+      --chunk-ms MS  upload the audio in pieces of MS milliseconds, 10 to 100
+                     (default 100)
       --segments     also record the segments of each result (times,
                      confidence, other readings)
       --partials     also record every partial result: when it arrived
@@ -413,6 +416,19 @@ fn transcribe(args: &[String]) -> ExitCode {
     }
 }
 
+/// A reader that hands out at most a fixed number of bytes per read, so the
+/// client uploads chunks of that size.
+struct Portions<'a>(&'a [u8], usize);
+
+impl std::io::Read for Portions<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.len().min(self.1).min(buf.len());
+        buf[..n].copy_from_slice(&self.0[..n]);
+        self.0 = &self.0[n..];
+        Ok(n)
+    }
+}
+
 fn bench(args: &[String]) -> ExitCode {
     use std::sync::{Arc, Mutex};
     let (mut pos, mut jobs, mut paced, mut timeout) = (Vec::new(), 4usize, false, 120.0f64);
@@ -421,11 +437,16 @@ fn bench(args: &[String]) -> ExitCode {
     let mut locale: Option<String> = None;
     let mut keep_segments = false;
     let mut keep_partials = false;
+    let mut chunk_bytes = gtscribe_core::wire::CHUNK_BYTES;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--paced" => paced = true,
             "--partials" => keep_partials = true,
+            "--chunk-ms" => match it.next().and_then(|v| v.parse::<usize>().ok()) {
+                Some(ms) if (10..=100).contains(&ms) => chunk_bytes = ms * 32,
+                _ => return usage_error("--chunk-ms needs milliseconds (10 to 100)"),
+            },
             "--segments" => keep_segments = true,
             "--locale" => match it.next() {
                 Some(l) if !l.is_empty() => locale = Some(l.clone()),
@@ -512,7 +533,7 @@ fn bench(args: &[String]) -> ExitCode {
                 let (audio_s, result) = match std::fs::read(&path) {
                     Ok(pcm) => (
                         pcm.len() as f64 / 32_000.0,
-                        gtscribe_core::recognize(&pcm[..], paced, &options, |text| {
+                        gtscribe_core::recognize(Portions(&pcm[..], chunk_bytes), paced, &options, |text| {
                             partials += 1;
                             let t = start.elapsed().as_secs_f64();
                             first.get_or_insert(t);

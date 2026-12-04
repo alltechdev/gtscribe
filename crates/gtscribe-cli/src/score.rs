@@ -147,8 +147,8 @@ pub fn align(reference: &[String], hyp: &[String]) -> (usize, usize, usize, Vec<
     let (n, m) = (reference.len(), hyp.len());
     let w = m + 1;
     let mut cost = vec![0u32; (n + 1) * w];
-    for j in 0..=m {
-        cost[j] = j as u32;
+    for (j, c) in cost.iter_mut().take(w).enumerate() {
+        *c = j as u32;
     }
     for i in 1..=n {
         cost[i * w] = i as u32;
@@ -230,6 +230,7 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
     let mut rows: Vec<(f64, String, String, String)> = Vec::new();
     let mut failed = Vec::new();
     let (mut speed, mut first, mut tail) = (Vec::new(), Vec::new(), Vec::new());
+    let mut lags: Vec<f64> = Vec::new();
     let mut audio = 0.0;
     for (id, v) in &latest {
         let Some(&(reference, tag)) = refs.get(id.as_str()) else { continue };
@@ -256,6 +257,16 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         }
         if let Some(f) = v["first_partial_s"].as_f64() {
             first.push(f);
+        }
+        // How far each partial is behind the audio it covers: when it
+        // arrived, counted from the first audio sent, minus how far into the
+        // audio it reaches (`bench --paced --partials`).
+        if let (Some(started), Some(list)) = (v["audio_start_s"].as_f64(), v["partial_times"].as_array()) {
+            for p in list {
+                if let (Some(t), Some(reach)) = (p[0].as_f64(), p[2].as_f64()) {
+                    lags.push(t - started - reach);
+                }
+            }
         }
         let key = match args.by.as_deref() {
             Some("speaker") => id.split('-').next().unwrap_or("").to_owned(),
@@ -323,6 +334,16 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
             out,
             "first partial after start: median {:.2} s, p90 {:.2} s, max {:.2} s",
             percentile(&first, 0.5), percentile(&first, 0.9), percentile(&first, 1.0)
+        );
+    }
+    // Real-time runs only: sent faster, a partial arrives before its audio
+    // "happened" and the difference is negative.
+    lags.sort_by(|a, b| a.total_cmp(b));
+    if !lags.is_empty() && percentile(&lags, 0.1) >= 0.0 {
+        let _ = writeln!(
+            out,
+            "partial results behind the audio they cover: median {:.2} s, p90 {:.2} s, max {:.2} s ({} partials)",
+            percentile(&lags, 0.5), percentile(&lags, 0.9), percentile(&lags, 1.0), lags.len()
         );
     }
     // Only meaningful for real-time (paced) runs, where a session cannot

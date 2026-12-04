@@ -94,8 +94,9 @@ did; more silence, or silence before the word, changed nothing (see
 [accuracy.md](accuracy.md)).
 
 **Handling:** `trailing_silence` (default 0.5 s) is sent after the last
-audio, before the end marker. It costs about 0.04 s. Nothing is added when
-no audio was sent.
+audio, before the end marker, all at once also in a session paced at
+speaking speed. It costs about 0.04 s. Nothing is added when no audio was
+sent.
 
 ## Cancel or deadline while a system call holds the session
 

@@ -16,10 +16,30 @@ A direct connection should be somewhat faster.
 | 130 s and 199 s recordings sent at full speed | 26 s and 69 s (the service works through audio at about four times speaking speed) |
 | Half a second of silence added after the last audio (`trailing_silence`) | about 0.04 s more (median of 204 one-second clips: 0.32 s without, 0.37 s with) |
 | Final result after the end of real-time audio (11 s clip) | about 0.5 s |
+| Same, 65 different clips in real time, 4 at once | median 0.26 s, 90 % within 0.34 s, longest 0.51 s |
+| A partial result behind the audio it covers, real time (1,862 partials of those 65 clips) | median 0.09 s, 90 % within 0.12 s, longest 0.19 s |
 | Cancel during a live session | returns in about 0.5 s (the test cancels 0.5 s after the first partial) |
 
 Opening `/up` and `/down` at the same time instead of one after the other
 cut the time to first partial by about a quarter.
+
+How far recognition is behind the speaker: every partial result says how
+far into the audio it reaches (`Options::audio_micros`), and
+`gtscribe bench --paced --partials` records that next to the time it
+arrived. The difference is the whole delay a user sees between saying
+something and reading it: the 100 ms upload chunk, the network both ways
+and the recognizer. Smaller chunks could take a few hundredths of a second
+off that at most, so the chunk size was left alone.
+
+The half second of silence after the audio is sent at once rather than at
+speaking speed. With the silence paced like the audio, the same 65 clips
+got their final result a median 0.71 s after the end of the audio; sent at
+once, 0.26 s.
+
+Each audio chunk is framed in one buffer that is reused for the whole
+recording, and the connection reuses one buffer for the outgoing HTTP
+chunk: per 100 ms of audio the samples are copied twice and nothing is
+allocated.
 
 TLS sessions are resumed between recognition sessions: every connection
 shares one TLS configuration and its session cache, so after the first
@@ -46,17 +66,32 @@ GitHub runner opening the pair took 17–20 ms (Windows) and 36–49 ms (an
 Android emulator), and every session used it. That is the time saved; it
 grows with the network round-trip time (mobile networks, proxies).
 
+Connection set-up on its own, through the proxy of the development machine
+(`cargo run --release -p gtscribe-core --example connect_time -- 12`, two
+runs): opening the pair took 0.17 and 0.20 s with full handshakes and a
+median 0.19 s (0.07 to 0.25 s) in the 22 rounds that resumed the TLS
+session. Through a proxy the time is the round trips, which resumption
+does not shorten.
+
 ## Size
+
+Built for size (`opt-level = "s"`, link-time optimization, symbols
+stripped). With the usual speed setting the Linux library was 3.2 MB and
+used the same 10 ms of CPU, so there is nothing to gain from it here.
 
 | Artifact | Size |
 |---|---|
-| `libgtscribe.so`, Android arm64-v8a | 1.9 MB |
-| `libgtscribe.so`, Android armeabi-v7a | 1.3 MB |
-| `libgtscribe.so`, Linux x86-64 | 2.2 MB |
-| `libgtscribe_jni.so`, Linux x86-64 | 2.2 MB |
-| `gtscribe` command, Linux x86-64 | 2.6 MB |
+| `libgtscribe_jni.so`, Android arm64-v8a | 2.6 MB |
+| `libgtscribe_jni.so`, Android armeabi-v7a | 2.0 MB |
+| `libgtscribe.so` (C library), Linux x86-64 | 2.8 MB |
+| `libgtscribe_jni.so`, Linux x86-64 | 2.8 MB |
+| `gtscribe` command, Linux x86-64 | 3.0 MB |
+| `gtscribe-server` (relay), Linux x86-64 | 2.8 MB |
 
-Most of that is the TLS implementation and the bundled root certificates.
+About 1 MB of each is the built-in punctuation model (0.8 MB) and the word
+lists for capitals (0.2 MB); the C library can be built without them
+(`--no-default-features`). Most of the rest is the TLS implementation and
+the bundled root certificates.
 
 ## Memory and CPU
 
@@ -65,8 +100,9 @@ including the command-line program itself):
 
 | Session | Peak memory | CPU time | Threads |
 |---|---|---|---|
-| 11 s clip at full speed (2.4 s) | 4.8 MB | 10 ms | 3 |
+| 11 s clip at full speed (2.3 s) | 5.3 MB | 10 ms | 3 |
 | 11 s clip in real time | 4.8 MB | 30 ms (0.3 % of one core) | 3 |
+| 11 s clip at full speed, with punctuation and grammar | 7.0 MB | 10 ms | 3 |
 
 ## Budgets
 

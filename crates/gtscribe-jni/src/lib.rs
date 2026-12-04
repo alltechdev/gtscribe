@@ -118,7 +118,9 @@ fn options(
 
 /// Wrap a Java `PartialListener` as the core callback. The callback runs on
 /// library threads, which attach to the JVM for the duration of each call.
-fn listener(env: &mut JNIEnv, l: &JObject) -> Result<Box<dyn FnMut(&str) + Send>, Failure> {
+type Listener = Box<dyn FnMut(&str) + Send>;
+
+fn listener(env: &mut JNIEnv, l: &JObject) -> Result<Listener, Failure> {
     if l.is_null() {
         return Ok(Box::new(|_| {}));
     }

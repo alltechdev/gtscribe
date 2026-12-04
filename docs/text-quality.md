@@ -229,6 +229,24 @@ Java, pass the captured audio to `gts_live_audio` /
 `Gtscribe.LivePunctuation.audio` next to the session write; the Android
 sample app does.
 
+### The service's own pauses
+
+Each result comes in segments, and the service closes a segment where the
+speaker pauses (`Transcript::pauses()`), at any sending speed. Measured on
+the 2,417 LibriSpeech test-clean utterances with punctuated references
+(`gtscribe bench --segments`, `gtscribe-tools segment-clips`, the `pauses`
+example): only 374 of 48,361 words are followed by such a gap. After one,
+30 to 48 % of words take a comma and 9 to 16 % end a sentence, against 8 %
+and 0.5 % elsewhere. Fitted on half and scored on the other half, sentence
+end F1 goes from 73.3 to 75.6 % and comma F1 from 13.5 to 15.7 %, the share
+exactly right from 22.6 to 22.8 %.
+
+That is a small gain next to pauses heard in the audio (comma F1 11.7 to
+41.3 % above), which catch many more and shorter pauses, and on the JFK
+recording the segment gaps alone removed a correct sentence end. So the
+formatter does not use them; the times are there for applications
+(subtitles, karaoke-style display).
+
 ## Capitals
 
 The recognizer capitalizes ordinary words inside a sentence ("a cold Lucid

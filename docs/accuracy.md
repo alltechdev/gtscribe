@@ -23,6 +23,9 @@ Raw results: [evidence/librispeech-test-clean.jsonl](evidence/librispeech-test-c
 
 By speaker: best 2.1 %, median 6.2 %, worst 11.0 %.
 
+A second full run later the same day, with the half second of silence the
+client now sends after the audio, scored 6.29 % (again 0 failures).
+
 What the differences are:
 
 - Short function words heard as another (`in`/`and`, `a`/`the`, `an`/`and`).
@@ -223,6 +226,29 @@ quieter one costs 13 points; an equally loud one leaves almost nothing),
 noise within 5 dB of the speech, a reverberant room, and speech sped up by
 half or more. At twice the speed and with a second talker most of the
 error is words left out, not words heard wrong.
+
+## Does the confidence mean anything?
+
+Yes. The service returns a confidence with every result
+(`Transcript::confidence()`, `confidence` in the CLI and relay records).
+LibriSpeech test-clean again, 2,620 clips, grouped by it
+(`gtscribe bench --segments`, `gtscribe score --by confidence`; raw results
+without the other readings:
+[evidence/librispeech-test-clean-segments.jsonl](evidence/librispeech-test-clean-segments.jsonl)):
+
+| Confidence | Clips | Words | WER | Exactly right |
+|---|---|---|---|---|
+| 0.97 and up | 478 | 7,282 | 1.9 % | 83.1 % |
+| 0.95 to 0.97 | 1,512 | 37,017 | 5.8 % | 40.2 % |
+| 0.92 to 0.95 | 506 | 7,330 | 11.3 % | 25.5 % |
+| 0.88 to 0.92 | 98 | 820 | 19.2 % | 23.5 % |
+| below 0.88 | 26 | 127 | 32.3 % | 7.7 % |
+
+A result under about 0.92 has an error in every fifth to third word; an
+application can ask the speaker to repeat, or show the other readings
+(`Transcript::segments`), instead of accepting it silently. The values sit
+in a narrow band (nearly everything is between 0.85 and 0.99), so compare
+against thresholds like these rather than reading it as a probability.
 
 ## Not measured yet
 
