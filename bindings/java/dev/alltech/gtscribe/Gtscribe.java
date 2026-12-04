@@ -69,7 +69,7 @@ public final class Gtscribe {
 
     /** Transcribe a complete buffer as fast as the network allows. */
     public static String recognize(byte[] pcm, PartialListener onPartial) throws GtscribeException {
-        return nativeRecognize(pcm, false, 0, null, null, null, onPartial);
+        return nativeRecognize(pcm, false, 0, null, null, null, onPartial, false);
     }
 
     /**
@@ -82,13 +82,13 @@ public final class Gtscribe {
      */
     public static String recognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
             PartialListener onPartial) throws GtscribeException {
-        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, null, null, onPartial);
+        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, null, null, onPartial, false);
     }
 
     /** As above, with a recognition locale such as {@code en_GB} (null for en_US). */
     public static String recognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy, String locale,
             PartialListener onPartial) throws GtscribeException {
-        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, locale, null, onPartial);
+        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, locale, null, onPartial, false);
     }
 
     /**
