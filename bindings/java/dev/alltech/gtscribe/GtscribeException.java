@@ -2,6 +2,8 @@ package dev.alltech.gtscribe;
 
 /** A failed or aborted recognition. */
 public class GtscribeException extends Exception {
+    private static final long serialVersionUID = 1L;
+
     public static final int PROTOCOL = 1;
     public static final int HTTP = 2;
     public static final int PROXY = 3;

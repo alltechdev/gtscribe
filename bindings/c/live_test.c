@@ -109,15 +109,15 @@ int main(int argc, char **argv) {
   CHECK(rc == GTS_OK && text && strstr(text, "for your country") != NULL, "locale en_GB accepted");
   gts_string_free(text);
   gts_string_free(error);
-  char *f = gts_format("hello i am here. is it ok", GTS_FORMAT_SENTENCES, 1);
-  CHECK(f && strcmp(f, "Hello I am here. Is it ok") == 0, "format sentences");
-  gts_string_free(f);
-  f = gts_format("hello comma world period", GTS_FORMAT_COMMANDS, 1);
-  CHECK(f && strcmp(f, "Hello, world.") == 0, "format commands");
-  gts_string_free(f);
-  f = gts_format("what time is it i think we should leave now", GTS_FORMAT_AUTO, 1);
-  CHECK(f && strcmp(f, "What time is it? I think we should leave now.") == 0, "automatic punctuation");
-  gts_string_free(f);
+  char *fmt = gts_format("hello i am here. is it ok", GTS_FORMAT_SENTENCES, 1);
+  CHECK(fmt && strcmp(fmt, "Hello I am here. Is it ok") == 0, "format sentences");
+  gts_string_free(fmt);
+  fmt = gts_format("hello comma world period", GTS_FORMAT_COMMANDS, 1);
+  CHECK(fmt && strcmp(fmt, "Hello, world.") == 0, "format commands");
+  gts_string_free(fmt);
+  fmt = gts_format("what time is it i think we should leave now", GTS_FORMAT_AUTO, 1);
+  CHECK(fmt && strcmp(fmt, "What time is it? I think we should leave now.") == 0, "automatic punctuation");
+  gts_string_free(fmt);
   CHECK(gts_format(NULL, GTS_FORMAT_AUTO, 1) == NULL, "format NULL");
 
   free(pcm);

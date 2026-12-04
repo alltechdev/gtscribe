@@ -1,11 +1,19 @@
 [package]
 name = "gtscribe-punct-large"
 description = "Optional large punctuation, capitalization and sentence model for capable devices and servers"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-rust-version.workspace = true
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/alltechdev/gtscribe"
+rust-version = "1.85"
+
+# A workspace of its own, so the main workspace never has to build the
+# neural-network runtime. Build with:
+#   cargo build --release --manifest-path crates/gtscribe-punct-large/Cargo.toml
+[workspace]
 
 [dependencies]
 tract-onnx = "0.23"
+
+[profile.release]
+codegen-units = 16

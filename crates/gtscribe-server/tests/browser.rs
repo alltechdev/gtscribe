@@ -1,0 +1,232 @@
+//! The whole web path in a real browser: Chrome opens the relay's test page,
+//! its (fake) microphone plays the public JFK recording, the page captures
+//! and resamples it in an AudioWorklet, streams it to the relay, and the
+//! recognized text appears in the page.
+//!
+//! Needs GTSCRIBE_LIVE=1 and Chrome (GTSCRIBE_CHROME or /usr/bin/google-chrome).
+//! Chrome is driven over its DevTools WebSocket by this test; no other tools.
+
+use gtscribe_server::{serve, ws, Config};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const EXPECTED: &str =
+    "and so my fellow Americans ask not what your country can do for you ask what you can do for your country";
+
+struct Chrome(Child, std::path::PathBuf);
+impl Drop for Chrome {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+        let _ = std::fs::remove_dir_all(&self.1);
+    }
+}
+
+struct DevTools {
+    reader: BufReader<TcpStream>,
+    next_id: u64,
+}
+
+impl Read for DevTools {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        self.reader.read(b)
+    }
+}
+impl Write for DevTools {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.reader.get_mut().write(b)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl DevTools {
+    fn connect(port: u16, path: &str) -> DevTools {
+        let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        let mut reader = BufReader::new(s);
+        write!(
+            reader.get_mut(),
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        )
+        .unwrap();
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.contains("101"), "DevTools upgrade failed: {line}");
+        while line != "\r\n" {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+        }
+        DevTools { reader, next_id: 0 }
+    }
+
+    /// Evaluate JavaScript in the page and return its value.
+    fn eval(&mut self, expression: &str) -> serde_json::Value {
+        self.next_id += 1;
+        let id = self.next_id;
+        let request = serde_json::json!({
+            "id": id,
+            "method": "Runtime.evaluate",
+            "params": {"expression": expression, "returnByValue": true, "userGesture": true, "awaitPromise": true}
+        });
+        ws::write_text(self, &request.to_string(), true).unwrap();
+        loop {
+            match ws::read_message(self, false).unwrap() {
+                ws::Message::Text(t) => {
+                    let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+                    if v["id"] == id {
+                        return v["result"]["result"]["value"].clone();
+                    }
+                }
+                other => panic!("unexpected DevTools message: {other:?}"),
+            }
+        }
+    }
+
+    fn text_of(&mut self, id: &str) -> String {
+        self.eval(&format!("document.getElementById('{id}').textContent")).as_str().unwrap_or("").to_owned()
+    }
+
+    fn wait_for(&mut self, id: &str, wanted: &str, limit: Duration) -> String {
+        let start = Instant::now();
+        loop {
+            let now = self.text_of(id);
+            if now.starts_with(wanted) {
+                return now;
+            }
+            assert!(start.elapsed() < limit, "{id} is {now:?}, waited for {wanted:?}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+fn http_get(port: u16, path: &str) -> String {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    write!(s, "GET {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
+    let mut out = String::new();
+    let _ = s.read_to_string(&mut out);
+    out
+}
+
+/// A WAV file of the fixture for Chrome's fake microphone.
+fn write_wav(path: &std::path::Path) {
+    let pcm = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm")).unwrap();
+    let mut wav = Vec::with_capacity(pcm.len() + 44);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&16_000u32.to_le_bytes());
+    wav.extend_from_slice(&32_000u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&pcm);
+    std::fs::write(path, wav).unwrap();
+}
+
+#[test]
+fn live_dictation_in_chrome() {
+    if !std::env::var("GTSCRIBE_LIVE").is_ok_and(|v| v == "1") {
+        eprintln!("skipped: set GTSCRIBE_LIVE=1");
+        return;
+    }
+    let chrome_path = std::env::var("GTSCRIBE_CHROME").unwrap_or_else(|_| "/usr/bin/google-chrome".into());
+    if !std::path::Path::new(&chrome_path).exists() {
+        eprintln!("skipped: no Chrome at {chrome_path}");
+        return;
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let relay = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || serve(listener, Config { format: true, ..Config::default() }));
+
+    let dir = std::env::temp_dir().join(format!("gtscribe-chrome-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("jfk.wav");
+    write_wav(&wav);
+    let mut child = Command::new(&chrome_path)
+        .args([
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--no-first-run",
+            "--no-proxy-server",
+            "--remote-debugging-port=0",
+            "--use-fake-ui-for-media-stream",
+            "--use-fake-device-for-media-stream",
+            "--autoplay-policy=no-user-gesture-required",
+        ])
+        .arg(format!("--use-file-for-fake-audio-capture={}%noloop", wav.display()))
+        .arg(format!("--user-data-dir={}", dir.join("profile").display()))
+        .arg(format!("http://127.0.0.1:{relay}/"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start Chrome");
+    let stderr = BufReader::new(child.stderr.take().unwrap());
+    let chrome = Chrome(child, dir.clone());
+    let mut devtools_port = 0u16;
+    for line in stderr.lines().map_while(Result::ok) {
+        if let Some(rest) = line.split("DevTools listening on ws://127.0.0.1:").nth(1) {
+            devtools_port = rest.split('/').next().unwrap().parse().unwrap();
+            break;
+        }
+    }
+    assert!(devtools_port != 0, "Chrome did not report a DevTools port");
+
+    // Find the page target.
+    let start = Instant::now();
+    let page_path = loop {
+        let list = http_get(devtools_port, "/json/list");
+        let body = list.split("\r\n\r\n").nth(1).unwrap_or("[]");
+        let targets: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+        let found = targets.as_array().and_then(|a| {
+            a.iter().find(|t| t["type"] == "page" && t["url"].as_str().is_some_and(|u| u.contains(&relay.to_string())))
+        });
+        if let Some(url) = found.and_then(|t| t["webSocketDebuggerUrl"].as_str()) {
+            break url.splitn(4, '/').nth(3).map(|p| format!("/{p}")).unwrap();
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "page target not found: {list}");
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let mut page = DevTools::connect(devtools_port, &page_path);
+    page.wait_for("status", "idle", Duration::from_secs(15));
+
+    // Start dictation, as a user clicking the button.
+    page.eval("document.getElementById('toggle').click()");
+    page.wait_for("status", "listening", Duration::from_secs(20));
+    let began = Instant::now();
+
+    // Text must appear while the recording is still playing.
+    let mut seen = Vec::new();
+    while began.elapsed() < Duration::from_secs(13) {
+        let now = page.text_of("text");
+        if !now.is_empty() && seen.last() != Some(&now) {
+            seen.push(now);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    eprintln!("{} distinct live updates; last: {:?}", seen.len(), seen.last());
+    assert!(seen.len() >= 5, "expected live updates in the page, saw {seen:?}");
+    assert!(seen[0].len() < EXPECTED.len() / 2, "first update should be an early partial: {:?}", seen[0]);
+
+    // Stop, and read the final text from the page.
+    page.eval("document.getElementById('toggle').click()");
+    let status = page.wait_for("status", "done", Duration::from_secs(30));
+    let text = page.text_of("text");
+    eprintln!("status {status:?}, final text in the page: {text:?}");
+    // The relay capitalizes the sentence; the words must be the recording's.
+    let words = |s: &str| s.to_lowercase().split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(words(&text), words(EXPECTED));
+    assert!(text.starts_with("And so"));
+    drop(page);
+    drop(chrome);
+}

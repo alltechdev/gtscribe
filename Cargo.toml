@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/gtscribe-core", "crates/gtscribe-cli", "crates/gtscribe-ffi", "crates/gtscribe-jni", "crates/gtscribe-text", "crates/gtscribe-server", "crates/gtscribe-punct", "crates/gtscribe-punct-large"]
-# The large model pulls in a neural-network runtime that takes minutes to
-# compile; it is built only when asked for (-p gtscribe-punct-large).
-default-members = ["crates/gtscribe-core", "crates/gtscribe-cli", "crates/gtscribe-ffi", "crates/gtscribe-jni", "crates/gtscribe-text", "crates/gtscribe-server", "crates/gtscribe-punct"]
+members = ["crates/gtscribe-core", "crates/gtscribe-cli", "crates/gtscribe-ffi", "crates/gtscribe-jni", "crates/gtscribe-text", "crates/gtscribe-server", "crates/gtscribe-punct"]
+# The optional large punctuation model is a separate workspace: its
+# neural-network runtime takes minutes to compile and would slow every build.
+exclude = ["crates/gtscribe-punct-large"]
 
 [workspace.package]
 version = "0.1.0"

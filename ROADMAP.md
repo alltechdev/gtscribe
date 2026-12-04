@@ -291,7 +291,9 @@ Must run on low-end phones and old desktops, so it is tiered:
       Two deliberate differences from the reference, both documented in the
       tests: combining marks stay inside their word, and letters whose
       capital is several characters (ß) are left alone.
-- [ ] Formatter wired into the CLI, C and JNI interfaces (text modes)
+- [x] Formatter and automatic punctuation available in the CLI
+      (`--text-mode`), C (`gts_format`) and Java (`Gtscribe.format`);
+      each verified by its live test
 - [ ] Punctuation model in Rust (sherpa-onnx CT-Transformer through its C
       API), with the word-sequence guard
 - [ ] Punctuation test set: statements, questions, exclamations, lists,
@@ -345,13 +347,17 @@ Verified live on Linux with the release binary, 2026-12-04:
 ## 7. Bindings
 
 - [x] C ABI + header, shared and static library — live on Linux
-      (`bindings/c/live_test.c`: 13 checks incl. one-shot, session, deadline,
-      cancel, NULL/odd/bad-proxy errors; 2026-12-04)
+      (`bindings/c/live_test.c`: 18 checks incl. one-shot, session, deadline,
+      cancel, locale, text formatting and automatic punctuation,
+      NULL/odd/bad-proxy errors; 2026-12-04)
+- [~] Windows: `gtscribe.exe` and `gtscribe.dll` cross-compile (1.9 MB and
+      1.8 MB); not yet run on Windows
 - [ ] C ABI live on Windows
 - [x] Java/Kotlin binding over JNI (`gtscribe_jni`, no Java dependencies) —
       live on a desktop JVM with `-Xcheck:jni` (`bindings/java/LiveTest.java`:
-      20 checks incl. real-time session, cancel from another thread during
-      finish, listener exception, 4 parallel recognitions; Linux, 2026-12-04)
+      28 checks incl. real-time session, cancel from another thread during
+      finish, listener exception, locale, text formatting and automatic
+      punctuation, 4 parallel recognitions; Linux, 2026-12-04)
 - [~] Android native builds for arm64-v8a, armeabi-v7a, x86_64 (compile and
       link with NDK r27c; about 2 MB each) — not yet run on Android
 - [ ] Android: live in an emulator (workflow `platforms.yml`, manual trigger)
@@ -377,8 +383,9 @@ so the web path is a relay built from the same core.
       AudioWorklet → relay) and a test page served at `/`. Written; not yet
       run in a browser
 - [ ] Live in Chrome and Firefox with real audio fed to the page
-- [ ] Discourse plugin: mic button in the composer, inserts live text at the
-      cursor, admin setting for the relay URL
+- [~] Discourse theme component (`discourse-gtscribe/`): mic button in the
+      composer, live text at the cursor, relay URL and group settings.
+      Written; not yet installed in a Discourse instance
 - [ ] Discourse plugin live in a real Discourse instance
 
 ## 9. CI
@@ -414,7 +421,9 @@ quickly, capture evidence, and make most fixes shippable as data.
       and `--locale`): locale, client values, settings integers and both
       paths as data; the default reproduces the recovered bytes exactly.
       Verified live: a profile file changing the locale changes the result
-- [ ] Profile override exposed in the C and JNI interfaces
+- [x] Locale exposed in the C and Java interfaces (verified live with
+      `en_GB` and `en_AU`)
+- [ ] Full profile override (client values, paths) in the C and Java interfaces
 - [~] Scheduled canary workflow (`canary.yml`, daily, about two runner
       minutes) that opens/updates/closes one GitHub issue and attaches the
       evidence. Written; first scheduled run not yet observed
