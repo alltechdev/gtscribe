@@ -145,6 +145,7 @@ dependencies = [
 name = "gtscribe-auto"
 version = "0.1.0"
 dependencies = [
+ "gtscribe-core",
  "gtscribe-grammar",
  "gtscribe-punct",
  "gtscribe-text",

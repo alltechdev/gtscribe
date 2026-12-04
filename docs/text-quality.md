@@ -53,3 +53,37 @@ Per mark, over all cases:
 This is not good enough to call finished. The larger model in
 `crates/gtscribe-punct-large` exists to close this gap; it has not been
 evaluated yet.
+
+## Partial results
+
+Punctuating every partial result from scratch makes marks flicker: the
+model has seen nothing after the newest words, so it ends each partial with
+a period and then takes it back when the speaker goes on.
+`gtscribe_auto::LivePunctuator` shows a mark only once four words follow it
+(`LIVE_HOLD_WORDS`) and keeps it while the recognizer keeps the words around
+it. The final result is punctuated as before. It is used by the relay with
+`--punctuate` and by the CLI's partial lines with `--text-mode auto`.
+
+Measured with `cargo run --release -p gtscribe-auto --example flicker`. Real
+partials come from the saved JFK response; the other sequences grow one
+word at a time from the LibriSpeech transcripts and from the multi-sentence
+punctuation cases. A retraction is a mark shown after a word that is still
+there, unchanged and not last, in the next partial, without that mark.
+
+| Sequences | Partials | Retractions, every partial punctuated | Retractions, live |
+|---|---|---|---|
+| JFK, real partials | 43 | 21 | 0 |
+| LibriSpeech, one utterance each (2,620) | 52,400 | 50,970 | 10 |
+| LibriSpeech, four utterances in a row (655) | 52,400 | 54,819 | 53 |
+| Punctuation cases, several sentences (46) | 587 | 554 | 2 |
+
+The cost is that marks appear a few words late. Of the marks shown in the
+last partial, 10 % (LibriSpeech), 12 % (four in a row) and 0 % (cases)
+differ in the final result, which sees the whole utterance. Holding two,
+three, five or six words was also measured (`-- 2 3 4 5 6`): fewer words
+gave more such disagreements (13 % with two), more words gave more
+retractions on long dictation and no better marks.
+
+The remaining retractions are almost all one case: the recognizer writes a
+number as `3,000` or `6:00`, the text then counts as already punctuated, and
+both the live and the final formatter only capitalize it.

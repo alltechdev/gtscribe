@@ -253,16 +253,31 @@ fn live_auto_stop_finishes_without_being_asked() {
     assert!(took > Duration::from_secs(12) && took < Duration::from_secs(15), "{took:?}");
 }
 
+fn blob(n: u64, b: &[u8]) -> Vec<u8> {
+    let mut v = Vec::new();
+    gtscribe_core::wire::put_blob(&mut v, n, b);
+    v
+}
+
+fn partial_event(text: &str) -> Vec<u8> {
+    gtscribe_core::wire::frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, text.as_bytes())))))).unwrap()
+}
+
+fn final_event(text: &str) -> Vec<u8> {
+    let mut message = blob(1_253_625, &blob(1, &blob(3, &blob(3, &blob(1, text.as_bytes())))));
+    gtscribe_core::wire::put_integer(&mut message, 1, 1);
+    gtscribe_core::wire::frame(&message).unwrap()
+}
+
 /// A fake upstream that sends one partial on `/down` and then stalls: the
 /// connection stays open and the final result never comes.
 fn stalling_upstream(partial: &str) -> gtscribe_core::Options {
-    use gtscribe_core::wire::{frame, put_blob};
-    let blob = |n: u64, b: &[u8]| {
-        let mut v = Vec::new();
-        put_blob(&mut v, n, b);
-        v
-    };
-    let event = frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, partial.as_bytes())))))).unwrap();
+    scripted_upstream(partial_event(partial), false)
+}
+
+/// A fake upstream that answers `/down` with `body`, then completes the
+/// response (`finish`) or holds it open.
+fn scripted_upstream(event: Vec<u8>, finish: bool) -> gtscribe_core::Options {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -284,7 +299,29 @@ fn stalling_upstream(partial: &str) -> gtscribe_core::Options {
                     out.extend(format!("{:x}\r\n", event.len()).as_bytes());
                     out.extend(&event);
                     out.extend(b"\r\n");
+                    if finish {
+                        out.extend(b"0\r\n\r\n");
+                    }
                     let _ = w.write_all(&out);
+                    if finish {
+                        return;
+                    }
+                }
+                if finish {
+                    // /up: read the chunked upload to its end, answer empty.
+                    loop {
+                        let mut size = String::new();
+                        if r.read_line(&mut size).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let n = usize::from_str_radix(size.trim(), 16).unwrap_or(0);
+                        let mut data = vec![0u8; n + 2];
+                        if r.read_exact(&mut data).is_err() || n == 0 {
+                            break;
+                        }
+                    }
+                    let _ = w.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+                    return;
                 }
                 // Hold the connection open, never finishing the response.
                 let mut sink = [0u8; 4096];
@@ -353,4 +390,29 @@ fn error_before_any_partial_has_no_partial_field() {
     }
     assert_eq!(records.len(), 1, "{records:?}");
     assert!(records[0].starts_with("{\"type\":\"error\"") && !records[0].contains("partial"), "{records:?}");
+}
+
+#[test]
+fn punctuated_partials_settle_instead_of_flickering() {
+    let words: Vec<&str> = "what time is it i think we should leave now".split_whitespace().collect();
+    let mut events: Vec<u8> = (1..=words.len()).flat_map(|n| partial_event(&words[..n].join(" "))).collect();
+    events.extend(final_event(&words.join(" ")));
+    let port = start(Config { upstream: scripted_upstream(events, true), punctuate: true, ..Config::default() });
+    let mut c = upgrade(port, None).unwrap();
+    ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
+    ws::write_text(&mut c, "finish", true).unwrap();
+    let mut records = Vec::new();
+    while let ws::Message::Text(t) = ws::read_message(&mut c, false).unwrap() {
+        records.push(serde_json::from_str::<serde_json::Value>(&t).unwrap());
+    }
+    let (fin, partials) = records.split_last().unwrap();
+    assert_eq!(fin["type"], "final");
+    assert_eq!(fin["text"], "What time is it? I think we should leave now.");
+    assert_eq!(partials.len(), words.len());
+    for p in partials {
+        let text = p["text"].as_str().unwrap();
+        assert!(!text.ends_with(['.', '?', ',']), "{text}");
+    }
+    assert_eq!(partials.last().unwrap()["text"], "What time is it? I think we should leave now");
+    assert_eq!(partials.last().unwrap()["raw_text"], words.join(" "));
 }

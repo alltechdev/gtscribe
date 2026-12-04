@@ -11,3 +11,6 @@ rust-version.workspace = true
 gtscribe-text = { path = "../gtscribe-text" }
 gtscribe-grammar = { path = "../gtscribe-grammar" }
 gtscribe-punct = { path = "../gtscribe-punct" }
+
+[dev-dependencies]
+gtscribe-core = { path = "../gtscribe-core" }

@@ -42,8 +42,9 @@ pub struct Config {
     pub idle_seconds: u64,
     /// Capitalize sentences in results.
     pub format: bool,
-    /// Add punctuation to the final result automatically (implies `format`
-    /// for partial results).
+    /// Add punctuation automatically: to the final result, and to partial
+    /// results as it settles (`gtscribe_auto::LivePunctuator`: no marks on
+    /// the newest words, none taken back while the words stay).
     pub punctuate: bool,
     /// Apply certain grammar fixes to the final result ("they was" becomes
     /// "they were"). Can change words.
@@ -89,9 +90,9 @@ fn json_str(s: &str) -> String {
     out
 }
 
-/// The text a partial record shows (partials are only ever capitalized).
-fn partial_text(raw: &str, format: bool, punctuate: bool, grammar: bool) -> String {
-    if format || punctuate || grammar {
+/// The text a partial record shows without `punctuate`: capitalized only.
+fn partial_text(raw: &str, format: bool, grammar: bool) -> String {
+    if format || grammar {
         gtscribe_text::format(raw, gtscribe_text::Format::default())
     } else {
         raw.to_owned()
@@ -219,9 +220,16 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let shown = Arc::new(Mutex::new(None::<String>));
     let on_partial = {
         let (send, shown) = (send.clone(), shown.clone());
-        move |text: &str| {
-            *shown.lock().unwrap_or_else(|p| p.into_inner()) = Some(partial_text(text, format, punctuate, grammar));
-            send(record("partial", text, format, punctuate, grammar))
+        let mut live = gtscribe_auto::LivePunctuator::new();
+        move |raw: &str| {
+            let text = if punctuate { live.partial(raw) } else { partial_text(raw, format, grammar) };
+            let record = if format || punctuate || grammar {
+                format!("{{\"type\":\"partial\",\"raw_text\":{},\"text\":{}}}", json_str(raw), json_str(&text))
+            } else {
+                format!("{{\"type\":\"partial\",\"text\":{}}}", json_str(raw))
+            };
+            *shown.lock().unwrap_or_else(|p| p.into_inner()) = Some(text);
+            send(record)
         }
     };
     let mut session = match StreamingSession::start(upstream, on_partial) {
@@ -291,7 +299,7 @@ pub fn serve(listener: TcpListener, config: Config) {
 
 #[cfg(test)]
 mod tests {
-    use super::record;
+    use super::{partial_text, record};
 
     const RAW: &str = "they was late and i have went home";
 
@@ -301,9 +309,9 @@ mod tests {
     }
 
     #[test]
-    fn partials_are_only_capitalized() {
-        let partial = record("partial", RAW, true, true, true);
-        assert!(partial.contains("\"text\":\"They was late and I have went home\""), "{partial}");
+    fn partials_without_punctuate_are_only_capitalized() {
+        assert_eq!(partial_text(RAW, true, true), "They was late and I have went home");
+        assert_eq!(partial_text(RAW, false, false), RAW);
     }
 
     #[test]

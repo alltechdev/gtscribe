@@ -9,12 +9,11 @@ use std::sync::OnceLock;
 /// punctuated result is used only if it contains exactly the recognized
 /// words in the same order; otherwise the capitalized text is returned.
 pub fn auto_format(raw: &str) -> String {
-    static MODEL: OnceLock<gtscribe_punct::Model> = OnceLock::new();
     let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
     if raw.contains(['.', '?', '!', ',', ';', ':', '\n']) || gtscribe_text::has_protected_span(raw) {
         return plain;
     }
-    let punctuated = MODEL.get_or_init(gtscribe_punct::english).punctuate(raw);
+    let punctuated = model().punctuate(raw);
     let formatted = interjection_commas(&gtscribe_text::format(&punctuated, gtscribe_text::Format::default()));
     if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
         formatted
@@ -70,9 +69,103 @@ pub fn auto_format_corrected(raw: &str) -> String {
     gtscribe_grammar::correct(&auto_format(raw)).0
 }
 
+fn model() -> &'static gtscribe_punct::Model {
+    static MODEL: OnceLock<gtscribe_punct::Model> = OnceLock::new();
+    MODEL.get_or_init(gtscribe_punct::english)
+}
+
+/// Words at the end of a partial result that get no punctuation yet: the
+/// model has seen nothing after them, so its guesses there flip as the
+/// speaker goes on.
+pub const LIVE_HOLD_WORDS: usize = 4;
+
+/// Punctuation for partial results that does not flicker.
+///
+/// Feed every partial to [`LivePunctuator::partial`] and the final text to
+/// [`LivePunctuator::finish`]. A mark is shown only once at least
+/// [`LIVE_HOLD_WORDS`] words follow it, and once shown it stays as long as
+/// the recognizer keeps the words around it; when it revises them, the marks
+/// after the revised point are decided again. The last words are only
+/// capitalized, so the text never ends in a period that the next partial
+/// takes back. Words are never changed, as with [`auto_format`].
+#[derive(Debug, Clone)]
+pub struct LivePunctuator {
+    words: Vec<String>,
+    marks: Vec<gtscribe_punct::Mark>,
+    hold: usize,
+}
+
+impl Default for LivePunctuator {
+    fn default() -> Self {
+        Self::with_hold(LIVE_HOLD_WORDS)
+    }
+}
+
+impl LivePunctuator {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Hold back marks on the last `hold` words instead of
+    /// [`LIVE_HOLD_WORDS`] (at least 1).
+    pub fn with_hold(hold: usize) -> Self {
+        LivePunctuator { words: Vec::new(), marks: Vec::new(), hold: hold.max(1) }
+    }
+
+    /// Text to show for this partial result.
+    pub fn partial(&mut self, raw: &str) -> String {
+        use gtscribe_punct::Mark;
+        let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
+        if raw.contains(['.', '?', '!', ',', ';', ':', '\n']) || gtscribe_text::has_protected_span(raw) {
+            self.words.clear();
+            self.marks.clear();
+            return plain;
+        }
+        let words: Vec<String> = raw.split_whitespace().map(str::to_lowercase).collect();
+        // The mark after word i depends on the word after it, so it is kept
+        // only while words 0..=i+1 are unchanged.
+        let same = self.words.iter().zip(&words).take_while(|(a, b)| a == b).count();
+        self.marks.truncate(same.saturating_sub(1));
+        let settled = words.len().saturating_sub(self.hold);
+        if settled > self.marks.len() {
+            let refs: Vec<&str> = words.iter().map(String::as_str).collect();
+            let predicted = model().predict(&refs);
+            self.marks.extend_from_slice(&predicted[self.marks.len()..settled]);
+        }
+        self.words = words;
+        let mut out = String::with_capacity(raw.len() + 8);
+        for (i, word) in raw.split_whitespace().enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            out.push_str(word);
+            match self.marks.get(i) {
+                Some(Mark::Comma) => out.push(','),
+                Some(Mark::Period) => out.push('.'),
+                Some(Mark::Question) => out.push('?'),
+                _ => {}
+            }
+        }
+        let formatted = interjection_commas(&gtscribe_text::format(&out, gtscribe_text::Format::default()));
+        if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
+            formatted
+        } else {
+            plain
+        }
+    }
+
+    /// Text to show for the final result ([`auto_format`]); the punctuator
+    /// is then ready for the next utterance.
+    pub fn finish(&mut self, raw: &str) -> String {
+        self.words.clear();
+        self.marks.clear();
+        auto_format(raw)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{auto_format, auto_format_corrected};
+    use super::{auto_format, auto_format_corrected, LivePunctuator, LIVE_HOLD_WORDS};
     use gtscribe_text::word_signature;
 
     #[test]
@@ -102,6 +195,96 @@ mod tests {
         for raw in ["hello. how are you", "mail me at john@example.com today", "open www.example.com now", "it costs 3.50 today", "line one\nline two", "use `git push` now"] {
             let out = auto_format(raw);
             assert_eq!(out, gtscribe_text::format(raw, gtscribe_text::Format::default()), "{raw}");
+        }
+    }
+
+    /// Marks shown after words that are still present (and not last) in
+    /// the next display but have lost or changed their mark.
+    fn retractions(shown: &[String]) -> usize {
+        let split = |s: &str| -> Vec<(String, char)> {
+            s.split_whitespace()
+                .map(|w| {
+                    let m = w.chars().last().filter(|c| matches!(c, '.' | '?' | ',')).unwrap_or(' ');
+                    (w.trim_end_matches(['.', '?', ',']).to_lowercase(), m)
+                })
+                .collect()
+        };
+        shown
+            .windows(2)
+            .map(|p| {
+                let (a, b) = (split(&p[0]), split(&p[1]));
+                (0..a.len().min(b.len().saturating_sub(1))).filter(|&i| a[i].0 == b[i].0 && a[i].1 != ' ' && a[i].1 != b[i].1).count()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn live_partials_grow_without_taking_marks_back() {
+        let text = "what time is it i think we should leave now because the traffic gets bad after five \
+                    do you want to drive or should i call a taxi";
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let mut live = LivePunctuator::new();
+        let shown: Vec<String> = (1..=words.len()).map(|n| live.partial(&words[..n].join(" "))).collect();
+        assert_eq!(retractions(&shown), 0, "{shown:#?}");
+        for (n, s) in shown.iter().enumerate() {
+            assert_eq!(word_signature(s), word_signature(&words[..=n].join(" ")));
+            assert!(!s.ends_with(['.', '?', ',']), "the newest words carry no mark: {s}");
+        }
+        // The first sentence end shows up once enough words follow it.
+        assert!(shown.last().unwrap().starts_with("What time is it? I think"), "{}", shown.last().unwrap());
+        let naive: Vec<String> = (1..=words.len()).map(|n| auto_format(&words[..n].join(" "))).collect();
+        assert!(retractions(&naive) > 5, "the problem this solves: {naive:#?}");
+        assert_eq!(live.finish(text), auto_format(text));
+    }
+
+    #[test]
+    fn live_marks_wait_for_the_hold_words_and_survive_until_revised() {
+        let mut live = LivePunctuator::new();
+        let first = "what time is it i think";
+        assert_eq!(live.partial("what time is it"), "What time is it");
+        let shown = live.partial(&format!("{first} we should"));
+        assert!(shown.starts_with("What time is it? I think"), "{shown}");
+        assert_eq!(shown.split_whitespace().rev().take(LIVE_HOLD_WORDS).filter(|w| w.ends_with(['.', '?', ','])).count(), 0);
+        // The recognizer revises a word after the question: the mark stays.
+        let revised = live.partial("what time is it i thought we should go");
+        assert!(revised.starts_with("What time is it? I thought"), "{revised}");
+        // It revises the word right after the mark: decided again from scratch.
+        let again = live.partial("what time is the meeting tomorrow morning at the office");
+        assert!(!again.starts_with("What time is it?"), "{again}");
+        assert_eq!(word_signature(&again), word_signature("what time is the meeting tomorrow morning at the office"));
+    }
+
+    #[test]
+    fn live_leaves_punctuated_or_structured_partials_alone_and_resets() {
+        let mut live = LivePunctuator::new();
+        live.partial("what time is it i think we should leave now");
+        for raw in ["it costs 3,000 dollars i think we", "mail me at john@example.com now please ok"] {
+            assert_eq!(live.partial(raw), gtscribe_text::format(raw, gtscribe_text::Format::default()), "{raw}");
+        }
+        assert_eq!(live.partial(""), "");
+        assert_eq!(live.finish(""), "");
+    }
+
+    #[test]
+    fn live_never_changes_the_words() {
+        let mut seed = 0x2468_ace0_1357_9bdfu64;
+        let vocabulary = ["i", "you", "what", "is", "the", "and", "NASA", "don't", "école", "x", "42", "why", "ß", "ok", "yeah", "hey"];
+        for _ in 0..300 {
+            let mut live = LivePunctuator::new();
+            let mut words = Vec::new();
+            for _ in 0..1 + seed % 30 {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                // Sometimes the recognizer revises an earlier word.
+                if seed % 7 == 0 && !words.is_empty() {
+                    let at = (seed >> 8) as usize % words.len();
+                    words[at] = vocabulary[(seed >> 16) as usize % vocabulary.len()];
+                }
+                words.push(vocabulary[(seed % vocabulary.len() as u64) as usize]);
+                let raw = words.join(" ");
+                assert_eq!(word_signature(&live.partial(&raw)), word_signature(&raw), "{raw}");
+            }
         }
     }
 

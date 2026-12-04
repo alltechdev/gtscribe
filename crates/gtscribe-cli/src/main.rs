@@ -229,12 +229,19 @@ fn transcribe(args: &[String]) -> ExitCode {
     let profile = profiles.remove(0);
     let options = Options { timeout, cancel: cancel.clone(), profile, fallback_profiles: profiles, ..Options::default() };
     let start = Instant::now();
+    // In auto mode partials get punctuation that settles instead of
+    // flickering (gtscribe_auto::LivePunctuator).
+    let mut live = gtscribe_auto::LivePunctuator::new();
     let on_partial = move |text: &str| {
         if partials {
             let t = times.then(|| start.elapsed().as_secs_f64());
             let mut err = io::stderr().lock();
-            let live = if mode == TextMode::Auto { TextMode::Sentences } else { mode };
-            let _ = writeln!(err, "{}", partial_line(&text_fields(text, live, identifier, false), t));
+            let fields = if mode == TextMode::Auto && !identifier {
+                format!("\"raw_text\": {}, \"text\": {}", json_str(text), json_str(&live.partial(text)))
+            } else {
+                text_fields(text, mode, identifier, false)
+            };
+            let _ = writeln!(err, "{}", partial_line(&fields, t));
         }
     };
 
