@@ -64,6 +64,12 @@ fn variant(word: &str) -> Option<&'static str> {
 
 /// Lower-case word list with punctuation removed and digits spelled out.
 pub fn normalize(text: &str) -> Vec<String> {
+    normalize_with(text, false)
+}
+
+/// As [`normalize`]; with `years`, four-digit numbers from 1100 to 2099 are
+/// read the way years are spoken ("eighteen forty eight").
+pub fn normalize_with(text: &str, years: bool) -> Vec<String> {
     let lower = text.to_lowercase().replace('\u{2019}', "'").replace('-', " ");
     let chars: Vec<char> = lower.chars().collect();
     // Drop thousands separators: 1,234 -> 1234.
@@ -85,7 +91,20 @@ pub fn normalize(text: &str) -> Vec<String> {
             if let Some(v) = variant(t) {
                 words.push(v.into());
             } else if t.bytes().all(|b| b.is_ascii_digit()) && t.len() <= 9 {
-                number_words(t.parse().unwrap_or(0), words);
+                let n: u64 = t.parse().unwrap_or(0);
+                if years && t.len() == 4 && (1100..=2099).contains(&n) && !(2000..=2009).contains(&n) {
+                    number_words(n / 100, words);
+                    match n % 100 {
+                        0 => words.push("hundred".into()),
+                        r @ 1..=9 => {
+                            words.push("oh".into());
+                            number_words(r, words);
+                        }
+                        r => number_words(r, words),
+                    }
+                } else {
+                    number_words(n, words);
+                }
             } else {
                 words.push(t.to_owned());
             }
@@ -219,8 +238,12 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
             continue;
         }
         let text = v["text"].as_str().unwrap_or("");
-        let (r, h) = (normalize(reference), normalize(text));
-        let (s, d, i, pairs) = align(&r, &h);
+        // A written number can be read two ways; score the reading that
+        // matches the reference better.
+        let r = normalize(reference);
+        let plain = align(&r, &normalize(text));
+        let as_years = align(&r, &normalize_with(text, true));
+        let (s, d, i, pairs) = if as_years.0 + as_years.1 + as_years.2 < plain.0 + plain.1 + plain.2 { as_years } else { plain };
         for p in pairs {
             *confusions.entry(p).or_default() += 1;
         }
@@ -316,6 +339,8 @@ mod tests {
         assert_eq!(n("Mr. Smith & Dr. Jones 50%"), "mister smith and doctor jones fifty percent");
         assert_eq!(n("'quoted' don\u{2019}t"), "quoted don't");
         assert_eq!(n("TWENTY ONE"), n("21"));
+        assert_eq!(normalize_with("in 1848 and 1900 and 1905 and 2005", true).join(" "),
+            "in eighteen forty eight and nineteen hundred and nineteen oh five and two thousand five");
         assert_eq!(n(""), "");
     }
 

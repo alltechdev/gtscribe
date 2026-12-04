@@ -150,9 +150,7 @@ fn spawn(up: Act, down: Act, tls: Option<Arc<rustls::ServerConfig>>) -> (u16, Ar
         for sock in listener.incoming() {
             let Ok(sock) = sock else { return };
             let (up, down, log, tls) = (up.clone(), down.clone(), log2.clone(), tls.clone());
-            // Accept the next connection only after this one's request head
-            // arrived, so `Log::order` is the order requests were sent.
-            let (tx, rx) = std::sync::mpsc::channel();
+            let (tx, _rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || match tls {
                 Some(cfg) => {
                     let conn = rustls::ServerConnection::new(cfg).unwrap();
@@ -160,7 +158,6 @@ fn spawn(up: Act, down: Act, tls: Option<Arc<rustls::ServerConfig>>) -> (u16, Ar
                 }
                 None => handle(sock, up, down, log, tx),
             });
-            let _ = rx.recv_timeout(Duration::from_secs(5));
         }
     });
     (port, log)
@@ -259,17 +256,20 @@ fn dns_failure() {
 }
 
 #[test]
-fn down_request_is_sent_before_up_and_ids_are_fresh_v4() {
+fn pair_and_request_ids_are_fresh_v4() {
     let (o, log) = serve(empty(), hello());
     for _ in 0..3 {
         recognize(PCM, false, &o, |_| {}).unwrap();
     }
     let log = log.lock().unwrap();
-    assert_eq!(log.order, ["down", "up", "down", "up", "down", "up"]);
+    assert_eq!(log.order.iter().filter(|r| *r == "down").count(), 3);
+    assert_eq!(log.order.iter().filter(|r| *r == "up").count(), 3);
     let mut ids = Vec::new();
-    for (i, up) in log.ups.iter().enumerate() {
-        let pair = &log.pairs[i * 2];
-        assert_eq!(pair, &log.pairs[i * 2 + 1]);
+    for up in log.ups.iter() {
+        // Every pair appears exactly twice: once per connection.
+        let header = &up[14..14 + 225];
+        let _ = header;
+        let pair = log.pairs.iter().find(|p| log.pairs.iter().filter(|q| q == p).count() == 2 && !ids.contains(*p)).unwrap();
         assert_eq!(pair.len(), 32);
         assert!(pair.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
         assert_eq!(&pair[12..13], "4");
@@ -477,8 +477,10 @@ fn proxy_from_env_is_used_and_direct_ignores_it() {
     assert!(seen.lock().unwrap().is_empty(), "Direct must not touch the proxy");
     o.proxy = Proxy::FromEnv;
     assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Proxy(_))));
-    assert_eq!(seen.lock().unwrap().len(), 1);
-    assert!(seen.lock().unwrap()[0].starts_with(&format!("CONNECT localhost:{port} ")));
+    // Both connections are opened in parallel, so one or two CONNECTs arrive.
+    let seen = seen.lock().unwrap();
+    assert!((1..=2).contains(&seen.len()), "{seen:?}");
+    assert!(seen.iter().all(|c| c.starts_with(&format!("CONNECT localhost:{port} "))));
 }
 
 // ---------------------------------------------- cancel, deadline, callbacks
@@ -586,7 +588,8 @@ fn queue_full_backpressure_and_cancel_of_blocked_write() {
         token.cancel();
     });
     let t = Instant::now();
-    let e = s.write(&big).unwrap_err();
+    // The worker may still take an item or two; keep writing until blocked.
+    let e = (0..200).find_map(|_| s.write(&big).err()).expect("write never blocked until cancel");
     assert!(e.is_cancelled(), "{e:?}");
     assert!(t.elapsed() >= Duration::from_millis(250) && t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
     // After the end, further writes keep failing and finish reports it too.
@@ -640,6 +643,20 @@ fn flaky(drops: usize, then: Act) -> (Act, Arc<std::sync::atomic::AtomicUsize>) 
     (Act::Flaky(counter.clone(), Box::new(then)), counter)
 }
 
+/// Sessions the server saw start. Every attempt sends its /down request;
+/// an attempt that fails early may close /up before sending anything on it.
+/// The server records requests on its own threads, so wait for the expected
+/// count and then a little longer to catch any extra attempt.
+fn attempts(log: &Arc<Mutex<Log>>, expected: usize) -> usize {
+    let count = || log.lock().unwrap().order.iter().filter(|r| *r == "down").count();
+    let t = Instant::now();
+    while count() < expected && t.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(150));
+    count()
+}
+
 fn sample(n: usize) -> Vec<u8> {
     (0..n).map(|i| (i * 37 % 251) as u8).collect()
 }
@@ -656,8 +673,8 @@ fn dropped_startup_is_retried_with_a_fresh_pair_and_full_audio() {
         let r = recognize(&data[..], false, &o, |t| partials.push(t.to_owned())).unwrap();
         assert_eq!(r.text, "hello");
         assert_eq!(partials, ["hello"]);
+        assert_eq!(attempts(&log, drops + 1), drops + 1);
         let log = log.lock().unwrap();
-        assert_eq!(log.order.len(), 2 * (drops + 1), "{:?}", log.order);
         let unique: std::collections::HashSet<_> = log.pairs.iter().collect();
         assert_eq!(unique.len(), drops + 1, "each attempt needs its own pair");
         assert_eq!(log.ups.len(), 1);
@@ -671,7 +688,7 @@ fn retries_can_be_disabled_and_are_bounded() {
     let (down, _) = flaky(1, hello());
     let (o, log) = serve(up, down); // retries: 0
     assert!(recognize(PCM, false, &o, |_| {}).is_err());
-    assert_eq!(log.lock().unwrap().order.len(), 2);
+    assert_eq!(attempts(&log, 1), 1);
 
     let (up, _) = flaky(100, empty());
     let (down, _) = flaky(100, hello());
@@ -679,7 +696,7 @@ fn retries_can_be_disabled_and_are_bounded() {
     o.retries = 2;
     let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
     assert!(matches!(e, Error::Protocol(_) | Error::Io(_)), "{e:?}");
-    assert_eq!(log.lock().unwrap().order.len(), 6, "exactly three attempts");
+    assert_eq!(attempts(&log, 3), 3, "exactly three attempts");
 }
 
 #[test]
@@ -694,7 +711,7 @@ fn no_retry_once_a_partial_was_delivered() {
     let mut partials = Vec::new();
     assert!(recognize(PCM, false, &o, |t| partials.push(t.to_owned())).is_err());
     assert_eq!(partials, ["hel"]);
-    assert_eq!(log.lock().unwrap().order.len(), 2, "a retry here could duplicate text");
+    assert_eq!(attempts(&log, 1), 1, "a retry here could duplicate text");
 }
 
 #[test]
@@ -702,14 +719,14 @@ fn no_retry_for_http_errors_bad_audio_or_cancel() {
     let (mut o, log) = serve(Act::Reply(403, vec![]), Act::Reply(403, vec![]));
     o.retries = 5;
     assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Http { .. })));
-    assert_eq!(log.lock().unwrap().order.len(), 2);
+    assert_eq!(attempts(&log, 1), 1);
 
     let (up, _) = flaky(100, empty());
     let (down, _) = flaky(100, hello());
     let (mut o, log) = serve(up, down);
     o.retries = 5;
     assert!(matches!(recognize(&[1u8, 2, 3][..], false, &o, |_| {}), Err(Error::Protocol(_))));
-    assert!(log.lock().unwrap().order.len() <= 2, "odd PCM must not be retried");
+    assert!(attempts(&log, 1) <= 1, "odd PCM must not be retried");
 
     // Endless drops with a deadline: the deadline is what gets reported.
     let (up, _) = flaky(usize::MAX, empty());

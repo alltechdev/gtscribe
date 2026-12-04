@@ -364,6 +364,15 @@ fn attempt_once(
                 let _ = result_tx.send(r);
             });
         }
+        // Open /up at the same time: TCP and TLS setup for both connections
+        // overlap instead of running one after the other.
+        let (up_conn_tx, up_conn_rx) = mpsc::channel::<Result<Conn>>();
+        {
+            let t = &t;
+            scope.spawn(move || {
+                let _ = up_conn_tx.send(Conn::open(&opts.endpoint, &opts.proxy, control, t));
+            });
+        }
         let mut body = || -> std::result::Result<Transcript, Failed> {
             if first {
                 control.start().map_err(Failed::Local)?;
@@ -390,7 +399,12 @@ fn attempt_once(
             // A download error after request transmission need not invalidate upload.
             control.check().map_err(Failed::Local)?;
             let up = |e: Error| remote(e.on_route("up"));
-            let mut conn = Conn::open(&opts.endpoint, &opts.proxy, control, &t).map_err(up)?;
+            // The /up connection was opened in parallel with /down; its first
+            // bytes are only sent now that the /down request is on the wire.
+            let mut conn = match up_conn_rx.recv() {
+                Ok(c) => c.map_err(up)?,
+                Err(_) => return Err(up(Error::protocol("upload connection thread ended"))),
+            };
             conn.send(request_head("up", &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(up)?;
             let mut source_failed = false;
             let mut tracked = Tracked { inner: source, failed: &mut source_failed };

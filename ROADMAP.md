@@ -196,7 +196,7 @@ delivered to the app.
 | [x] | Two seconds of digital silence completes with empty text | L `live_silence_completes_with_empty_text` |
 | [x] | No audio at all (header + end marker only): completes with empty text | L `live_no_audio_at_all` |
 | [x] | Very short audio (20, 100, 300 ms cut from speech): completes, empty text | L `live_very_short_audio` |
-| [ ] | Audio longer than 30 s and longer than 60 s on the continuous path | |
+| [x] | 33 s and 66 s of continuous audio, real time and at full speed: complete transcripts (one word heard differently at a splice; that is recognition, not transport) | CLI `transcribe --paced` on 3× and 6× the fixture; L `live_longer_than_30_and_60_seconds` |
 | [x] | 8 s of silence between two utterances: both transcribed, session stays open | L `live_long_silence_in_the_middle_of_speech` |
 | [x] | Several sessions in parallel | Java `LiveTest` (4 at once); `bench` runs 8 at once |
 | [x] | 60 sessions back to back (30 with retry off: 0 dropped; 30 with retry on) | L `live_many_sessions_back_to_back` |
