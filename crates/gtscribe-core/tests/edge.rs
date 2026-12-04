@@ -33,6 +33,9 @@ enum Act {
     /// Close the connection right after the request head while the counter
     /// is above zero (decrementing it), otherwise behave as the inner action.
     Flaky(Arc<std::sync::atomic::AtomicUsize>, Box<Act>),
+    /// Read this many bytes of the request body, then close the connection
+    /// (a connection lost partway through the upload).
+    CutAfter(usize),
     /// Behave as the first action while the counter is above zero
     /// (decrementing it), then as the second.
     First(Arc<std::sync::atomic::AtomicUsize>, Box<Act>, Box<Act>),
@@ -101,6 +104,17 @@ fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, 
         act = *then;
     }
     match act {
+        Act::CutAfter(n) => {
+            let mut left = n;
+            let mut buf = [0u8; 4096];
+            while left > 0 {
+                match r.read(&mut buf[..left.min(4096)]) {
+                    Ok(0) | Err(_) => break,
+                    Ok(k) => left -= k,
+                }
+            }
+            // Dropping the stream with the rest of the upload unread resets it.
+        }
         Act::Stall => loop {
             std::thread::sleep(Duration::from_secs(3600));
         },
@@ -771,6 +785,36 @@ fn dropped_startup_is_retried_with_a_fresh_pair_and_full_audio() {
         assert_eq!(log.ups.len(), 1);
         assert_eq!(upload_pcm(&log.ups[0]), data, "replayed audio must be complete and not duplicated");
     }
+}
+
+#[test]
+fn connection_lost_partway_through_a_real_time_upload_is_recovered() {
+    // The first session's /up is cut after about a second of audio, before
+    // any result; /down stays silent. The session starts again, replays
+    // everything written so far, and the rest follows on the new pair.
+    let first = |a: Act, b: Act| Act::First(Arc::new(std::sync::atomic::AtomicUsize::new(1)), Box::new(a), Box::new(b));
+    let (mut o, log) = serve(first(Act::CutAfter(40_000), empty()), first(Act::Hang, hello()));
+    o.retries = 2;
+    o.read_timeout = Duration::from_secs(10);
+    let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
+    o.capture = Some(capture.clone());
+    let data = sample(32_000 * 4);
+    let mut partials = Vec::new();
+    let mut s = StreamingSession::start(o, move |t| partials.push(t.to_owned())).unwrap();
+    for chunk in data.chunks(3_200) {
+        s.write(chunk).unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let r = s.finish().unwrap();
+    assert_eq!(r.text, "hello");
+    assert_eq!(attempts(&log, 2), 2);
+    let log = log.lock().unwrap();
+    assert_eq!(log.ups.len(), 1, "only the second session's upload completes");
+    assert_eq!(upload_pcm(&log.ups[0]), data, "every sample reaches the new session, once");
+    let c = capture.lock().unwrap();
+    assert_eq!(c.attempts, 2);
+    assert_eq!(c.retried_after.len(), 1, "{:?}", c.retried_after);
+    assert!(c.retried_after[0].starts_with("network: "), "{:?}", c.retried_after);
 }
 
 #[test]

@@ -228,7 +228,7 @@ ended with HTTP 500 on `/up`. A user would have lost everything they said.
 | [x] | 60 sessions back to back (30 with retry off: 0 dropped; 30 with retry on) | L `live_many_sessions_back_to_back` |
 | [x] | Audio arriving at half real-time speed (22 s for 11 s of audio) | L `live_slow_uplink_half_real_time` |
 | [x] | Whole recording in one write, then finish | L `live_one_big_write_then_finish` |
-| [ ] | Connection dropped mid-session | |
+| [x] | Connection dropped mid-session: before any result the session starts again and replays all audio written so far (retry cause recorded in `Capture::retried_after`); after a partial it is an error and the app keeps the partial | E `connection_lost_partway_through_a_real_time_upload_is_recovered`, `no_retry_once_a_partial_was_delivered` (offline: Google's connection cannot be cut on demand) |
 
 ## 3. Speech corpus and accuracy measurement
 
