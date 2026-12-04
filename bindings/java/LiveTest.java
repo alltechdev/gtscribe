@@ -1,0 +1,103 @@
+import dev.alltech.gtscribe.Gtscribe;
+import dev.alltech.gtscribe.GtscribeException;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Live test of the Java binding. usage: LiveTest path/to/public-jfk.pcm */
+public class LiveTest {
+    static final String EXPECTED = "and so my fellow Americans ask not what your country can do for you ask "
+            + "what you can do for your country";
+    static int failures = 0;
+
+    static void check(boolean ok, String what) {
+        System.out.println((ok ? "ok   " : "FAIL ") + what);
+        if (!ok) failures++;
+    }
+
+    static int codeOf(ThrowingRunnable r) {
+        try {
+            r.run();
+            return 0;
+        } catch (GtscribeException e) {
+            return e.getCode();
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    public static void main(String[] args) throws Exception {
+        byte[] pcm = Files.readAllBytes(Paths.get(args[0]));
+        System.out.println("gtscribe " + Gtscribe.version() + ", " + pcm.length + " PCM bytes");
+
+        List<String> partials = Collections.synchronizedList(new ArrayList<>());
+        String text = Gtscribe.recognize(pcm, false, 60, null, partials::add);
+        check(EXPECTED.equals(text), "one-shot transcript");
+        check(partials.size() > 5 && EXPECTED.equals(partials.get(partials.size() - 1)), "one-shot partials");
+
+        partials.clear();
+        try (Gtscribe.Session s = new Gtscribe.Session(60, null, partials::add)) {
+            long start = System.nanoTime();
+            for (int off = 0; off < pcm.length; off += 3200) {
+                long due = start + off / 32L * 1_000_000L;
+                long wait = (due - System.nanoTime()) / 1_000_000L;
+                if (wait > 0) Thread.sleep(wait);
+                s.write(pcm, off, Math.min(3200, pcm.length - off));
+            }
+            check(EXPECTED.equals(s.finish()), "real-time session transcript");
+            check(partials.size() > 5, "session partials");
+            check(codeOf(s::finish) == GtscribeException.ARGUMENT, "second finish rejected");
+        }
+
+        long t0 = System.nanoTime();
+        check(codeOf(() -> Gtscribe.recognize(pcm, true, 2, null, null)) == GtscribeException.TIMEOUT, "deadline");
+        check((System.nanoTime() - t0) < 4_000_000_000L, "deadline returned promptly");
+
+        Gtscribe.Session c = new Gtscribe.Session(60, null, null);
+        c.write(pcm, 0, 64000);
+        new Thread(() -> {
+            try { Thread.sleep(500); } catch (InterruptedException e) { }
+            c.cancel();
+        }).start();
+        t0 = System.nanoTime();
+        check(codeOf(c::finish) == GtscribeException.CANCELLED, "cancel from another thread during finish");
+        check((System.nanoTime() - t0) < 3_000_000_000L, "cancel returned promptly");
+        c.close();
+        c.close();
+        check(codeOf(() -> c.write(pcm, 0, 2)) == GtscribeException.ARGUMENT, "write after close rejected");
+
+        check(codeOf(() -> Gtscribe.recognize(pcm, false, 60, null, p -> { throw new IllegalStateException("listener bug"); }))
+                == GtscribeException.CALLBACK, "listener exception aborts the session");
+        check(EXPECTED.equals(Gtscribe.recognize(pcm, null)), "still works after a listener exception");
+
+        check(codeOf(() -> Gtscribe.recognize(new byte[3], null)) == GtscribeException.PROTOCOL, "odd PCM");
+        check(codeOf(() -> Gtscribe.recognize(null, null)) == GtscribeException.ARGUMENT, "null PCM");
+        check(codeOf(() -> Gtscribe.recognize(new byte[2], false, 0, "socks5://nope", null)) == GtscribeException.PROXY, "bad proxy");
+        check(codeOf(() -> Gtscribe.recognize(new byte[2], false, -1, null, null)) == GtscribeException.ARGUMENT, "negative timeout");
+        try (Gtscribe.Session s = new Gtscribe.Session(null)) {
+            check(codeOf(() -> s.write(pcm, 10, pcm.length)) == GtscribeException.ARGUMENT, "offset/length out of range");
+            s.cancel();
+        }
+        check("".equals(Gtscribe.recognize(new byte[64000], true, 60, null, null)), "silence gives empty text");
+
+        Thread[] threads = new Thread[4];
+        List<String> results = Collections.synchronizedList(new ArrayList<>());
+        for (int i = 0; i < threads.length; i++) {
+            threads[i] = new Thread(() -> {
+                try { results.add(Gtscribe.recognize(pcm, false, 60, null, null)); } catch (Exception e) { results.add("ERR " + e); }
+            });
+            threads[i].start();
+        }
+        for (Thread t : threads) t.join();
+        check(results.size() == 4 && results.stream().allMatch(EXPECTED::equals), "4 parallel recognitions");
+
+        System.out.println(failures == 0 ? "ALL PASSED" : "FAILED (" + failures + ")");
+        System.exit(failures == 0 ? 0 : 1);
+    }
+}

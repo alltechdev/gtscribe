@@ -1,0 +1,123 @@
+package dev.alltech.gtscribe;
+
+/**
+ * Speech-to-text through Google's paired voice-search endpoints.
+ *
+ * <p>Audio is raw signed 16-bit little-endian PCM, 16,000 Hz, mono. On
+ * Android that is {@code AudioRecord} with {@code CHANNEL_IN_MONO} and
+ * {@code ENCODING_PCM_16BIT}, read into a {@code byte[]}.
+ *
+ * <p>Works on Android and on a desktop JVM. The native library
+ * {@code gtscribe_jni} must be loadable ({@code jniLibs/} on Android,
+ * {@code java.library.path} on desktop).
+ */
+public final class Gtscribe {
+    static {
+        System.loadLibrary("gtscribe_jni");
+    }
+
+    private Gtscribe() {}
+
+    /**
+     * Receives each full replacement hypothesis. Replace the previous text;
+     * do not append. Called on a background thread, one call at a time.
+     */
+    public interface PartialListener {
+        void onPartial(String text);
+    }
+
+    public static String version() {
+        return nativeVersion();
+    }
+
+    /** Transcribe a complete buffer as fast as the network allows. */
+    public static String recognize(byte[] pcm, PartialListener onPartial) throws GtscribeException {
+        return nativeRecognize(pcm, false, 0, null, onPartial);
+    }
+
+    /**
+     * Transcribe a complete buffer.
+     *
+     * @param paced send at recording speed instead of as fast as possible
+     * @param timeoutSeconds overall deadline; 0 for none
+     * @param proxy null: use HTTPS_PROXY from the environment if set;
+     *     "": always connect directly; otherwise {@code http://host:port}
+     */
+    public static String recognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
+            PartialListener onPartial) throws GtscribeException {
+        return nativeRecognize(pcm, paced, timeoutSeconds, proxy, onPartial);
+    }
+
+    /** A live session: write audio as it is captured, then finish or cancel. */
+    public static final class Session implements AutoCloseable {
+        private long handle;
+
+        public Session(PartialListener onPartial) throws GtscribeException {
+            this(0, null, onPartial);
+        }
+
+        public Session(double timeoutSeconds, String proxy, PartialListener onPartial) throws GtscribeException {
+            handle = nativeStart(timeoutSeconds, proxy, onPartial);
+        }
+
+        private synchronized long live() throws GtscribeException {
+            if (handle == 0) {
+                throw new GtscribeException(GtscribeException.ARGUMENT, "session is closed");
+            }
+            return handle;
+        }
+
+        /** Queue audio; blocks while the queue is full. */
+        public void write(byte[] pcm, int offset, int length) throws GtscribeException {
+            nativeWrite(live(), pcm, offset, length, true);
+        }
+
+        public void write(byte[] pcm) throws GtscribeException {
+            write(pcm, 0, pcm.length);
+        }
+
+        /** Queue audio without blocking. Returns false if the queue is full. */
+        public boolean tryWrite(byte[] pcm, int offset, int length) throws GtscribeException {
+            return nativeWrite(live(), pcm, offset, length, false);
+        }
+
+        /** Normal stop: waits for and returns the final transcript. */
+        public String finish() throws GtscribeException {
+            return nativeFinish(live());
+        }
+
+        /** Abort from any thread, including while another thread is in write or finish. */
+        public synchronized void cancel() {
+            if (handle != 0) {
+                nativeCancel(handle);
+            }
+        }
+
+        /** Release the session. Cancels it if still running. */
+        @Override
+        public synchronized void close() {
+            if (handle != 0) {
+                long h = handle;
+                handle = 0;
+                nativeFree(h);
+            }
+        }
+    }
+
+    private static native String nativeVersion();
+
+    private static native String nativeRecognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
+            PartialListener onPartial) throws GtscribeException;
+
+    private static native long nativeStart(double timeoutSeconds, String proxy, PartialListener onPartial)
+            throws GtscribeException;
+
+    private static native boolean nativeWrite(long handle, byte[] pcm, int offset, int length, boolean blocking)
+            throws GtscribeException;
+
+    private static native String nativeFinish(long handle) throws GtscribeException;
+
+    private static native void nativeCancel(long handle);
+
+    private static native void nativeFree(long handle);
+}

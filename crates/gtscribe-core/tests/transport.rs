@@ -127,6 +127,7 @@ fn serve(up: Reply, down: Reply) -> (Options, Arc<Mutex<Seen>>) {
     let opts = Options {
         endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
         proxy: Proxy::Direct,
+        retries: 0,
         ..Options::default()
     };
     (opts, seen)
@@ -224,6 +225,7 @@ fn connection_refused_is_startup_failure() {
     let opts = Options {
         endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
         proxy: Proxy::Direct,
+        retries: 0,
         ..Options::default()
     };
     let e = recognize(PCM, false, &opts, |_| {}).unwrap_err();

@@ -17,7 +17,9 @@ fn live() -> bool {
 }
 
 fn pcm() -> Vec<u8> {
-    std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm")).unwrap()
+    let path = std::env::var("GTSCRIBE_FIXTURE")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm").into());
+    std::fs::read(path).unwrap()
 }
 
 fn opts() -> Options {

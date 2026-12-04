@@ -3,7 +3,7 @@
 use gtscribe_core::wire::{blobs, fields, frame, put_blob, put_integer, END_FRAME};
 use gtscribe_core::{recognize, CancelToken, Channel, Endpoint, Error, Options, Proxy, StreamingSession};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,9 @@ enum Act {
     Stall,
     /// Answer with this status before reading the body, then keep reading.
     Early(u16),
+    /// Close the connection right after the request head while the counter
+    /// is above zero (decrementing it), otherwise behave as the inner action.
+    Flaky(Arc<std::sync::atomic::AtomicUsize>, Box<Act>),
 }
 
 #[derive(Default)]
@@ -82,7 +85,15 @@ fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, 
         let mut sink = [0u8; 4096];
         while r.read(&mut sink).unwrap_or(0) > 0 {}
     };
-    match if is_up { up } else { down } {
+    let mut act = if is_up { up } else { down };
+    if let Act::Flaky(left, then) = act {
+        use std::sync::atomic::Ordering::SeqCst;
+        if left.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() {
+            return; // dropping the stream closes the connection
+        }
+        act = *then;
+    }
+    match act {
         Act::Stall => loop {
             std::thread::sleep(Duration::from_secs(3600));
         },
@@ -159,6 +170,7 @@ fn plain(port: u16) -> Options {
     Options {
         endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
         proxy: Proxy::Direct,
+        retries: 0,
         ..Options::default()
     }
 }
@@ -325,6 +337,7 @@ fn tls_opts(port: u16, host: &str, roots: Vec<Vec<u8>>) -> Options {
     Options {
         endpoint: Endpoint { host: host.into(), port, tls: true, extra_roots: roots },
         proxy: Proxy::Direct,
+        retries: 0,
         ..Options::default()
     }
 }
@@ -618,4 +631,128 @@ fn empty_writes_are_ignored() {
     s.write(&[8]).unwrap();
     s.finish().unwrap();
     assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]), [7, 8]);
+}
+
+// ------------------------------------------------------------------ retry
+
+fn flaky(drops: usize, then: Act) -> (Act, Arc<std::sync::atomic::AtomicUsize>) {
+    let counter = Arc::new(std::sync::atomic::AtomicUsize::new(drops));
+    (Act::Flaky(counter.clone(), Box::new(then)), counter)
+}
+
+fn sample(n: usize) -> Vec<u8> {
+    (0..n).map(|i| (i * 37 % 251) as u8).collect()
+}
+
+#[test]
+fn dropped_startup_is_retried_with_a_fresh_pair_and_full_audio() {
+    for drops in [1, 2] {
+        let (up, _) = flaky(drops, empty());
+        let (down, _) = flaky(drops, hello());
+        let (mut o, log) = serve(up, down);
+        o.retries = 2;
+        let data = sample(10_000);
+        let mut partials = Vec::new();
+        let r = recognize(&data[..], false, &o, |t| partials.push(t.to_owned())).unwrap();
+        assert_eq!(r.text, "hello");
+        assert_eq!(partials, ["hello"]);
+        let log = log.lock().unwrap();
+        assert_eq!(log.order.len(), 2 * (drops + 1), "{:?}", log.order);
+        let unique: std::collections::HashSet<_> = log.pairs.iter().collect();
+        assert_eq!(unique.len(), drops + 1, "each attempt needs its own pair");
+        assert_eq!(log.ups.len(), 1);
+        assert_eq!(upload_pcm(&log.ups[0]), data, "replayed audio must be complete and not duplicated");
+    }
+}
+
+#[test]
+fn retries_can_be_disabled_and_are_bounded() {
+    let (up, _) = flaky(1, empty());
+    let (down, _) = flaky(1, hello());
+    let (o, log) = serve(up, down); // retries: 0
+    assert!(recognize(PCM, false, &o, |_| {}).is_err());
+    assert_eq!(log.lock().unwrap().order.len(), 2);
+
+    let (up, _) = flaky(100, empty());
+    let (down, _) = flaky(100, hello());
+    let (mut o, log) = serve(up, down);
+    o.retries = 2;
+    let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
+    assert!(matches!(e, Error::Protocol(_) | Error::Io(_)), "{e:?}");
+    assert_eq!(log.lock().unwrap().order.len(), 6, "exactly three attempts");
+}
+
+#[test]
+fn no_retry_once_a_partial_was_delivered() {
+    // /down delivers a partial and then the connection dies.
+    let partial = frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, b"hel")))))).unwrap();
+    let mut raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n", partial.len()).into_bytes();
+    raw.extend(partial);
+    raw.extend(b"\r\n");
+    let (mut o, log) = serve(empty(), Act::Raw(raw));
+    o.retries = 5;
+    let mut partials = Vec::new();
+    assert!(recognize(PCM, false, &o, |t| partials.push(t.to_owned())).is_err());
+    assert_eq!(partials, ["hel"]);
+    assert_eq!(log.lock().unwrap().order.len(), 2, "a retry here could duplicate text");
+}
+
+#[test]
+fn no_retry_for_http_errors_bad_audio_or_cancel() {
+    let (mut o, log) = serve(Act::Reply(403, vec![]), Act::Reply(403, vec![]));
+    o.retries = 5;
+    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Http { .. })));
+    assert_eq!(log.lock().unwrap().order.len(), 2);
+
+    let (up, _) = flaky(100, empty());
+    let (down, _) = flaky(100, hello());
+    let (mut o, log) = serve(up, down);
+    o.retries = 5;
+    assert!(matches!(recognize(&[1u8, 2, 3][..], false, &o, |_| {}), Err(Error::Protocol(_))));
+    assert!(log.lock().unwrap().order.len() <= 2, "odd PCM must not be retried");
+
+    // Endless drops with a deadline: the deadline is what gets reported.
+    let (up, _) = flaky(usize::MAX, empty());
+    let (down, _) = flaky(usize::MAX, hello());
+    let (mut o, _) = serve(up, down);
+    o.retries = u32::MAX;
+    o.timeout = Some(Duration::from_millis(700));
+    let t = Instant::now();
+    let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
+    assert!(matches!(e, Error::Timeout(_)), "{e:?}");
+    assert!(t.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn streaming_session_replays_audio_after_a_dropped_start() {
+    let (up, counter) = flaky(1, empty());
+    let (down, _) = flaky(1, hello());
+    let (mut o, log) = serve(up, down);
+    o.retries = 2;
+    let data = sample(64_001 * 2);
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    for (i, piece) in data.chunks(1601).enumerate() {
+        s.write(piece).unwrap();
+        if i % 10 == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert_eq!(s.finish().unwrap().text, "hello");
+    assert_eq!(counter.load(std::sync::atomic::Ordering::SeqCst), 0);
+    let log = log.lock().unwrap();
+    assert_eq!(upload_pcm(log.ups.last().unwrap()), data);
+}
+
+#[test]
+fn paced_retry_resumes_pacing_after_the_replayed_audio() {
+    // One second of audio; the first attempt is dropped at once.
+    let (up, _) = flaky(1, empty());
+    let (down, _) = flaky(1, hello());
+    let (mut o, log) = serve(up, down);
+    o.retries = 1;
+    let data = sample(32_000);
+    let t = Instant::now();
+    recognize(&data[..], true, &o, |_| {}).unwrap();
+    assert!(t.elapsed() < Duration::from_millis(2600), "{:?}", t.elapsed());
+    assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]), data);
 }

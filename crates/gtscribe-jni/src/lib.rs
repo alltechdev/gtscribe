@@ -1,0 +1,236 @@
+//! JNI entry points for `dev.alltech.gtscribe.Gtscribe`. No Java
+//! dependencies are needed on either Android or a desktop JVM.
+
+use gtscribe_core::{CancelToken, Error, Options, Proxy, StreamingSession};
+use jni::objects::{JByteArray, JClass, JObject, JString, JThrowable, JValue};
+use jni::sys::{jboolean, jdouble, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use jni::JNIEnv;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Mutex;
+use std::time::Duration;
+
+const EXCEPTION: &str = "dev/alltech/gtscribe/GtscribeException";
+const ERR_ARGUMENT: i32 = 9;
+
+fn code(e: &Error) -> i32 {
+    match e {
+        Error::Protocol(_) => 1,
+        Error::Http { .. } => 2,
+        Error::Proxy(_) => 3,
+        Error::Tls(_) => 4,
+        Error::Io(_) => 5,
+        Error::Timeout(_) => 6,
+        Error::Cancelled => 7,
+        Error::Callback => 8,
+    }
+}
+
+fn throw(env: &mut JNIEnv, code: i32, message: &str) {
+    if env.exception_check().unwrap_or(false) {
+        return; // a Java exception is already pending; keep it
+    }
+    let thrown = (|| -> jni::errors::Result<()> {
+        let msg = env.new_string(message)?;
+        let obj = env.new_object(EXCEPTION, "(ILjava/lang/String;)V", &[JValue::Int(code), JValue::Object(&msg)])?;
+        env.throw(JThrowable::from(obj))
+    })();
+    if thrown.is_err() && !env.exception_check().unwrap_or(false) {
+        let _ = env.throw_new("java/lang/RuntimeException", message);
+    }
+}
+
+enum Failure {
+    Core(Error),
+    Argument(String),
+    Jni,
+}
+
+impl From<Error> for Failure {
+    fn from(e: Error) -> Self {
+        Failure::Core(e)
+    }
+}
+
+impl From<jni::errors::Error> for Failure {
+    fn from(_: jni::errors::Error) -> Self {
+        Failure::Jni
+    }
+}
+
+/// Run `f`; on failure throw the matching Java exception and return `default`.
+fn run<T>(env: &mut JNIEnv, default: T, f: impl FnOnce(&mut JNIEnv) -> Result<T, Failure>) -> T {
+    match catch_unwind(AssertUnwindSafe(|| f(env))) {
+        Ok(Ok(v)) => v,
+        Ok(Err(Failure::Core(e))) => {
+            throw(env, code(&e), &e.to_string());
+            default
+        }
+        Ok(Err(Failure::Argument(m))) => {
+            throw(env, ERR_ARGUMENT, &m);
+            default
+        }
+        Ok(Err(Failure::Jni)) => {
+            throw(env, 1, "JNI call failed");
+            default
+        }
+        Err(_) => {
+            throw(env, 1, "internal error");
+            default
+        }
+    }
+}
+
+fn options(env: &mut JNIEnv, timeout: jdouble, proxy: &JString) -> Result<Options, Failure> {
+    let mut out = Options::default();
+    if timeout.is_nan() || timeout < 0.0 || timeout.is_infinite() {
+        return Err(Failure::Argument("timeoutSeconds must be zero or a positive finite number".into()));
+    }
+    if timeout > 0.0 {
+        out.timeout = Some(Duration::from_secs_f64(timeout));
+    }
+    if !proxy.is_null() {
+        let p: String = env.get_string(proxy)?.into();
+        out.proxy = if p.is_empty() { Proxy::Direct } else { Proxy::Url(p) };
+    }
+    Ok(out)
+}
+
+/// Wrap a Java `PartialListener` as the core callback. The callback runs on
+/// library threads, which attach to the JVM for the duration of each call.
+fn listener(env: &mut JNIEnv, l: &JObject) -> Result<Box<dyn FnMut(&str) + Send>, Failure> {
+    if l.is_null() {
+        return Ok(Box::new(|_| {}));
+    }
+    let vm = env.get_java_vm()?;
+    let global = env.new_global_ref(l)?;
+    Ok(Box::new(move |text: &str| {
+        let mut env = vm.attach_current_thread().expect("attach thread to JVM");
+        let s = env.new_string(text).expect("allocate Java string");
+        let called = env.call_method(&global, "onPartial", "(Ljava/lang/String;)V", &[JValue::Object(&s)]);
+        let _ = env.delete_local_ref(s);
+        if called.is_err() || env.exception_check().unwrap_or(true) {
+            let _ = env.exception_describe();
+            let _ = env.exception_clear();
+            // Unwind quietly; the core turns this into Error::Callback and
+            // aborts the session. The Java stack trace was printed above.
+            std::panic::resume_unwind(Box::new("PartialListener threw an exception"));
+        }
+    }))
+}
+
+fn bytes(env: &mut JNIEnv, pcm: &JByteArray, offset: jint, length: jint) -> Result<Vec<u8>, Failure> {
+    if pcm.is_null() {
+        return Err(Failure::Argument("pcm is null".into()));
+    }
+    let total = env.get_array_length(pcm)?;
+    if offset < 0 || length < 0 || offset.checked_add(length).map_or(true, |end| end > total) {
+        return Err(Failure::Argument("offset/length outside the array".into()));
+    }
+    let mut buf = vec![0i8; length as usize];
+    env.get_byte_array_region(pcm, offset, &mut buf)?;
+    Ok(buf.into_iter().map(|b| b as u8).collect())
+}
+
+struct Session {
+    cancel: CancelToken,
+    inner: Mutex<Option<StreamingSession>>,
+}
+
+unsafe fn session<'a>(handle: jlong) -> Result<&'a Session, Failure> {
+    (handle as *const Session).as_ref().ok_or_else(|| Failure::Argument("session is closed".into()))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeVersion<'l>(mut env: JNIEnv<'l>, _: JClass<'l>) -> jstring {
+    run(&mut env, std::ptr::null_mut(), |env| Ok(env.new_string(env!("CARGO_PKG_VERSION"))?.into_raw()))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeRecognize<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    pcm: JByteArray<'l>,
+    paced: jboolean,
+    timeout: jdouble,
+    proxy: JString<'l>,
+    on_partial: JObject<'l>,
+) -> jstring {
+    run(&mut env, std::ptr::null_mut(), |env| {
+        let opts = options(env, timeout, &proxy)?;
+        let len = if pcm.is_null() { 0 } else { env.get_array_length(&pcm)? };
+        let data = bytes(env, &pcm, 0, len)?;
+        let cb = listener(env, &on_partial)?;
+        let result = gtscribe_core::recognize(&data[..], paced != JNI_FALSE, &opts, cb)?;
+        Ok(env.new_string(result.text)?.into_raw())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeStart<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    timeout: jdouble,
+    proxy: JString<'l>,
+    on_partial: JObject<'l>,
+) -> jlong {
+    run(&mut env, 0, |env| {
+        let opts = options(env, timeout, &proxy)?;
+        let cancel = opts.cancel.clone();
+        let cb = listener(env, &on_partial)?;
+        let s = StreamingSession::start(opts, cb)?;
+        Ok(Box::into_raw(Box::new(Session { cancel, inner: Mutex::new(Some(s)) })) as jlong)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeWrite<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+    pcm: JByteArray<'l>,
+    offset: jint,
+    length: jint,
+    blocking: jboolean,
+) -> jboolean {
+    run(&mut env, JNI_FALSE, |env| {
+        let data = bytes(env, &pcm, offset, length)?;
+        let session = unsafe { session(handle)? };
+        let mut inner = session.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let s = inner.as_mut().ok_or_else(|| Failure::Argument("session already finished".into()))?;
+        let queued = if blocking != JNI_FALSE {
+            s.write(&data)?;
+            true
+        } else {
+            s.try_write(&data)?
+        };
+        Ok(if queued { JNI_TRUE } else { JNI_FALSE })
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFinish<'l>(mut env: JNIEnv<'l>, _: JClass<'l>, handle: jlong) -> jstring {
+    run(&mut env, std::ptr::null_mut(), |env| {
+        let session = unsafe { session(handle)? };
+        // Take the session out so cancel() never waits for this lock.
+        let taken = session.inner.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let s = taken.ok_or_else(|| Failure::Argument("session already finished".into()))?;
+        let result = s.finish()?;
+        Ok(env.new_string(result.text)?.into_raw())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeCancel<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) {
+    if let Some(s) = unsafe { (handle as *const Session).as_ref() } {
+        s.cancel.cancel();
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFree<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) {
+    if handle != 0 {
+        let s = unsafe { Box::from_raw(handle as *mut Session) };
+        s.cancel.cancel();
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(s)));
+    }
+}

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Everything that can be verified on a Linux machine. Run before each push.
+#   scripts/ci-local.sh          offline only
+#   scripts/ci-local.sh --live   also the live checks (sends the public JFK
+#                                fixture to Google)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+live=${1:-}
+step() { printf '\n== %s\n' "$*"; }
+
+step "offline tests (debug)"
+cargo test --workspace --quiet
+
+step "release build"
+cargo build --release --workspace --quiet
+
+step "CLI offline"
+out=$(target/release/gtscribe decode tests/fixtures/public-jfk-response.bin 2>/dev/null)
+grep -q 'ask what you can do for your country' <<<"$out"
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+target/release/gtscribe build-request tests/fixtures/public-jfk.pcm "$tmp/req.bin"
+[ "$(stat -c %s "$tmp/req.bin")" = 353897 ]
+
+step "C header compiles as C and C++"
+gcc -std=c99 -Wall -Wextra -Werror -pedantic -fsyntax-only -x c crates/gtscribe-ffi/include/gtscribe.h
+g++ -Wall -Wextra -Werror -fsyntax-only -x c++ crates/gtscribe-ffi/include/gtscribe.h
+
+step "C test builds (shared and static)"
+gcc -O2 -Wall -Wextra -Werror -Icrates/gtscribe-ffi/include bindings/c/live_test.c \
+  -Ltarget/release -lgtscribe -Wl,-rpath,"$PWD/target/release" -o "$tmp/c_live"
+gcc -O2 -Icrates/gtscribe-ffi/include bindings/c/live_test.c target/release/libgtscribe.a \
+  -lpthread -ldl -lm -o "$tmp/c_live_static"
+
+if [ "$live" = "--live" ]; then
+  step "live: core"
+  GTSCRIBE_LIVE=1 cargo test -p gtscribe-core --test live --quiet -- --test-threads=1
+  step "live: CLI"
+  target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --no-partials | grep -q 'for your country'
+  target/release/gtscribe transcribe - --no-partials < tests/fixtures/public-jfk.pcm | grep -q 'for your country'
+  step "live: C (shared, static)"
+  "$tmp/c_live" tests/fixtures/public-jfk.pcm | tail -1
+  "$tmp/c_live_static" tests/fixtures/public-jfk.pcm | tail -1
+  step "live: Python"
+  GTSCRIBE_LIB="$PWD/target/release/libgtscribe.so" python3 bindings/python/test_live.py 2>&1 | tail -3
+fi
+printf '\nALL CHECKS PASSED\n'

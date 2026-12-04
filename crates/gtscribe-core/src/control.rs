@@ -109,24 +109,6 @@ impl Control {
         Ok(())
     }
 
-    /// Replace a low-level error with the cancel/deadline error that caused it.
-    pub fn fix(&self, e: Error) -> Error {
-        let (abort, finished) = {
-            let st = self.0.state.lock().unwrap();
-            (st.abort, st.finished)
-        };
-        if let Some(a) = abort {
-            return a.error();
-        }
-        if finished {
-            return e;
-        }
-        match self.check() {
-            Err(c) => c,
-            Ok(()) => e,
-        }
-    }
-
     pub fn is_finished(&self) -> bool {
         self.0.state.lock().unwrap().finished
     }
@@ -164,6 +146,22 @@ impl Control {
         }
     }
 
+    /// The cancel/deadline error, if one has stopped the session.
+    pub fn aborted(&self) -> Option<Error> {
+        if let Some(a) = self.0.state.lock().unwrap().abort {
+            return Some(a.error());
+        }
+        self.check().err()
+    }
+
+    /// Shut down the sockets of one attempt without ending the session.
+    pub fn close_sockets(&self) {
+        let mut st = self.0.state.lock().unwrap();
+        for s in st.sockets.drain(..) {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+    }
+
     /// Mark the session over and unblock any thread still reading a socket.
     pub fn finish(&self) {
         let mut st = self.0.state.lock().unwrap();
@@ -179,11 +177,17 @@ impl Control {
 pub(crate) struct Emitter<'a> {
     control: Control,
     cb: Mutex<(Box<dyn FnMut(&str) + Send + 'a>, Option<String>)>,
+    emitted: AtomicBool,
 }
 
 impl<'a> Emitter<'a> {
     pub fn new(control: Control, f: Box<dyn FnMut(&str) + Send + 'a>) -> Self {
-        Emitter { control, cb: Mutex::new((f, None)) }
+        Emitter { control, cb: Mutex::new((f, None)), emitted: AtomicBool::new(false) }
+    }
+
+    /// True once the callback has been given anything.
+    pub fn emitted(&self) -> bool {
+        self.emitted.load(Ordering::SeqCst)
     }
 
     pub fn emit(&self, text: &str) -> Result<()> {
@@ -196,6 +200,7 @@ impl<'a> Emitter<'a> {
             return Ok(());
         }
         // A panicking callback must not unwind through the session threads.
+        self.emitted.store(true, Ordering::SeqCst);
         let f = &mut cb.0;
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(text))).is_err() {
             return Err(Error::Callback);

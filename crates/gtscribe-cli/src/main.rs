@@ -216,10 +216,15 @@ fn transcribe(args: &[String]) -> ExitCode {
 fn bench(args: &[String]) -> ExitCode {
     use std::sync::{Arc, Mutex};
     let (mut pos, mut jobs, mut paced, mut timeout) = (Vec::new(), 4usize, false, 120.0f64);
+    let mut retries = 2u32;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--paced" => paced = true,
+            "--retries" => match it.next().and_then(|v| v.parse().ok()) {
+                Some(n) => retries = n,
+                None => return usage_error("--retries needs a number"),
+            },
             "--jobs" => match it.next().and_then(|v| v.parse().ok()) {
                 Some(n) if n >= 1 => jobs = n,
                 _ => return usage_error("--jobs needs a positive integer"),
@@ -269,7 +274,7 @@ fn bench(args: &[String]) -> ExitCode {
                 if cancel.is_cancelled() {
                     return;
                 }
-                let options = Options { timeout: Some(Duration::from_secs_f64(timeout)), cancel: cancel.clone(), ..Options::default() };
+                let options = Options { timeout: Some(Duration::from_secs_f64(timeout)), cancel: cancel.clone(), retries, ..Options::default() };
                 let start = Instant::now();
                 let mut first = None;
                 let mut partials = 0u32;

@@ -1,0 +1,88 @@
+# Live verification on the platforms that cannot be run on the Linux dev
+# machine. Manual trigger only, to keep Actions minutes under control:
+#   gh workflow run platforms.yml            (or the "Run workflow" button)
+name: platforms
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Run the Windows job
+        type: boolean
+        default: true
+      android:
+        description: Run the Android emulator job
+        type: boolean
+        default: true
+
+jobs:
+  windows:
+    if: ${{ inputs.windows }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Offline tests
+        run: cargo test --workspace
+      - name: Build release
+        run: cargo build --release --workspace
+      - name: Live - core (direct connection, no proxy)
+        run: cargo test -p gtscribe-core --test live -- --nocapture --test-threads=1
+        env:
+          GTSCRIBE_LIVE: "1"
+      - name: Live - CLI file and stdin
+        shell: bash
+        run: |
+          target/release/gtscribe.exe transcribe tests/fixtures/public-jfk.pcm --times | tee out.json
+          grep -q 'ask what you can do for your country' out.json
+          target/release/gtscribe.exe transcribe - --no-partials < tests/fixtures/public-jfk.pcm | grep -q 'for your country'
+      - name: Live - Python binding
+        shell: bash
+        run: GTSCRIBE_LIB="$PWD/target/release/gtscribe.dll" python bindings/python/test_live.py
+      - name: Live - C API
+        shell: bash
+        run: |
+          gcc -O2 -Wall -Icrates/gtscribe-ffi/include bindings/c/live_test.c target/release/gtscribe.dll -o c_live.exe
+          cp target/release/gtscribe.dll .
+          ./c_live.exe tests/fixtures/public-jfk.pcm
+
+  android:
+    if: ${{ inputs.android }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build for Android x86_64
+        run: |
+          rustup target add x86_64-linux-android
+          TC="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_x86_64_linux_android="$TC/x86_64-linux-android24-clang"
+          export AR_x86_64_linux_android="$TC/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TC/x86_64-linux-android24-clang"
+          cargo build --release -p gtscribe-cli -p gtscribe-ffi --target x86_64-linux-android
+          cargo test --release -p gtscribe-core --test live --target x86_64-linux-android --no-run 2>&1 | tee build.log
+          cp "$(grep -o 'target/x86_64-linux-android/release/deps/live-[0-9a-f]*' build.log | head -1)" live-tests
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Live on the Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb push target/x86_64-linux-android/release/gtscribe /data/local/tmp/gtscribe
+            adb push live-tests /data/local/tmp/live-tests
+            adb shell mkdir -p /data/local/tmp/tests/fixtures
+            adb push tests/fixtures/public-jfk.pcm /data/local/tmp/tests/fixtures/public-jfk.pcm
+            adb shell chmod 755 /data/local/tmp/gtscribe /data/local/tmp/live-tests
+            adb shell getprop ro.build.version.release
+            adb shell "/data/local/tmp/gtscribe transcribe /data/local/tmp/tests/fixtures/public-jfk.pcm --paced --times" | tee android.json
+            grep -q 'ask what you can do for your country' android.json
+            adb shell "cat /data/local/tmp/tests/fixtures/public-jfk.pcm | /data/local/tmp/gtscribe transcribe - --no-partials" | grep -q 'for your country'
+            adb shell "GTSCRIBE_LIVE=1 GTSCRIBE_FIXTURE=/data/local/tmp/tests/fixtures/public-jfk.pcm /data/local/tmp/live-tests --nocapture --test-threads=1" | tee android-tests.log
+            grep -q 'test result: ok. 6 passed' android-tests.log

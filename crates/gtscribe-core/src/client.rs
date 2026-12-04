@@ -49,6 +49,10 @@ pub struct Options {
     pub startup_timeout: Duration,
     /// Wait for `/down` completion after an empty `/up` response (reference: 22 s).
     pub completion_timeout: Duration,
+    /// How many times to start over with a fresh session when the connection
+    /// is dropped before any result was delivered. Audio already sent is
+    /// replayed, so nothing is lost or duplicated. Default 2; 0 disables.
+    pub retries: u32,
     pub endpoint: Endpoint,
 }
 
@@ -62,6 +66,7 @@ impl Default for Options {
             read_timeout: Duration::from_secs(18),
             startup_timeout: Duration::from_secs(10),
             completion_timeout: Duration::from_secs(22),
+            retries: 2,
             endpoint: Endpoint::default(),
         }
     }
@@ -168,6 +173,46 @@ impl PcmSource for ChannelSource {
     }
 }
 
+/// Keep the audio handed to the network until results start arriving, so a
+/// session dropped at startup can be replayed on a fresh connection.
+const REPLAY_LIMIT: usize = 60 * BYTES_PER_SECOND as usize;
+
+#[derive(Default)]
+struct Replay {
+    chunks: Vec<Vec<u8>>,
+    bytes: usize,
+    next: usize,
+    overflowed: bool,
+}
+
+struct ReplaySource<'a> {
+    inner: &'a mut dyn PcmSource,
+    replay: &'a mut Replay,
+}
+
+impl PcmSource for ReplaySource<'_> {
+    fn next_chunk(&mut self, control: &Control) -> Result<Option<Vec<u8>>> {
+        let r = &mut *self.replay;
+        if r.next < r.chunks.len() {
+            r.next += 1;
+            return Ok(Some(r.chunks[r.next - 1].clone()));
+        }
+        let chunk = self.inner.next_chunk(control)?;
+        if let Some(c) = &chunk {
+            if !r.overflowed && r.bytes + c.len() <= REPLAY_LIMIT {
+                r.bytes += c.len();
+                r.chunks.push(c.clone());
+                r.next = r.chunks.len();
+            } else {
+                r.overflowed = true;
+                r.chunks = Vec::new();
+                r.next = 0;
+            }
+        }
+        Ok(chunk)
+    }
+}
+
 /// Build the complete `/up` body for `source` (offline; for inspection/tests).
 pub fn build_request<R: Read>(source: R, request_id: &str) -> Result<Vec<u8>> {
     let control = Control::new(CancelToken::new(), None);
@@ -209,13 +254,15 @@ fn download(
     wire::read_results(&mut conn.body(&head), &mut |t| emitter.emit(t))
 }
 
-fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, control: &Control) -> Result<()> {
+/// `replayed` bytes are audio being re-sent after a retry: they go out at
+/// once and pacing resumes after them.
+fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, replayed: u64, control: &Control) -> Result<()> {
     conn.send_chunk(&wire::upload_prefix(&new_request_id()?))?;
     let start = Instant::now();
     let mut sent: u64 = 0;
     let pace = |sent: u64| -> Result<()> {
-        if paced {
-            let due = start + Duration::from_micros(sent * 1_000_000 / BYTES_PER_SECOND);
+        if paced && sent > replayed {
+            let due = start + Duration::from_micros((sent - replayed) * 1_000_000 / BYTES_PER_SECOND);
             control.wait(due.saturating_duration_since(Instant::now()))?;
         }
         Ok(())
@@ -231,105 +278,190 @@ fn upload(conn: &mut Conn, source: &mut dyn PcmSource, paced: bool, control: &Co
     conn.send(b"0\r\n\r\n")
 }
 
+/// Where an attempt failed, which decides whether starting over is safe.
+enum Failed {
+    /// The audio source or the caller (bad PCM, cancel, deadline, ...).
+    Local(Error),
+    /// The network or the server.
+    Remote(Error),
+}
+
+fn dropped(e: &Error) -> bool {
+    match e {
+        Error::Io(e) => matches!(
+            e.kind(),
+            io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::BrokenPipe
+                | io::ErrorKind::UnexpectedEof
+        ),
+        Error::Protocol(m) => m.contains("connection closed before HTTP response") || m.contains("EOF before completion"),
+        _ => false,
+    }
+}
+
 fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<dyn FnMut(&str) + Send + '_>) -> Result<Transcript> {
     if opts.timeout.is_some_and(|t| t.is_zero()) {
         return Err(Error::protocol("timeout must be positive"));
     }
     let control = Control::new(opts.cancel.clone(), opts.timeout);
     control.check()?;
-    let pair = hex(&uuid_v4()?);
     let emitter = Emitter::new(control.clone(), on_partial);
+    let mut replay = Replay::default();
+    let mut attempt = 0;
+    let result = loop {
+        let replayed = replay.bytes as u64;
+        replay.next = 0;
+        let mut src = ReplaySource { inner: source, replay: &mut replay };
+        match attempt_once(&mut src, paced, replayed, opts, &control, &emitter, attempt == 0) {
+            Ok(t) => break Ok(t),
+            Err(Failed::Local(e)) => break Err(e),
+            Err(Failed::Remote(e)) => {
+                if let Some(abort) = control.aborted() {
+                    break Err(abort);
+                }
+                // Starting over is safe only if the app has seen nothing yet
+                // and every byte sent so far can be sent again.
+                let safe = dropped(&e) && !emitter.emitted() && !replay.overflowed && control.check().is_ok();
+                if !safe || attempt >= opts.retries {
+                    break Err(e);
+                }
+                attempt += 1;
+                if let Err(e) = control.wait(Duration::from_millis(100 * u64::from(attempt))) {
+                    break Err(e);
+                }
+            }
+        }
+    };
+    control.finish();
+    result
+}
+
+fn attempt_once(
+    source: &mut dyn PcmSource,
+    paced: bool,
+    replayed: u64,
+    opts: &Options,
+    control: &Control,
+    emitter: &Emitter<'_>,
+    first: bool,
+) -> std::result::Result<Transcript, Failed> {
+    let pair = hex(&uuid_v4().map_err(Failed::Local)?);
     let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
+    // Cancel and deadline always win over whatever low-level error they caused.
+    let remote = |e: Error| match control.aborted() {
+        Some(a) => Failed::Local(a),
+        None => Failed::Remote(e),
+    };
 
     std::thread::scope(|scope| {
         let (sent_tx, sent_rx) = mpsc::channel::<()>();
         let (result_tx, result_rx) = mpsc::channel::<Result<String>>();
         {
-            let (control, emitter, pair) = (&control, &emitter, pair.as_str());
+            let pair = pair.as_str();
             scope.spawn(move || {
-                let r = download(opts, control, emitter, pair, sent_tx).map_err(|e| control.fix(e.on_route("down")));
+                let r = download(opts, control, emitter, pair, sent_tx).map_err(|e| e.on_route("down"));
                 let _ = result_tx.send(r);
             });
         }
-        let mut body = || -> Result<Transcript> {
-            control.start()?;
+        let mut body = || -> std::result::Result<Transcript, Failed> {
+            if first {
+                control.start().map_err(Failed::Local)?;
+            }
             let started = Instant::now();
             loop {
                 match sent_rx.recv_timeout(POLL) {
                     Ok(()) => break,
                     Err(RecvTimeoutError::Timeout) => {
-                        control.check()?;
+                        control.check().map_err(Failed::Local)?;
                         if started.elapsed() >= opts.startup_timeout {
-                            return Err(Error::Timeout("download request startup exceeded its limit".into()));
+                            return Err(remote(Error::Timeout("download request startup exceeded its limit".into())));
                         }
                     }
                     // The download thread failed before its request was sent.
                     Err(RecvTimeoutError::Disconnected) => {
-                        return Err(match result_rx.recv() {
+                        return Err(remote(match result_rx.recv() {
                             Ok(Err(e)) => e,
                             _ => Error::protocol("download request could not be sent"),
-                        });
+                        }));
                     }
                 }
             }
             // A download error after request transmission need not invalidate upload.
-            control.check()?;
-            let up = |e: Error| e.on_route("up");
-            let mut conn = Conn::open(&opts.endpoint, &opts.proxy, &control, &t).map_err(up)?;
-            conn.send(request_head("up", &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(|e| up(e.into()))?;
-            let uploaded = upload(&mut conn, source, paced, &control);
+            control.check().map_err(Failed::Local)?;
+            let up = |e: Error| remote(e.on_route("up"));
+            let mut conn = Conn::open(&opts.endpoint, &opts.proxy, control, &t).map_err(up)?;
+            conn.send(request_head("up", &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(up)?;
+            let mut source_failed = false;
+            let mut tracked = Tracked { inner: source, failed: &mut source_failed };
+            let uploaded = upload(&mut conn, &mut tracked, paced, replayed, control);
             let head = match uploaded {
                 Ok(()) => conn.read_head().map_err(up)?,
+                Err(e) if source_failed => return Err(Failed::Local(e)),
                 // The server may have answered early (for example 4xx) and
                 // closed; prefer reporting its status over the write error.
                 Err(e @ Error::Io(_)) => match conn.read_head() {
                     Ok(h) if h.status != 200 => h,
                     _ => return Err(up(e)),
                 },
-                Err(e) => return Err(e),
+                Err(e) => return Err(up(e)),
             };
             if head.status != 200 {
-                return Err(Error::Http { route: "up", status: head.status });
+                return Err(remote(Error::Http { route: "up", status: head.status }));
             }
             let mut body = conn.body(&head);
-            let mut first = [0u8; 1];
+            let mut first_byte = [0u8; 1];
             let n = loop {
-                match body.read(&mut first) {
+                match body.read(&mut first_byte) {
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                    r => break r?,
+                    r => break r.map_err(|e| up(e.into()))?,
                 }
             };
             if n == 1 {
-                let mut src = io::Cursor::new(first).chain(body);
+                let mut src = io::Cursor::new(first_byte).chain(body);
                 let text = wire::read_results(&mut src, &mut |t| emitter.emit(t)).map_err(up)?;
-                control.check()?;
+                control.check().map_err(Failed::Local)?;
                 return Ok(Transcript { text, channel: Channel::Up });
             }
             let waiting = Instant::now();
             loop {
                 match result_rx.recv_timeout(POLL) {
                     Ok(r) => {
-                        let text = r?;
-                        control.check()?;
+                        let text = r.map_err(remote)?;
+                        control.check().map_err(Failed::Local)?;
                         return Ok(Transcript { text, channel: Channel::Down });
                     }
                     Err(RecvTimeoutError::Timeout) => {
-                        control.check()?;
+                        control.check().map_err(Failed::Local)?;
                         if waiting.elapsed() >= opts.completion_timeout {
-                            return Err(Error::Timeout("download completion exceeded its limit".into()));
+                            return Err(remote(Error::Timeout("download completion exceeded its limit".into())));
                         }
                     }
                     Err(RecvTimeoutError::Disconnected) => {
-                        return Err(Error::protocol("download thread ended without a result"));
+                        return Err(remote(Error::protocol("download thread ended without a result")));
                     }
                 }
             }
         };
-        let result = body().map_err(|e| control.fix(e));
-        // Interrupt outstanding network reads before the scope joins the worker.
-        control.finish();
+        let result = body();
+        // Interrupt this attempt's network reads before the scope joins the worker.
+        control.close_sockets();
         result
     })
+}
+
+/// Notes whether an upload error came from the audio source rather than the network.
+struct Tracked<'a> {
+    inner: &'a mut dyn PcmSource,
+    failed: &'a mut bool,
+}
+
+impl PcmSource for Tracked<'_> {
+    fn next_chunk(&mut self, control: &Control) -> Result<Option<Vec<u8>>> {
+        let r = self.inner.next_chunk(control);
+        *self.failed = r.is_err();
+        r
+    }
 }
 
 /// Recognize speech from a blocking PCM reader (file, pipe, socket).

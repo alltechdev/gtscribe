@@ -162,6 +162,26 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Finish with no audio at all | E `finish_with_no_audio` |
 | [x] | Write after the session ended returns the real error | E `queue_full_backpressure_and_cancel_of_blocked_write` |
 
+### Automatic retry (connection dropped before any result)
+
+Measured live: about 5–15 % of sessions that upload a whole file at full
+speed are closed by the far side on `/up` within 0.5 s, before any response.
+Holding the upload until `/down` answers was tried and rejected (`/down` only
+answers once audio arrives; it added ~2 s and fixed nothing). The fix is a
+fresh session that replays the audio, allowed only while nothing has been
+delivered to the app.
+
+| | Case | Test |
+|---|---|---|
+| [x] | Dropped once or twice at startup: retried with a new pair, full audio, no duplication | E `dropped_startup_is_retried_with_a_fresh_pair_and_full_audio` |
+| [x] | `retries: 0` disables; attempts are bounded | E `retries_can_be_disabled_and_are_bounded` |
+| [x] | Never retried after a partial reached the app | E `no_retry_once_a_partial_was_delivered` |
+| [x] | Never retried for HTTP errors or bad audio; deadline wins over endless drops | E `no_retry_for_http_errors_bad_audio_or_cancel` |
+| [x] | Streaming session replays already-written audio | E `streaming_session_replays_audio_after_a_dropped_start` |
+| [x] | Paced upload resumes pacing after the replayed part | E `paced_retry_resumes_pacing_after_the_replayed_audio` |
+| [ ] | Live: failure rate over a few hundred fast clips with retry on vs off | |
+| [ ] | Live: do paced (real-time) sessions ever see this drop? | |
+
 ### Live behaviour against Google
 
 | | Case | Test |
@@ -169,7 +189,6 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Paced file, exact transcript, partials | L `live_paced_file` (11.5 s, 24 partials) |
 | [x] | Unpaced file | L `live_unpaced_file` (2.5 s) |
 | [x] | Two seconds of digital silence completes with empty text | L `live_silence_completes_with_empty_text` |
-| [ ] | Connection dropped by the far side before any response (seen in 6 of 120 fast back-to-back clips): diagnose and handle | |
 | [ ] | No audio at all (header + end marker only) | |
 | [ ] | Very short audio (100 ms, 300 ms) | |
 | [ ] | Audio longer than 30 s and longer than 60 s on the continuous path | |
@@ -250,7 +269,8 @@ Verified live on Linux with the release binary, 2026-12-04:
       never sends audio (exit 1 after 2 s)
 - [x] Ctrl-C during a live session exits 130
 - [x] Missing file, odd-length PCM (exit 1), bad arguments (exit 2)
-- [~] `bench` (many clips, timings, JSONL) — written, first corpus run pending
+- [x] `bench` (many clips in parallel, timings, JSONL) — several hundred
+      LibriSpeech clips run live
 - [ ] Live via CLI on Windows
 
 ## 7. Bindings
@@ -263,9 +283,15 @@ Verified live on Linux with the release binary, 2026-12-04:
       (`bindings/python/test_live.py`: 10 tests incl. real-time session,
       cancel from another thread, callback exception, 4 parallel sessions)
 - [ ] Python live on Windows
-- [ ] Kotlin/JVM (JNA over the C ABI) — live on desktop JVM
-- [ ] Kotlin/Android (same wrapper), AAR for arm64/armv7/x86_64 — live in an
-      Android emulator and on a real phone
+- [x] Java/Kotlin binding over JNI (`gtscribe_jni`, no Java dependencies) —
+      live on a desktop JVM with `-Xcheck:jni` (`bindings/java/LiveTest.java`:
+      20 checks incl. real-time session, cancel from another thread during
+      finish, listener exception, 4 parallel recognitions; Linux, 2026-12-04)
+- [~] Android native builds for arm64-v8a, armeabi-v7a, x86_64 (compile and
+      link with NDK r27c; about 2 MB each) — not yet run on Android
+- [ ] Android: live in an emulator (workflow `platforms.yml`, manual trigger)
+- [ ] Android: AAR with the Java classes + `jniLibs`, sample app, live on a
+      real phone
 - [ ] C# / .NET wrapper over the C ABI — live on Windows
 
 ## 8. Web
@@ -284,10 +310,11 @@ so the web path is a relay built from the same core.
 
 ## 9. CI
 
-- [ ] `scripts/ci-local.sh`: everything that can run on the Linux machine,
-      run before each push
-- [ ] GitHub Actions, used sparingly: only what cannot run locally (Windows,
-      Android emulator)
+- [~] `scripts/ci-local.sh [--live]`: everything that can run on the Linux
+      machine (written; first full run pending)
+- [~] GitHub Actions `platforms.yml`, manual trigger only, for what cannot
+      run locally: Windows (offline + live core/CLI/Python/C) and the Android
+      emulator (live CLI + live test binary). Written, never run yet.
 
 ## 10. Handling changes to the undocumented API
 
