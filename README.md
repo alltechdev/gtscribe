@@ -2,7 +2,7 @@
 
 Fast speech-to-text through Google's paired voice-search endpoints. Rust core,
 live partial results, no API key or account. Plugs into Android, Linux and
-Windows through a C library, JNI, Python, or the command line.
+Windows through a C library, JNI, or the command line.
 
 > Undocumented Google endpoints: they can change without notice. Audio is sent
 > to Google. What is verified, and how, is in **[ROADMAP.md](ROADMAP.md)**.
@@ -40,12 +40,6 @@ try (Gtscribe.Session s = new Gtscribe.Session(text -> show(text))) {
     s.write(buffer, 0, n);
     String text = s.finish();
 }
-```
-
-**Python** — `bindings/python/gtscribe.py`, one file, no dependencies
-
-```python
-text = gtscribe.recognize(pcm_bytes, on_partial=print)
 ```
 
 **C** — `crates/gtscribe-ffi/include/gtscribe.h`

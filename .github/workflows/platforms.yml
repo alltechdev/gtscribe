@@ -36,9 +36,6 @@ jobs:
           target/release/gtscribe.exe transcribe tests/fixtures/public-jfk.pcm --times | tee out.json
           grep -q 'ask what you can do for your country' out.json
           target/release/gtscribe.exe transcribe - --no-partials < tests/fixtures/public-jfk.pcm | grep -q 'for your country'
-      - name: Live - Python binding
-        shell: bash
-        run: GTSCRIBE_LIB="$PWD/target/release/gtscribe.dll" python bindings/python/test_live.py
       - name: Live - C API
         shell: bash
         run: |

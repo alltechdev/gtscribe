@@ -1,4 +1,4 @@
-//! Offline protocol tests, ported from the Python reference suite.
+//! Offline protocol tests: encoding vectors, decoding rules and limits.
 
 use gtscribe_core::wire::*;
 use gtscribe_core::Error;

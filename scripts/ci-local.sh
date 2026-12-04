@@ -40,7 +40,5 @@ if [ "$live" = "--live" ]; then
   step "live: C (shared, static)"
   "$tmp/c_live" tests/fixtures/public-jfk.pcm | tail -1
   "$tmp/c_live_static" tests/fixtures/public-jfk.pcm | tail -1
-  step "live: Python"
-  GTSCRIBE_LIB="$PWD/target/release/libgtscribe.so" python3 bindings/python/test_live.py 2>&1 | tail -3
 fi
 printf '\nALL CHECKS PASSED\n'

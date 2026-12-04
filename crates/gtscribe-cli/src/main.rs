@@ -3,6 +3,8 @@
 //! Partial records go to stderr and the final record to stdout, one JSON
 //! object per line. Exit status: 0 success, 1 error, 130 cancelled.
 
+mod score;
+
 use gtscribe_core::{wire, CancelToken, Error, Options, StreamingSession, Transcript};
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -25,6 +27,9 @@ usage:
       Transcribe many PCM files live and record text and timings.
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
       to the manifest. One JSON line per clip is appended to the results.
+      --retries N    automatic retries per clip (default 2)
+  gtscribe score <manifest.tsv> <results.jsonl> [--by speaker|length|tag] [--worst N] [--confusions N]
+      Word error rate of bench results against the manifest's third column.
 ";
 
 fn json_str(s: &str) -> String {
@@ -330,6 +335,35 @@ fn main() -> ExitCode {
         Some("build-request") if args.len() == 3 => build_request(&args[1], &args[2]),
         Some("transcribe") => transcribe(&args[1..]),
         Some("bench") => bench(&args[1..]),
+        Some("score") => {
+            let mut a = score::ScoreArgs { manifest: String::new(), results: String::new(), by: None, worst: 0, confusions: 0 };
+            let mut pos = Vec::new();
+            let mut it = args[1..].iter();
+            while let Some(arg) = it.next() {
+                match arg.as_str() {
+                    "--by" => a.by = it.next().cloned(),
+                    "--worst" => a.worst = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+                    "--confusions" => a.confusions = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+                    s if s.starts_with("--") => return usage_error(&format!("unknown option {s}")),
+                    s => pos.push(s.to_owned()),
+                }
+            }
+            if pos.len() != 2 {
+                return usage_error("score needs a manifest and a results file");
+            }
+            a.manifest = pos.remove(0);
+            a.results = pos.remove(0);
+            match score::score(&a) {
+                Ok(report) => {
+                    print!("{report}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
         Some("-h" | "--help" | "help") => {
             print!("{USAGE}");
             ExitCode::SUCCESS

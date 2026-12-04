@@ -45,8 +45,8 @@ to 22 seconds for download completion **after** an empty upload response. These
 are client choices, not provider duration limits.
 
 The original Java upload sets HTTP chunk size 1,024 and flushes after each audio
-frame. Python emits HTTP chunks around yielded byte strings instead. Both use
-the same application framing and the new Python live test succeeded. HTTP
+frame. This client sends one HTTP chunk per application frame instead. Both use
+the same application framing, and live tests succeed. HTTP
 chunk boundaries do not define protobuf frame boundaries. HTTP libraries must
 remove HTTP chunk encoding before passing response bytes to the S3 decoder.
 
@@ -150,7 +150,7 @@ names such as “automatic punctuation” or “grammar correction.”
 
 With the exact strings above and a 36-character dashed UUID, the header has
 **225 bytes**, so its frame prefix is `00 00 00 e1`. The implementation is
-[`header()` in google_s3.py](google_s3.py).
+`header()` in `crates/gtscribe-core/src/wire.rs`.
 
 ### Audio messages
 
@@ -300,8 +300,6 @@ modify a different field after focus changes. Do not automatically retry a
 partially streamed request and append its second transcript: that can duplicate
 text. A retry is a new pair and a new recognition session.
 
-The Python transport does not recreate the keyboard's editor selection guards,
-local fallback model, VAD, UI, automatic two-second silence stop, or hard memory
-wiping. The CLI now offers optional local text processing, plus cancellation and
-an overall deadline, described in [improvements.md](improvements.md). These are
+This client does not recreate the keyboard's editor selection guards, local
+fallback model, VAD, UI, or automatic two-second silence stop. Those are
 application features; the Google wire fields above are unchanged.

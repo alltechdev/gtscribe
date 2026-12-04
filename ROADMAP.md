@@ -9,6 +9,10 @@ macOS and iOS are deferred (section 11); nothing in the design excludes them.
 
 ## Rules for this file
 
+- The project is Rust only. No other language is used for the engine,
+  tools or tests; the Java and C files exist solely as the binding surface
+  for those platforms and their tests.
+
 - An item is ticked only after it has been **run for real** and passed.
   Anything that talks to Google is ticked only after a live run on that
   platform. Compiling is not verification.
@@ -194,7 +198,7 @@ delivered to the app.
 | [ ] | Very short audio (100 ms, 300 ms) | |
 | [ ] | Audio longer than 30 s and longer than 60 s on the continuous path | |
 | [ ] | Long silence in the middle of speech | |
-| [x] | Several sessions in parallel | Python `test_parallel_sessions` (4 at once) |
+| [x] | Several sessions in parallel | Java `LiveTest` (4 at once); `bench` runs 8 at once |
 | [ ] | Many sessions back to back (rate limiting behaviour) | |
 | [ ] | Slow network (throttled upload) | |
 | [ ] | Connection dropped mid-session | |
@@ -287,10 +291,6 @@ Verified live on Linux with the release binary, 2026-12-04:
       (`bindings/c/live_test.c`: 13 checks incl. one-shot, session, deadline,
       cancel, NULL/odd/bad-proxy errors; 2026-12-04)
 - [ ] C ABI live on Windows
-- [x] Python binding (single file, ctypes, no dependencies) — live on Linux
-      (`bindings/python/test_live.py`: 10 tests incl. real-time session,
-      cancel from another thread, callback exception, 4 parallel sessions)
-- [ ] Python live on Windows
 - [x] Java/Kotlin binding over JNI (`gtscribe_jni`, no Java dependencies) —
       live on a desktop JVM with `-Xcheck:jni` (`bindings/java/LiveTest.java`:
       20 checks incl. real-time session, cancel from another thread during
@@ -323,7 +323,7 @@ so the web path is a relay built from the same core.
 - [~] `scripts/ci-local.sh --live`: each live step has passed on its own;
       not yet run end to end through the script
 - [~] GitHub Actions `platforms.yml`, manual trigger only, for what cannot
-      run locally: Windows (offline + live core/CLI/Python/C) and the Android
+      run locally: Windows (offline + live core/CLI/C) and the Android
       emulator (live CLI + live test binary). Written, never run yet.
 
 ## 10. Handling changes to the undocumented API
@@ -346,7 +346,7 @@ quickly, capture evidence, and make most fixes shippable as data.
 
 ## 11. Deferred
 
-- [ ] macOS: CLI, C ABI, Python, Swift bindings, live
+- [ ] macOS: CLI, C ABI, Swift bindings, live
 - [ ] iOS: XCFramework + Swift package, live in simulator
 - [ ] Microphone capture helper (optional `cpal` feature)
-- [ ] Packaging: crates.io, Maven/AAR, Swift Package, PyPI wheels
+- [ ] Packaging: crates.io, Maven/AAR, Swift Package
