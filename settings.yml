@@ -1,0 +1,8 @@
+relay_url:
+  default: ""
+  description: "WebSocket address of your gtscribe-server, for example wss://forum.example/gtscribe/ws. The dictation button is hidden while this is empty."
+allowed_groups:
+  type: list
+  list_type: group
+  default: ""
+  description: "Groups that see the dictation button. Empty means every logged-in user."
