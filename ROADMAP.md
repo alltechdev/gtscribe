@@ -66,7 +66,13 @@ using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
       `bench --segments`, relay final record `confidence` (relay test
       `final_record_carries_the_confidence_when_the_service_gives_one`),
       browser client `onFinal`
-- [ ] Segments and confidence in the C, Java and .NET interfaces
+- [x] Segments and confidence in C (`gts_recognize_details`,
+      `gts_session_finish_details`) and Java (`recognizeDetails`,
+      `Session.finishDetails`) as one JSON object
+      (`Transcript::to_json`): checks in both live test programs pass on
+      Linux (W `result_as_json` for the format)
+- [~] The same in .NET (`RecognizeDetails`, `FinishDetails`): written, first
+      Windows run pending
 - [ ] Stability of partial results (the service marks the settled part of
       each draft) passed on to applications
 
