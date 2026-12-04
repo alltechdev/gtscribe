@@ -111,6 +111,24 @@ fn text_fields(raw: &str, mode: TextMode, identifier: bool, grammar: bool) -> St
     format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&gtscribe_text::format(raw, options)))
 }
 
+/// A file read as it is sent at speaking speed: pauses in it go to the
+/// live punctuator.
+struct PauseReader {
+    inner: File,
+    detector: gtscribe_core::PauseDetector,
+    live: std::sync::Arc<std::sync::Mutex<gtscribe_auto::LivePunctuator>>,
+}
+
+impl Read for PauseReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        for p in self.detector.push(&buf[..n]) {
+            self.live.lock().unwrap().pause(p.length.as_secs_f32());
+        }
+        Ok(n)
+    }
+}
+
 fn partial_line(fields: &str, t: Option<f64>) -> String {
     match t {
         Some(t) => format!("{{\"type\": \"partial\", \"t\": {t:.3}, {fields}}}"),
@@ -237,15 +255,23 @@ fn transcribe(args: &[String]) -> ExitCode {
     let start = Instant::now();
     // In auto mode partials get punctuation that settles instead of
     // flickering (gtscribe_auto::LivePunctuator).
-    let mut live = gtscribe_auto::LivePunctuator::new();
+    // Pauses in the audio, found as it is sent, help it place commas and
+    // sentence ends (gtscribe_core::PauseDetector); they need audio sent at
+    // speaking speed, so stdin or --paced.
+    let auto = mode == TextMode::Auto && !identifier;
+    let live = std::sync::Arc::new(std::sync::Mutex::new(gtscribe_auto::LivePunctuator::new()));
+    let pauses = auto && (paced || path == "-");
+    let partial_live = live.clone();
     let on_partial = move |text: &str| {
+        // The punctuator follows every partial, shown or not, so that
+        // pauses land on the right word.
+        let shown = auto.then(|| partial_live.lock().unwrap().partial(text));
         if partials {
             let t = times.then(|| start.elapsed().as_secs_f64());
             let mut err = io::stderr().lock();
-            let fields = if mode == TextMode::Auto && !identifier {
-                format!("\"raw_text\": {}, \"text\": {}", json_str(text), json_str(&live.partial(text)))
-            } else {
-                text_fields(text, mode, identifier, false)
+            let fields = match &shown {
+                Some(shown) => format!("\"raw_text\": {}, \"text\": {}", json_str(text), json_str(shown)),
+                None => text_fields(text, mode, identifier, false),
             };
             let _ = writeln!(err, "{}", partial_line(&fields, t));
         }
@@ -271,7 +297,9 @@ fn transcribe(args: &[String]) -> ExitCode {
         };
         let (done_tx, done_rx) = std::sync::mpsc::channel::<gtscribe_core::Result<()>>();
         let feeder = session.clone();
+        let feeder_live = live.clone();
         std::thread::spawn(move || {
+            let mut detector = gtscribe_core::PauseDetector::new();
             let mut stdin = io::stdin().lock();
             let mut buf = vec![0u8; 3200];
             let r = loop {
@@ -282,6 +310,11 @@ fn transcribe(args: &[String]) -> ExitCode {
                         let Some(s) = guard.as_mut() else { break Ok(()) };
                         if let Err(e) = s.write(&buf[..n]) {
                             break Err(e);
+                        }
+                        if pauses {
+                            for p in detector.push(&buf[..n]) {
+                                feeder_live.lock().unwrap().pause(p.length.as_secs_f32());
+                            }
                         }
                         // The speaker stopped: finish without waiting for
                         // the input to close.
@@ -318,6 +351,10 @@ fn transcribe(args: &[String]) -> ExitCode {
         }
     } else {
         match File::open(&path) {
+            Ok(f) if pauses => {
+                let reader = PauseReader { inner: f, detector: gtscribe_core::PauseDetector::new(), live: live.clone() };
+                gtscribe_core::recognize(reader, paced, &options, on_partial)
+            }
             Ok(f) => gtscribe_core::recognize(f, paced, &options, on_partial),
             Err(e) => Err(Error::Io(e)),
         }
@@ -331,11 +368,15 @@ fn transcribe(args: &[String]) -> ExitCode {
             let time = if times { format!("\"t\": {:.3}, ", start.elapsed().as_secs_f64()) } else { String::new() };
             // Only present when a fallback profile was needed.
             let used = if t.profile > 0 { format!("\"profile\": {}, ", t.profile) } else { String::new() };
-            println!(
-                "{{\"type\": \"final\", {time}{used}\"channel\": \"{}\", {}}}",
-                t.channel.as_str(),
+            // In auto mode the final text keeps the pauses heard.
+            let fields = if auto {
+                let text = live.lock().unwrap().finish(&t.text);
+                let text = if grammar { gtscribe_grammar::correct(&text).0 } else { text };
+                format!("\"raw_text\": {}, \"text\": {}", json_str(&t.text), json_str(&text))
+            } else {
                 text_fields(&t.text, mode, identifier, grammar)
-            );
+            };
+            println!("{{\"type\": \"final\", {time}{used}\"channel\": \"{}\", {fields}}}", t.channel.as_str());
             ExitCode::SUCCESS
         }
         Err(e) => fail(&e),

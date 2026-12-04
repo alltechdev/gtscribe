@@ -308,8 +308,9 @@ Must run on low-end phones and old desktops, so it is tiered:
       its time (`bench --partials`) and the audio level every 20 ms.
       `PauseDetector`, `LivePunctuator::pause` and fitted `PauseWeights`:
       on 200 held-out live utterances (run 47417318134) sentence end F1
-      70.5 → 81.0 %, comma F1 11.7 → 41.3 %, exact 22.5 → 27.5 %. Still to
-      do: run the detector in the CLI, relay and bindings
+      70.5 → 81.0 %, comma F1 11.7 → 41.3 %, exact 22.5 → 27.5 %. The CLI
+      runs the detector in auto mode (stdin or `--paced`); still to do: the
+      relay and the C and Java bindings
 - [x] Punctuation test set by category (statements, questions, lists,
       numbers, names, slang, contractions, fragments): the 154 cases in 16
       categories of `tests/fixtures/punctuation-cases.tsv`, results in

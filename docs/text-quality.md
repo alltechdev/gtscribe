@@ -204,9 +204,11 @@ better than waiting 0.2 s for more partials. Reproduce with
 `scripts/pause-clips.py` and `cargo run --release -p gtscribe-punct
 --example pauses`; the workflow prints its data into the log.
 
-Not wired in yet: the CLI, the relay and the C and Java bindings do not run
-a `PauseDetector` on their audio, so they punctuate from text alone until
-they call `LivePunctuator::pause`.
+The CLI uses it with `--text-mode auto` when audio goes out at speaking
+speed (from stdin, or a file with `--paced`), for partials and the final
+text. Not wired in yet: the relay and the C and Java bindings punctuate
+from text alone until they run a `PauseDetector` on their audio and call
+`LivePunctuator::pause`.
 
 ## Capitals
 

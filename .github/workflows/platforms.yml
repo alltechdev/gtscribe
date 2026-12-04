@@ -55,6 +55,9 @@ jobs:
           target/release/gtscribe.exe transcribe tests/fixtures/public-jfk.pcm --times | tee out.json
           grep -q 'ask what you can do for your country' out.json
           target/release/gtscribe.exe transcribe - --no-partials < tests/fixtures/public-jfk.pcm | grep -q 'for your country'
+          # Auto mode at speaking speed: pauses and capitals in the final text.
+          target/release/gtscribe.exe transcribe tests/fixtures/public-jfk.pcm --paced --text-mode auto --no-partials | tee auto.json
+          grep -q 'Americans' auto.json
       - name: Live - C API
         shell: bash
         run: |
