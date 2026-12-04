@@ -330,7 +330,11 @@ Must run on low-end phones and old desktops, so it is tiered:
       (`FORMAT_AUTO_GRAMMAR`) and relay (`--grammar`) interfaces: written and
       compiling; C and Java checks added but not run yet, relay has no test
 - [ ] Incremental punctuation for partials without flicker
-- [ ] Results committed (`docs/text-quality.md`)
+- [x] Results committed (`docs/text-quality.md`): small model, 154 cases,
+      68% exactly right, sentence ends 94% precision / 91% recall, question
+      marks 93 / 83, commas 60 / 27. Weak on commas, lists, long dictation
+      and slang
+- [ ] Punctuation good enough to call finished (commas and long dictation)
 
 ## 5. Speed
 

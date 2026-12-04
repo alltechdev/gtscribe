@@ -75,6 +75,7 @@ scripts/ci-local.sh --live   # also live against Google (sends tests/fixtures/pu
 ## More
 
 - [docs/accuracy.md](docs/accuracy.md) — measured word error rates
+- [docs/text-quality.md](docs/text-quality.md) — measured punctuation quality
 - [docs/grammar.md](docs/grammar.md) — what the grammar fixes change and never change
 - [docs/languages.md](docs/languages.md) — supported locales
 - [docs/reliability.md](docs/reliability.md) — failures seen live and how they are handled
