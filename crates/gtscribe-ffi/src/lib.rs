@@ -275,6 +275,31 @@ pub unsafe extern "C" fn gts_session_finish(session: *mut GtsSession, text: *mut
 /// # Safety
 /// `session` must be a live session pointer or NULL.
 #[no_mangle]
+pub unsafe extern "C" fn gts_session_detect_end_of_speech(session: *mut GtsSession, quiet_seconds: c_double) -> c_int {
+    if !(quiet_seconds.is_finite() && quiet_seconds >= 0.2) {
+        return ERR_ARGUMENT;
+    }
+    with_session(session, std::ptr::null_mut(), |s| {
+        s.detect_end_of_speech(Duration::from_secs_f64(quiet_seconds));
+        Ok(OK)
+    })
+}
+
+/// 1 once the speaker has stopped, 0 otherwise (also for NULL or a
+/// finished session).
+///
+/// # Safety
+/// `session` must be a live session pointer or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn gts_session_speech_ended(session: *mut GtsSession) -> c_int {
+    let Some(session) = session.as_ref() else { return 0 };
+    let inner = session.inner.lock().unwrap_or_else(|p| p.into_inner());
+    c_int::from(inner.as_ref().is_some_and(|s| s.speech_ended()))
+}
+
+/// # Safety
+/// `session` must be a live session pointer or NULL.
+#[no_mangle]
 pub unsafe extern "C" fn gts_session_cancel(session: *mut GtsSession) {
     if let Some(s) = session.as_ref() {
         s.cancel.cancel();

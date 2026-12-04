@@ -1,0 +1,290 @@
+# Grammar correction cases for crates/gtscribe-grammar (examples/eval.rs).
+# Columns, tab-separated: category, input, expected output after gtscribe_grammar::correct.
+# "correct" rows must never change; "ambiguous" rows have more than one plausible fix and must be left alone.
+agreement	I has a new phone.	I have a new phone.
+agreement	I has been waiting for an hour.	I have been waiting for an hour.
+agreement	i has no idea	i have no idea
+agreement	They was at the park.	They were at the park.
+agreement	We was going to call you.	We were going to call you.
+agreement	You was right about that.	You were right about that.
+agreement	Honestly they was never on time.	Honestly they were never on time.
+agreement	He don't like coffee.	He doesn't like coffee.
+agreement	She don't know the answer.	She doesn't know the answer.
+agreement	It don't matter anymore.	It doesn't matter anymore.
+agreement	They doesn't want to come.	They don't want to come.
+agreement	I doesn't care.	I don't care.
+agreement	He have a meeting at noon.	He has a meeting at noon.
+agreement	It have to be done today.	It has to be done today.
+agreement	She have a cat named Mochi 🐱.	She has a cat named Mochi 🐱.
+agreement	They has a big house.	They have a big house.
+agreement	We has finished the report.	We have finished the report.
+agreement	I is ready to go.	I am ready to go.
+agreement	They is coming tomorrow.	They are coming tomorrow.
+agreement	He are my best friend.	He is my best friend.
+agreement	She are late again.	She is late again.
+agreement	You is the best.	You are the best.
+agreement	He go to school every day.	He goes to school every day.
+agreement	He go to the store.	He goes to the store.
+agreement	She always forget her keys.	She always forgets her keys.
+agreement	He walk to work every morning.	He walks to work every morning.
+agreement	She watch TV every evening.	She watches TV every evening.
+agreement	He try his best every time.	He tries his best every time.
+agreement	He do his homework every night.	He does his homework every night.
+agreement	Everyone are here.	Everyone is here.
+agreement	Everybody have to sign the form.	Everybody has to sign the form.
+agreement	I goes there every week.	I go there every week.
+agreement	They goes to the same school.	They go to the same school.
+agreement	We wants more time.	We want more time.
+agreement	he dont care about it	he doesn't care about it
+agreement	The kids was playing outside.	The kids were playing outside.
+agreement	My parents is visiting next week.	My parents are visiting next week.
+agreement	Was they at home?	Were they at home?
+verb-form	I have went there before.	I have gone there before.
+verb-form	She has went home.	She has gone home.
+verb-form	We had went to bed early.	We had gone to bed early.
+verb-form	I've went to that restaurant twice.	I've gone to that restaurant twice.
+verb-form	He has never went to Paris.	He has never gone to Paris.
+verb-form	They haven't ate yet.	They haven't eaten yet.
+verb-form	I have saw it already.	I have seen it already.
+verb-form	She has wrote three books.	She has written three books.
+verb-form	He had ran out of time.	He had run out of time.
+verb-form	You have broke the record.	You have broken the record.
+verb-form	We have drank all the milk.	We have drunk all the milk.
+verb-form	It has began to rain.	It has begun to rain.
+verb-form	They have came back.	They have come back.
+verb-form	I did went to the party.	I did go to the party.
+verb-form	I didn't saw anything.	I didn't see anything.
+verb-form	Did you went to the meeting?	Did you go to the meeting?
+verb-form	Does she goes to your school?	Does she go to your school?
+verb-form	He doesn't knows the way.	He doesn't know the way.
+verb-form	She can sings really well.	She can sing really well.
+verb-form	He should goes home.	He should go home.
+verb-form	I could of been a doctor.	I could have been a doctor.
+verb-form	You should of told me.	You should have told me.
+verb-form	We would of won.	We would have won.
+verb-form	He must of left early.	He must have left early.
+verb-form	They might of seen it.	They might have seen it.
+verb-form	She's went to the shop.	She's gone to the shop.
+verb-form	Has he went home?	Has he gone home?
+verb-form	Zoë has went to the café ☕.	Zoë has gone to the café ☕.
+verb-form	i should of known	i should have known
+verb-form	The train had already left before we arrive.	The train had already left before we arrived.
+article	I ate a apple.	I ate an apple.
+article	She is a honest person.	She is an honest person.
+article	We waited for a hour.	We waited for an hour.
+article	He drove a old car.	He drove an old car.
+article	It was an mistake.	It was a mistake.
+article	I need an new laptop.	I need a new laptop.
+article	That is a interesting idea.	That is an interesting idea.
+article	She works at an university.	She works at a university.
+article	He is an European citizen.	He is a European citizen.
+article	A umbrella is useful.	An umbrella is useful.
+article	An car hit the wall.	A car hit the wall.
+article	It was a unusual day.	It was an unusual day.
+article	I want a orange juice.	I want an orange juice.
+article	She got a A on the test.	She got an A on the test.
+article	He has an one-track mind.	He has a one-track mind.
+article	This is a easy fix.	This is an easy fix.
+article	We saw an unicorn.	We saw a unicorn.
+article	an user can log in	a user can log in
+its	Its a beautiful day.	It's a beautiful day.
+its	I think its going to rain.	I think it's going to rain.
+its	Its not my fault.	It's not my fault.
+its	its been a long week	it's been a long week
+its	Its really cold outside.	It's really cold outside.
+its	The bird is on it's way.	The bird is on its way.
+its	Every country has it's own flag.	Every country has its own flag.
+its	The cat hurt it's paw.	The cat hurt its paw.
+its	The company changed it's name.	The company changed its name.
+its	Its in the box.	It's in the box.
+there	Their is a problem with the server.	There is a problem with the server.
+there	Their are two options.	There are two options.
+there	There going to be late.	They're going to be late.
+there	I think there gonna win.	I think they're gonna win.
+there	The kids cleaned there own rooms.	The kids cleaned their own rooms.
+there	They're is a cat outside.	There is a cat outside.
+there	They sold they're own house.	They sold their own house.
+there	They lost there keys.	They lost their keys.
+your	Your welcome.	You're welcome.
+your	Your going to love this.	You're going to love this.
+your	Your not listening.	You're not listening.
+your	I think your right.	I think you're right.
+your	Your a genius.	You're a genius.
+your	Your so funny.	You're so funny.
+your	Bring you're own lunch.	Bring your own lunch.
+your	Is that you're car?	Is that your car?
+to-too	I ate way to much.	I ate way too much.
+to-too	It's to late to call.	It's too late to call.
+to-too	This box is to heavy.	This box is too heavy.
+to-too	There are to many people here.	There are too many people here.
+to-too	I want too go home.	I want to go home.
+to-too	We need too leave now.	We need to leave now.
+to-too	Can I come to?	Can I come too?
+then-than	She is taller then me.	She is taller than me.
+then-than	This is better then nothing.	This is better than nothing.
+then-than	It costs more then ever.	It costs more than ever.
+then-than	Other then that, it's fine.	Other than that, it's fine.
+then-than	We finished and than we went home.	We finished and then we went home.
+then-than	Back than everything was cheaper.	Back then everything was cheaper.
+then-than	Since than I haven't seen him.	Since then I haven't seen him.
+then-than	I'd rather walk then drive.	I'd rather walk than drive.
+contraction	I dont know.	I don't know.
+contraction	She doesnt care.	She doesn't care.
+contraction	We cant stay long.	We can't stay long.
+contraction	He wont listen.	He won't listen.
+contraction	Im on my way.	I'm on my way.
+contraction	im tired	I'm tired
+contraction	Thats not what I said.	That's not what I said.
+contraction	Whats the plan?	What's the plan?
+contraction	It isnt working.	It isn't working.
+contraction	They didnt call.	They didn't call.
+contraction	You shouldnt worry.	You shouldn't worry.
+contraction	Ive been busy.	I've been busy.
+contraction	Theyre here.	They're here.
+contraction	Youre late.	You're late.
+contraction	We werent invited.	We weren't invited.
+contraction	I wouldve helped.	I would've helped.
+contraction	Theres a problem.	There's a problem.
+contraction	I aint sure.	I ain't sure.
+contraction	Dont worry about it 😅.	Don't worry about it 😅.
+doubled	I went to the the store.	I went to the store.
+doubled	She said that she she would come.	She said that she would come.
+doubled	Put it on on the table.	Put it on the table.
+doubled	I want to to go.	I want to go.
+doubled	This is a a test.	This is a test.
+doubled	The the problem is clear.	The problem is clear.
+doubled	I I think so.	I think so.
+doubled	Give it to my my brother.	Give it to my brother.
+doubled	Check the the logs and and restart.	Check the logs and restart.
+doubled	We met in in Zürich.	We met in Zürich.
+correct	My name is Jon Smith and I live in Leeds.	My name is Jon Smith and I live in Leeds.
+correct	The meeting is at 3:30 tomorrow.	The meeting is at 3:30 tomorrow.
+correct	I ain't going nowhere.	I ain't going nowhere.
+correct	Y'all need to calm down.	Y'all need to calm down.
+correct	We're gonna be late.	We're gonna be late.
+correct	I wanna go home.	I wanna go home.
+correct	It's raining again.	It's raining again.
+correct	The dog wagged its tail.	The dog wagged its tail.
+correct	Their house is bigger than ours.	Their house is bigger than ours.
+correct	They're going to the beach.	They're going to the beach.
+correct	There are three apples on the table.	There are three apples on the table.
+correct	You're welcome.	You're welcome.
+correct	Your phone is ringing.	Your phone is ringing.
+correct	I have two cats and one dog.	I have two cats and one dog.
+correct	He never goes there.	He never goes there.
+correct	I can't believe it's already December.	I can't believe it's already December.
+correct	Did you see the game last night?	Did you see the game last night?
+correct	Where are you going?	Where are you going?
+correct	Send it to john.doe@example.com when you can.	Send it to john.doe@example.com when you can.
+correct	Check https://example.com/the/the/page for details.	Check https://example.com/the/the/page for details.
+correct	Run `git add the the` first.	Run `git add the the` first.
+correct	The value is 3.14 not 3.15.	The value is 3.14 not 3.15.
+correct	If I were you, I would wait.	If I were you, I would wait.
+correct	I wish she were here.	I wish she were here.
+correct	I know that that is true.	I know that that is true.
+correct	She had had enough.	She had had enough.
+correct	Thanks, see you then.	Thanks, see you then.
+correct	It's better than nothing.	It's better than nothing.
+correct	An hour ago I was at a university.	An hour ago I was at a university.
+correct	She's an honest person.	She's an honest person.
+correct	A one-time offer is available.	A one-time offer is available.
+correct	He has an MBA from a US university.	He has an MBA from a US university.
+correct	I need a user name and an email address.	I need a user name and an email address.
+correct	The kids were playing outside.	The kids were playing outside.
+correct	Me too.	Me too.
+correct	I want to go too.	I want to go too.
+correct	Nobody knows.	Nobody knows.
+correct	No way!	No way!
+correct	Not now.	Not now.
+correct	Zoë and Chloé went to the café.	Zoë and Chloé went to the café.
+correct	Great job 🎉 see you tomorrow.	Great job 🎉 see you tomorrow.
+correct	Let's grab lunch.	Let's grab lunch.
+correct	He lets me drive his car.	He lets me drive his car.
+correct	We'll see.	We'll see.
+correct	Were you there?	Were you there?
+correct	I'll call you later.	I'll call you later.
+correct	The company and its employees are happy.	The company and its employees are happy.
+correct	Does he have a car?	Does he have a car?
+correct	Does she know the way?	Does she know the way?
+correct	Can he come with us?	Can he come with us?
+correct	He goes to the gym every day.	He goes to the gym every day.
+correct	Kubernetes restarts the pod when the liveness probe fails.	Kubernetes restarts the pod when the liveness probe fails.
+correct	Use async fn in Rust.	Use async fn in Rust.
+correct	The API returns a JSON object.	The API returns a JSON object.
+correct	Set the timeout to 30 seconds.	Set the timeout to 30 seconds.
+correct	iPhone users love their phones.	iPhone users love their phones.
+correct	I've been there twice.	I've been there twice.
+correct	Should've known.	Should've known.
+correct	Very very good.	Very very good.
+correct	Bye bye.	Bye bye.
+correct	Coffee, black, no sugar.	Coffee, black, no sugar.
+correct	Over there, by the window.	Over there, by the window.
+correct	In the morning.	In the morning.
+correct	Is it ready yet?	Is it ready yet?
+correct	Why don't they ever call?	Why don't they ever call?
+correct	Do you know where it is?	Do you know where it is?
+correct	Then we went home.	Then we went home.
+correct	I'd rather walk than drive.	I'd rather walk than drive.
+correct	She sings better than I do.	She sings better than I do.
+correct	It's time to go.	It's time to go.
+correct	Its time complexity is linear.	Its time complexity is linear.
+correct	He's taller than me.	He's taller than me.
+correct	We planned a European trip.	We planned a European trip.
+correct	I saw a unicorn.	I saw a unicorn.
+correct	She ate an apple and a banana.	She ate an apple and a banana.
+correct	There's no place like home.	There's no place like home.
+correct	Hey Siri, set a timer for ten minutes.	Hey Siri, set a timer for ten minutes.
+correct	My email is first.last@mail.co.uk.	My email is first.last@mail.co.uk.
+correct	Version 2.0 is out.	Version 2.0 is out.
+correct	He said he'd be here by then.	He said he'd be here by then.
+correct	The will states that the house goes to Anna.	The will states that the house goes to Anna.
+correct	Option a or option b.	Option a or option b.
+correct	I have saw blades in the garage.	I have saw blades in the garage.
+correct	They have rose bushes in the yard.	They have rose bushes in the yard.
+correct	Who is to blame?	Who is to blame?
+correct	I talked to many people.	I talked to many people.
+correct	If you need more then call me.	If you need more then call me.
+correct	No more than 5 people.	No more than 5 people.
+correct	She would have come.	She would have come.
+correct	Let it go.	Let it go.
+correct	Make it work.	Make it work.
+correct	I insist that he go.	I insist that he go.
+correct	The guy next to you was rude.	The guy next to you was rude.
+correct	The people who made it are happy.	The people who made it are happy.
+correct	Sam and Priya were late.	Sam and Priya were late.
+correct	Ngozi's flight lands at 6.	Ngozi's flight lands at 6.
+correct	Lol that was hilarious.	Lol that was hilarious.
+correct	Gotta go.	Gotta go.
+correct	Dunno.	Dunno.
+correct	Whose bag is this?	Whose bag is this?
+correct	Who's coming tonight?	Who's coming tonight?
+correct	Twenty-five people came.	Twenty-five people came.
+correct	Ok cool.	Ok cool.
+correct	The app updates its cache daily.	The app updates its cache daily.
+correct	The data is in the spreadsheet.	The data is in the spreadsheet.
+correct	an apple a day	an apple a day
+correct	we were there at nine	we were there at nine
+correct	she didn't go yesterday	she didn't go yesterday
+correct	Ok so we push to main then we tag v1.2 and ship it	Ok so we push to main then we tag v1.2 and ship it
+correct	The rose was red.	The rose was red.
+correct	Mark my words, the cant of the floor matters.	Mark my words, the cant of the floor matters.
+correct	Does it work?	Does it work?
+correct	I think it works.	I think it works.
+correct	He has a saw.	He has a saw.
+correct	Let me know if they're free.	Let me know if they're free.
+doubled	Go to www.example.com and click the the button.	Go to www.example.com and click the button.
+ambiguous	She go yesterday.	She go yesterday.
+ambiguous	He come home late last night.	He come home late last night.
+ambiguous	It work fine before the update.	It work fine before the update.
+ambiguous	She have a cold last week.	She have a cold last week.
+ambiguous	He go there tomorrow.	He go there tomorrow.
+ambiguous	When I called, she answer the phone.	When I called, she answer the phone.
+ambiguous	I been there.	I been there.
+ambiguous	I seen him at the mall.	I seen him at the mall.
+ambiguous	He should went home.	He should went home.
+ambiguous	If I was you, I would wait.	If I was you, I would wait.
+ambiguous	It was an historic event.	It was an historic event.
+ambiguous	I could care less.	I could care less.
+ambiguous	Me and him went fishing.	Me and him went fishing.
+ambiguous	Less people came than expected.	Less people came than expected.
+ambiguous	He do it later.	He do it later.

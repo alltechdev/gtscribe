@@ -110,6 +110,21 @@ public final class Gtscribe {
             return nativeWrite(live(), pcm, offset, length, false);
         }
 
+        /**
+         * Watch the audio level so the app can stop by itself: once speech
+         * has been heard and {@code quietSeconds} of quiet follow (0.2 or
+         * more; 2 is a good value), {@link #speechEnded()} returns true.
+         * Check it after each write, then call {@link #finish()}.
+         */
+        public void detectEndOfSpeech(double quietSeconds) throws GtscribeException {
+            nativeDetectEndOfSpeech(live(), quietSeconds);
+        }
+
+        /** True once the speaker has stopped (needs {@link #detectEndOfSpeech}). */
+        public synchronized boolean speechEnded() {
+            return handle != 0 && nativeSpeechEnded(handle);
+        }
+
         /** Normal stop: waits for and returns the final transcript. */
         public String finish() throws GtscribeException {
             return nativeFinish(live());
@@ -145,6 +160,10 @@ public final class Gtscribe {
 
     private static native boolean nativeWrite(long handle, byte[] pcm, int offset, int length, boolean blocking)
             throws GtscribeException;
+
+    private static native void nativeDetectEndOfSpeech(long handle, double quietSeconds) throws GtscribeException;
+
+    private static native boolean nativeSpeechEnded(long handle);
 
     private static native String nativeFinish(long handle) throws GtscribeException;
 

@@ -86,6 +86,19 @@ public class LiveTest {
         }
         check("".equals(Gtscribe.recognize(new byte[64000], true, 60, null, null)), "silence gives empty text");
 
+        try (Gtscribe.Session s = new Gtscribe.Session(60, null, null)) {
+            check(codeOf(() -> s.detectEndOfSpeech(0.05)) == GtscribeException.ARGUMENT, "too short a quiet time rejected");
+            s.detectEndOfSpeech(1.0);
+            byte[] silence = new byte[3200];
+            int chunks = 0;
+            for (int off = 0; chunks < 600 && !s.speechEnded(); off += 3200, chunks++) {
+                if (off < pcm.length) s.write(pcm, off, Math.min(3200, pcm.length - off));
+                else s.write(silence);
+            }
+            check(chunks >= 105 && chunks <= 125, "speech end detected about a second after the recording (" + chunks + " chunks)");
+            check(EXPECTED.equals(s.finish()), "transcript after automatic stop");
+            check(!s.speechEnded(), "finished session reports false");
+        }
         check(Gtscribe.recognize(pcm, false, 60, null, "en_GB", null).contains("for your country"), "locale en_GB accepted");
         try (Gtscribe.Session s = new Gtscribe.Session(60, null, "en_AU", null)) {
             s.write(pcm);

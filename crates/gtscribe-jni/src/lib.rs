@@ -216,6 +216,36 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeWrite<'l>(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeDetectEndOfSpeech<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+    quiet_seconds: jdouble,
+) {
+    run(&mut env, (), |_| {
+        if !(quiet_seconds.is_finite() && quiet_seconds >= 0.2) {
+            return Err(Failure::Argument("quietSeconds must be 0.2 or more".into()));
+        }
+        let session = unsafe { session(handle)? };
+        let mut inner = session.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let s = inner.as_mut().ok_or_else(|| Failure::Argument("session already finished".into()))?;
+        s.detect_end_of_speech(Duration::from_secs_f64(quiet_seconds));
+        Ok(())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeSpeechEnded<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) -> jboolean {
+    let Some(session) = (unsafe { (handle as *const Session).as_ref() }) else { return JNI_FALSE };
+    let inner = session.inner.lock().unwrap_or_else(|p| p.into_inner());
+    if inner.as_ref().is_some_and(|s| s.speech_ended()) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFinish<'l>(mut env: JNIEnv<'l>, _: JClass<'l>, handle: jlong) -> jstring {
     run(&mut env, std::ptr::null_mut(), |env| {
         let session = unsafe { session(handle)? };

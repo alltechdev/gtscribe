@@ -100,6 +100,36 @@ int main(int argc, char **argv) {
   CHECK(gts_recognize(pcm, 2, 0, &opt, NULL, NULL, &text, &error) == GTS_ERR_PROXY, "bad proxy -> GTS_ERR_PROXY");
   gts_string_free(error);
 
+  /* End-of-speech detection: keep feeding silence after the recording, as a
+   * microphone would, until the library says the speaker has stopped. */
+  opt = gts_options_default();
+  opt.timeout_seconds = 60;
+  s = gts_session_start(&opt, NULL, NULL, &error);
+  CHECK(gts_session_detect_end_of_speech(s, 0.05) == GTS_ERR_ARGUMENT, "too short a quiet time rejected");
+  CHECK(gts_session_detect_end_of_speech(s, 1.0) == GTS_OK, "end-of-speech detection enabled");
+  {
+    static uint8_t silence[3200];
+    long off = 0;
+    int chunks = 0, ended_at = -1;
+    while (chunks < 600 && ended_at < 0) {
+      const uint8_t *chunk = off < len ? pcm + off : silence;
+      size_t n = off < len ? (size_t)(len - off < 3200 ? len - off : 3200) : sizeof silence;
+      gts_session_write(s, chunk, n, NULL);
+      off += 3200;
+      chunks++;
+      if (gts_session_speech_ended(s)) ended_at = chunks;
+    }
+    /* 110 chunks of speech, then one second (10 chunks) of quiet. */
+    CHECK(ended_at >= 105 && ended_at <= 125, "speech end detected about a second after the recording");
+  }
+  text = NULL;
+  rc = gts_session_finish(s, &text, &error);
+  CHECK(rc == GTS_OK && text && strcmp(text, EXPECTED) == 0, "transcript after automatic stop");
+  CHECK(gts_session_speech_ended(s) == 0 && gts_session_speech_ended(NULL) == 0, "finished or NULL session reports 0");
+  gts_string_free(text);
+  gts_string_free(error);
+  gts_session_free(s);
+
   /* Locale and formatting. */
   opt = gts_options_default();
   opt.timeout_seconds = 60;

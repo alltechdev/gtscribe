@@ -71,6 +71,13 @@ int gts_session_write(gts_session *session, const uint8_t *pcm, size_t len,
 int gts_session_try_write(gts_session *session, const uint8_t *pcm, size_t len,
                           int *queued, char **error);
 
+/* Watch the audio level so the application can stop by itself: once speech
+ * has been heard and `quiet_seconds` (0.2 or more; 2 is a good value) of
+ * quiet follow, gts_session_speech_ended returns 1. Check it after each
+ * write and then call gts_session_finish. */
+int gts_session_detect_end_of_speech(gts_session *session, double quiet_seconds);
+int gts_session_speech_ended(gts_session *session);
+
 /* Normal stop: send the end marker and wait for the final transcript.
  * May be called once; the session must still be freed afterwards. */
 int gts_session_finish(gts_session *session, char **text, char **error);
