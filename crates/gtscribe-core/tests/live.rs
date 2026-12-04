@@ -137,3 +137,120 @@ fn live_silence_completes_with_empty_text() {
     eprintln!("silence: {r:?}");
     assert_eq!(r.text, "");
 }
+
+fn repeated(times: usize, gap_seconds: usize) -> (Vec<u8>, String) {
+    let one = pcm();
+    let mut audio = Vec::new();
+    for i in 0..times {
+        if i > 0 {
+            audio.extend(std::iter::repeat(0u8).take(32_000 * gap_seconds));
+        }
+        audio.extend_from_slice(&one);
+    }
+    (audio, vec![EXPECTED; times].join(" "))
+}
+
+#[test]
+fn live_no_audio_at_all() {
+    if !live() {
+        return;
+    }
+    let r = recognize(&[][..], false, &opts(), |_| {});
+    eprintln!("no audio: {r:?}");
+    assert_eq!(r.unwrap().text, "");
+}
+
+#[test]
+fn live_very_short_audio() {
+    if !live() {
+        return;
+    }
+    let audio = pcm();
+    for ms in [20usize, 100, 300] {
+        // A slice from inside the speech, so it is not just silence.
+        let clip = &audio[64_000..64_000 + ms * 32];
+        let r = recognize(clip, true, &opts(), |_| {});
+        eprintln!("{ms} ms: {r:?}");
+        assert!(r.is_ok(), "{ms} ms: {r:?}");
+    }
+}
+
+#[test]
+fn live_longer_than_30_and_60_seconds() {
+    if !live() {
+        return;
+    }
+    for times in [3usize, 6] {
+        let (audio, expected) = repeated(times, 0);
+        let o = Options { timeout: Some(Duration::from_secs(180)), ..Options::default() };
+        let t = Instant::now();
+        let mut partials = 0;
+        let r = recognize(&audio[..], true, &o, |_| partials += 1).unwrap();
+        eprintln!("{} s of audio: {:?}, {partials} partials, {} chars", audio.len() / 32_000, t.elapsed(), r.text.len());
+        assert_eq!(r.text, expected);
+    }
+}
+
+#[test]
+fn live_long_silence_in_the_middle_of_speech() {
+    if !live() {
+        return;
+    }
+    let (audio, expected) = repeated(2, 8);
+    let r = recognize(&audio[..], true, &opts(), |_| {}).unwrap();
+    eprintln!("8 s gap: {:?}", r.text);
+    assert_eq!(r.text, expected);
+}
+
+#[test]
+fn live_many_sessions_back_to_back() {
+    if !live() {
+        return;
+    }
+    let audio = pcm();
+    let o = Options { retries: 0, ..opts() };
+    let mut dropped = 0;
+    for i in 0..30 {
+        match recognize(&audio[..], false, &o, |_| {}) {
+            Ok(r) => assert_eq!(r.text, EXPECTED, "session {i}"),
+            Err(e) => {
+                eprintln!("session {i}: {e}");
+                dropped += 1;
+            }
+        }
+    }
+    eprintln!("back to back without retry: {dropped} of 30 dropped");
+    // With the default retry every one of them must succeed.
+    for i in 0..30 {
+        assert_eq!(recognize(&audio[..], false, &opts(), |_| {}).unwrap().text, EXPECTED, "retry session {i}");
+    }
+}
+
+#[test]
+fn live_slow_uplink_half_real_time() {
+    if !live() {
+        return;
+    }
+    // Audio arrives at half speed, as on a congested connection.
+    let audio = pcm();
+    let mut s = StreamingSession::start(opts(), |_| {}).unwrap();
+    let start = Instant::now();
+    for (i, chunk) in audio.chunks(3200).enumerate() {
+        let due = start + Duration::from_millis(200 * i as u64);
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        s.write(chunk).unwrap();
+    }
+    let r = s.finish().unwrap();
+    eprintln!("half speed: {:?} in {:?}", r.text, start.elapsed());
+    assert_eq!(r.text, EXPECTED);
+}
+
+#[test]
+fn live_one_big_write_then_finish() {
+    if !live() {
+        return;
+    }
+    let mut s = StreamingSession::start(opts(), |_| {}).unwrap();
+    s.write(&pcm()).unwrap();
+    assert_eq!(s.finish().unwrap().text, EXPECTED);
+}

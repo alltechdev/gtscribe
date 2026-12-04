@@ -1,0 +1,11 @@
+[package]
+name = "gtscribe-text"
+description = "Local text formatting for dictation: capitalization, spoken punctuation commands, protected spans"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dev-dependencies]
+serde_json = "1"
