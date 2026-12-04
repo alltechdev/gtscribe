@@ -124,6 +124,13 @@ raised the category set's lists from 1 to 3 or 4 of 11, but cost about a
 point of exact matches and two of comma F1 on the 41,524 held-out
 utterances.
 
+To score another model on exactly the same utterances, `eval --inputs DIR`
+writes them unpunctuated, one per line; punctuate each file into
+`DIR/<set>.out.txt` and run `eval --predictions DIR`. `--limit N` takes the
+first N utterances of each held-out set. The `punctuation` GitHub workflow
+does this for the large model, on every text source including those this
+machine cannot download.
+
 `--init` continues from an existing model; `examples/merge.rs` blends two
 models instead (tried, worse than continuing); `examples/punctuate.rs`
 punctuates lines from standard input.
