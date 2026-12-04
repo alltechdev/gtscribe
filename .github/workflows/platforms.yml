@@ -72,7 +72,8 @@ jobs:
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TC/x86_64-linux-android24-clang"
           cargo build --release -p gtscribe-cli -p gtscribe-ffi --target x86_64-linux-android
           cargo test --release -p gtscribe-core --test live --target x86_64-linux-android --no-run 2>&1 | tee build.log
-          cp "$(grep -o 'target/x86_64-linux-android/release/deps/live-[0-9a-f]*' build.log | head -1)" live-tests
+          cp "$(sed -n 's/.*Executable tests\/live.rs (\(.*\))$/\1/p' build.log | head -1)" live-tests
+          ls -la live-tests target/x86_64-linux-android/release/gtscribe target/x86_64-linux-android/release/libgtscribe.so
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
