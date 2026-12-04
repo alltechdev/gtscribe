@@ -144,7 +144,9 @@ LibriSpeech subset below scored 6.54 % without it and 6.45 % with it.
 ## Volume
 
 Every 13th LibriSpeech test-clean clip (200 clips, all 40 speakers) at
-other levels, made with `scripts/make-variants.sh`:
+other levels, made with `scripts/make-variants.sh` (raw results:
+[evidence/librispeech-volume.jsonl](evidence/librispeech-volume.jsonl),
+[evidence/librispeech-quiet-amplified.jsonl](evidence/librispeech-quiet-amplified.jsonl)):
 
 | Level | WER | Exactly right |
 |---|---|---|
@@ -156,8 +158,13 @@ other levels, made with `scripts/make-variants.sh`:
 | −40 dB | 6.81 % | 43.5 % |
 | −50 dB | 9.34 % | 29.6 % |
 
-Level does not matter until the recording is 50 dB down, where only a few
-of the 16 bits are left. No gain control is needed in the client.
+Level does not matter until the recording is 50 dB down. Amplifying those
+same quiet files by 44 dB before sending brings them back to 7.16 %, so
+what the recognizer lacks there is level, not the lost bits. The client
+does not do this by itself: a live stream would need the gain chosen
+before the speech is heard, and from −40 dB up there is nothing to gain. An
+application that knows its microphone is very quiet should amplify before
+writing.
 
 ## Not measured yet
 

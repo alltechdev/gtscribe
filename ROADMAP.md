@@ -272,7 +272,9 @@ reference transcripts, with every transcript retained as evidence.
       chosen from 0.3 to 3 s measured on 204 clips; no change on sentences
       (6.54 → 6.45 % on 200 LibriSpeech clips)
 - [x] Volume from +10 to −50 dB on 200 clips: flat (6.5 to 6.9 %) down to
-      −40 dB, 9.3 % at −50 dB, so no level normalization in the client
+      −40 dB, 9.3 % at −50 dB; amplifying the −50 dB files by 44 dB before
+      sending gives 7.2 %. Not done automatically (a live stream would need
+      the gain before the speech is heard); documented for applications
 - [~] Noise, second talker, speed, telephone, codecs, echo (5,000 clips made
       with `scripts/make-variants.sh`) and LibriSpeech test-other: runs in
       progress

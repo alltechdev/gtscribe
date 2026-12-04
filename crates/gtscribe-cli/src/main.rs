@@ -52,6 +52,7 @@ usage:
       happened. scripts/bench-summary.sh summarizes a results file.
       --retries N    automatic retries per clip (default 2)
       --trailing-silence S   as for transcribe
+      --locale L     recognition locale for every clip (default en_US)
       --partials     also record every partial result and when it arrived
                      (seconds since the clip started, like the other times;
                      audio_start_s is when its first audio was sent)
@@ -401,12 +402,17 @@ fn bench(args: &[String]) -> ExitCode {
     let (mut pos, mut jobs, mut paced, mut timeout) = (Vec::new(), 4usize, false, 120.0f64);
     let mut retries = 2u32;
     let mut trailing = Options::default().trailing_silence;
+    let mut locale: Option<String> = None;
     let mut keep_partials = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--paced" => paced = true,
             "--partials" => keep_partials = true,
+            "--locale" => match it.next() {
+                Some(l) if !l.is_empty() => locale = Some(l.clone()),
+                _ => return usage_error("--locale needs a value such as en_GB"),
+            },
             "--retries" => match it.next().and_then(|v| v.parse().ok()) {
                 Some(n) => retries = n,
                 None => return usage_error("--retries needs a number"),
@@ -459,6 +465,7 @@ fn bench(args: &[String]) -> ExitCode {
     let workers: Vec<_> = (0..jobs)
         .map(|_| {
             let (queue, out, cancel, failures, done) = (queue.clone(), out.clone(), cancel.clone(), failures.clone(), done.clone());
+            let locale = locale.clone();
             std::thread::spawn(move || loop {
                 let Some((id, path)) = queue.lock().unwrap().next() else { return };
                 if cancel.is_cancelled() {
@@ -473,6 +480,10 @@ fn bench(args: &[String]) -> ExitCode {
                     capture: Some(capture.clone()),
                     ..Options::default()
                 };
+                let mut options = options;
+                if let Some(l) = &locale {
+                    options.profile.locale = l.clone();
+                }
                 let start = Instant::now();
                 let mut first = None;
                 let mut partials = 0u32;
