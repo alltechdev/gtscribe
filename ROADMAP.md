@@ -302,7 +302,12 @@ reference transcripts, with every transcript retained as evidence.
 - [x] Which locales the service accepts, probed live with 112 codes: 103
       select their own language model, about 75 languages
       ([docs/languages.md](docs/languages.md))
-- [ ] Accuracy per locale with speech actually in that language
+- [x] Accuracy per locale with speech in that language: 16 languages, 120
+      FLEURS dev clips each, from 4.7 % WER (Spanish) to 23 % (Dutch) and
+      40 % (Arabic, mostly spelling conventions the English scorer counts
+      as errors); table and caveats in [docs/languages.md](docs/languages.md)
+- [ ] Scoring that knows each language's numbers and spelling variants;
+      languages written without spaces (character error rate)
 - [ ] Punctuation models for languages other than English
 
 ## 4. Automatic punctuation and grammar

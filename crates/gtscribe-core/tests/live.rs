@@ -80,11 +80,11 @@ fn live_streaming_session_realtime() {
     check_partials(&partials.lock().unwrap());
 }
 
-#[test]
-fn live_cancel_mid_stream() {
-    if !live() {
-        return;
-    }
+/// One real-time session cancelled half a second after its first partial.
+/// `None` when the session delivered nothing until its very end (a session
+/// that never streamed: the result then arrives complete, with its
+/// partials, before the cancel is due), so there was nothing to cancel.
+fn cancel_once() -> Option<()> {
     let o = opts();
     let token = o.cancel.clone();
     let got_partial = Arc::new(Mutex::new(None::<Instant>));
@@ -109,10 +109,23 @@ fn live_cancel_mid_stream() {
     });
     let cancelled_after = got_partial.lock().unwrap().unwrap().elapsed();
     eprintln!("cancel: returned {:?} after first partial", cancelled_after);
+    if r.is_ok() && cancelled_after < Duration::from_millis(450) {
+        eprintln!("cancel: the session delivered nothing until it ended; trying again");
+        return None;
+    }
     assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
     assert!(cancelled_after < Duration::from_millis(1500), "{cancelled_after:?}");
     std::thread::sleep(Duration::from_millis(500));
     assert!(*late.lock().unwrap() <= 1, "callbacks continued after cancel");
+    Some(())
+}
+
+#[test]
+fn live_cancel_mid_stream() {
+    if !live() {
+        return;
+    }
+    assert!((0..3).any(|_| cancel_once().is_some()), "no session streamed partials in three tries");
 }
 
 #[test]
