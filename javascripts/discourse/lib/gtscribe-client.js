@@ -100,7 +100,10 @@ export async function startDictation({ url, onPartial }) {
     } else if (message.type === "final") {
       settle.resolve(message.text);
     } else if (message.type === "error") {
-      settle.reject(new RelayError(message.message));
+      // The draft in the editor keeps the last partial (message.partial).
+      const error = new RelayError(message.message);
+      error.partial = message.partial;
+      settle.reject(error);
     }
   };
   socket.onclose = () => settle.reject(new RelayError("closed"));
