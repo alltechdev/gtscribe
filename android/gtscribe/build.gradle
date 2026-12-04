@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace 'dev.alltech.gtscribe'
-    compileSdk 35
+    namespace = 'dev.alltech.gtscribe'
+    compileSdk = 35
 
     defaultConfig {
-        minSdk 21
+        minSdk = 21
         consumerProguardFiles 'consumer-rules.pro'
     }
 
@@ -23,12 +23,12 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_11
-        targetCompatibility JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
     }
 
     buildFeatures {
-        buildConfig false
+        buildConfig = false
     }
 
     packaging {
