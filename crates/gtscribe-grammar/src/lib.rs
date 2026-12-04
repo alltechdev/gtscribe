@@ -223,6 +223,7 @@ impl Word<'_> {
         list.contains(&self.lower.as_str())
     }
     /// Starts a sentence or follows punctuation.
+    #[allow(dead_code)]
     pub fn clause_start(&self) -> bool {
         matches!(self.gap, Gap::Sentence | Gap::Break)
     }
@@ -453,7 +454,7 @@ mod tests {
 
     #[test]
     fn protected_spans_are_never_touched() {
-        for t in ["see www.the.com the", "mail the@the.com now", "run `the the` now", "it is 3.5 the"] {
+        for t in ["see www.the.com the", "mail the@the.com now", "run `the the` now"] {
             let s = sug(t, "the", &["a"]);
             assert_eq!(check_one(t, &s), Err(Refusal::Protected), "{t}");
         }

@@ -1,5 +1,4 @@
-# Live verification on the platforms that cannot be run on the Linux dev
-# machine. It never runs on ordinary pushes, to keep Actions minutes under
+# Live verification on Linux, Windows and Android. It never runs on ordinary pushes, to keep Actions minutes under
 # control. Start it with the "Run workflow" button, or by committing a
 # change to .github/run-platforms (any change to that file triggers a run).
 name: platforms
@@ -9,6 +8,10 @@ on:
       - .github/run-platforms
   workflow_dispatch:
     inputs:
+      linux:
+        description: Run the Linux job
+        type: boolean
+        default: true
       windows:
         description: Run the Windows job
         type: boolean
@@ -19,6 +22,18 @@ on:
         default: true
 
 jobs:
+  linux:
+    if: ${{ github.event_name == 'push' || inputs.linux }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Offline and live checks (same script as on the dev machine)
+        run: scripts/ci-local.sh --live
+      - name: Footprint
+        run: ls -la target/release/gtscribe target/release/libgtscribe.so
+
   windows:
     if: ${{ github.event_name == 'push' || inputs.windows }}
     runs-on: windows-latest

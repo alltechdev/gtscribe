@@ -1,0 +1,11 @@
+[package]
+name = "gtscribe-grammar"
+description = "Safe grammar correction for dictated English: a small set of rules that only fire when the fix is certain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gtscribe-text = { path = "../gtscribe-text" }

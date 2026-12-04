@@ -181,6 +181,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gtscribe-grammar"
+version = "0.1.0"
+dependencies = [
+ "gtscribe-text",
+]
+
+[[package]]
 name = "gtscribe-jni"
 version = "0.1.0"
 dependencies = [

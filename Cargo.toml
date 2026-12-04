@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/gtscribe-core", "crates/gtscribe-cli", "crates/gtscribe-ffi", "crates/gtscribe-jni", "crates/gtscribe-text", "crates/gtscribe-server", "crates/gtscribe-punct", "crates/gtscribe-auto"]
+members = ["crates/gtscribe-core", "crates/gtscribe-cli", "crates/gtscribe-ffi", "crates/gtscribe-jni", "crates/gtscribe-text", "crates/gtscribe-server", "crates/gtscribe-punct", "crates/gtscribe-auto", "crates/gtscribe-grammar"]
 # The optional large punctuation model is a separate workspace: its
 # neural-network runtime takes minutes to compile and would slow every build.
 exclude = ["crates/gtscribe-punct-large"]

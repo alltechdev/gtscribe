@@ -314,6 +314,7 @@ pub const TENSE_CUES: &[&str] = &[
 ];
 
 /// Cues of a habit in the present.
+#[allow(dead_code)]
 pub const HABIT_CUES: &[&str] =
     &["every", "always", "usually", "often", "sometimes", "never", "normally", "generally", "daily", "each"];
 

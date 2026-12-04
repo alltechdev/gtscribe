@@ -106,7 +106,7 @@ int main(int argc, char **argv) {
   opt.timeout_seconds = 60;
   s = gts_session_start(&opt, NULL, NULL, &error);
   CHECK(gts_session_detect_end_of_speech(s, 0.05) == GTS_ERR_ARGUMENT, "too short a quiet time rejected");
-  CHECK(gts_session_detect_end_of_speech(s, 1.0) == GTS_OK, "end-of-speech detection enabled");
+  CHECK(gts_session_detect_end_of_speech(s, 2.0) == GTS_OK, "end-of-speech detection enabled");
   {
     static uint8_t silence[3200];
     long off = 0;
@@ -119,8 +119,9 @@ int main(int argc, char **argv) {
       chunks++;
       if (gts_session_speech_ended(s)) ended_at = chunks;
     }
-    /* 110 chunks of speech, then one second (10 chunks) of quiet. */
-    CHECK(ended_at >= 105 && ended_at <= 125, "speech end detected about a second after the recording");
+    /* 110 chunks of speech, then two seconds (20 chunks) of quiet; the
+       recording itself has a pause longer than one second. */
+    CHECK(ended_at >= 115 && ended_at <= 135, "speech end detected two seconds after the recording");
   }
   text = NULL;
   rc = gts_session_finish(s, &text, &error);

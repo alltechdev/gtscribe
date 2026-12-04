@@ -88,14 +88,14 @@ public class LiveTest {
 
         try (Gtscribe.Session s = new Gtscribe.Session(60, null, null)) {
             check(codeOf(() -> s.detectEndOfSpeech(0.05)) == GtscribeException.ARGUMENT, "too short a quiet time rejected");
-            s.detectEndOfSpeech(1.0);
+            s.detectEndOfSpeech(2.0);
             byte[] silence = new byte[3200];
             int chunks = 0;
             for (int off = 0; chunks < 600 && !s.speechEnded(); off += 3200, chunks++) {
                 if (off < pcm.length) s.write(pcm, off, Math.min(3200, pcm.length - off));
                 else s.write(silence);
             }
-            check(chunks >= 105 && chunks <= 125, "speech end detected about a second after the recording (" + chunks + " chunks)");
+            check(chunks >= 115 && chunks <= 135, "speech end detected two seconds after the recording (" + chunks + " chunks)");
             check(EXPECTED.equals(s.finish()), "transcript after automatic stop");
             check(!s.speechEnded(), "finished session reports false");
         }
