@@ -8,17 +8,26 @@ Gradle project with two modules:
 - `sample` — one-screen app in plain Java (no AndroidX, no Kotlin).
   **Start/Stop** streams the microphone (`AudioRecord`, 16 kHz mono 16-bit)
   into `Gtscribe.Session`, shows each partial in place of the previous one,
-  then the final text formatted with `FORMAT_AUTO`. **Test with built-in
-  recording** runs `Gtscribe.recognize` on `tests/fixtures/public-jfk.pcm`
-  (bundled as an asset at build time) and reports PASSED/FAILED, so a device
-  can be checked without speaking. Both are plain focusable buttons, so a
-  D-pad or keypad works.
+  then the final text formatted with `FORMAT_AUTO`. If the session fails
+  after partials were shown, the last one stays on screen and the status
+  says it is unconfirmed. **Test with built-in recording** runs
+  `Gtscribe.recognize` on `tests/fixtures/public-jfk.pcm` (bundled as an
+  asset at build time) and reports PASSED/FAILED, so a device can be
+  checked without speaking. Both are plain focusable buttons, so a D-pad or
+  keypad works. The self-test can also be started from a computer, and its
+  result read from the log:
+
+  ```bash
+  adb shell am start -n dev.alltech.gtscribe.sample/.MainActivity --ez selftest true
+  adb logcat -s gtscribe   # "Self-test PASSED in … ms: …" or FAILED / error
+  ```
 
 ## Build
 
 Needs: Rust with the Android targets, the NDK (r27c tested), the Android SDK
-with `platforms;android-35` and `build-tools;35.0.0`, JDK 17 or 21, and
-Gradle 8.13 or newer (tested with 8.14.3; Android Gradle Plugin 8.13.2).
+with `platforms;android-35` and `build-tools;35.0.0`, JDK 17 or 21 (Gradle
+8.14 does not run on JDK 25), and Gradle 8.13 or newer (tested with 8.14.3;
+Android Gradle Plugin 8.13.2).
 
 ```bash
 # from the repository root
@@ -56,7 +65,9 @@ try (Gtscribe.Session s = new Gtscribe.Session(partial -> runOnUiThread(() -> vi
 ```
 
 The app needs `RECORD_AUDIO` (runtime permission on Android 6+); `INTERNET`
-comes from the library manifest.
+comes from the library manifest. Show partials with `FORMAT_SENTENCES` (or
+raw) and punctuate only the final text: `Gtscribe.format` is stateless, so
+punctuating every partial would make marks appear and disappear.
 
 ## What was verified
 

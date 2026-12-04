@@ -25,8 +25,9 @@ usage:
       --times        add elapsed seconds to every record
       --text-mode M  raw (default), sentences (capitalize), commands (also
                      turn spoken words like comma or new line into symbols),
-                     or auto (add punctuation automatically; partials are
-                     capitalized, the final result is punctuated)
+                     or auto (add punctuation automatically; partials show
+                     marks once four words follow them and never take them
+                     back, the final result is punctuated in full)
       --grammar      also fix certain grammar slips in the final result
                      (they was -> they were); needs a --text-mode
       --identifier   never rewrite the text (codes, identifiers)

@@ -29,7 +29,11 @@ Test locations: `W` = `crates/gtscribe-core/tests/wire.rs`,
 `T` = `tests/transport.rs` (real sockets, local fake server),
 `E` = `tests/edge.rs` (real sockets, local TLS server, fake proxy),
 `L` = `tests/live.rs` (live against Google, `GTSCRIBE_LIVE=1`).
-All runs so far: Linux x86_64, 2026-12-04.
+Runs: a Linux x86_64 machine behind an HTTP proxy, and GitHub runners
+(Linux, Windows, an x86_64 Android emulator) on a direct connection; the
+GitHub run is named where it matters. All in December 2026. Offline tests
+using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
+`crates/gtscribe-server/tests/relay.rs` as well.
 
 ## 1. Core protocol (`gtscribe-core`)
 
@@ -46,7 +50,9 @@ All runs so far: Linux x86_64, 2026-12-04.
       delivers it
 - [x] Cancellation and overall deadline (T and L)
 - [x] Push-style `StreamingSession` (T and L)
-- [x] Live JFK transcription (L: 6/6 live tests)
+- [x] Live JFK transcription (L: the live suite, 15 tests, passed on Linux,
+      Windows and the Android emulator; a 16th, the TLS resumption report,
+      has not run live yet)
 
 ## 2. Edge-case matrix
 
@@ -337,6 +343,9 @@ Must run on low-end phones and old desktops, so it is tiered:
       (`docs/text-quality.md`). Used by the relay (`--punctuate`) and the
       CLI (`--text-mode auto`); relay test
       `punctuated_partials_settle_instead_of_flickering`
+- [ ] Settling punctuation for partials in the C and Java interfaces
+      (today `gts_format`/`Gtscribe.format` are stateless, so apps punctuate
+      only the final text)
 - [x] Numbers written with `.`, `,` or `:` (`3.50`, `3,000`, `6:00`) no
       longer make a transcript count as already punctuated (17 of the 2,620
       LibriSpeech transcripts were only capitalized because of one);

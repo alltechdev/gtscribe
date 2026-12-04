@@ -61,7 +61,7 @@ transcripts and a comparison with other checkers are not measured yet.
 - Rust: `gtscribe_grammar::correct(text)`, or
   `gtscribe_auto::auto_format_corrected(raw)` for punctuation plus grammar.
 - CLI: `gtscribe transcribe FILE --text-mode auto --grammar` (final result
-  only; partials are not corrected).
+  only; partials get punctuation but are not corrected).
 - C: `gts_format(text, GTS_FORMAT_AUTO_GRAMMAR, 1)`.
 - Java: `Gtscribe.format(text, Gtscribe.FORMAT_AUTO_GRAMMAR, true)`.
 - Relay: `gtscribe-server --punctuate --grammar` (final result only).

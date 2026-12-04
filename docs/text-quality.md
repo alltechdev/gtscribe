@@ -4,7 +4,9 @@ The endpoint returns words without punctuation. `crates/gtscribe-punct` adds
 sentence ends, question marks and commas with a small built-in English
 model (0.79 MB, three hashed linear classifiers, no runtime dependencies).
 `gtscribe-auto` then capitalizes, and falls back to plain capitalization if
-the result would change any word.
+the result would change any word. Text the recognizer already punctuated,
+or that holds inline code, a URL or an email address, is only capitalized;
+numbers such as `3.50`, `3,000` and `6:00` do not count as punctuation.
 
 ## Measured
 

@@ -60,14 +60,24 @@ use `gtscribe.js` (served by it); a Discourse component is in
 gtscribe-server --listen 127.0.0.1:8787 --allow-origin https://your.site
 ```
 
-Each partial **replaces** the previous one. `HTTPS_PROXY` is honoured.
+Each partial **replaces** the previous one. If a session fails after
+partials were shown, the last partial was never confirmed: keep it on
+screen marked as such (the relay's error record carries it as `partial`).
+`HTTPS_PROXY` is honoured; TLS sessions are resumed between recognitions.
+
 Other languages: `--locale es_ES` (CLI) or the `locale` option. If Google
 changes what the request must contain, a request profile (`key = value`
-text) overrides the client values and paths without a new release: `--profile`
-(CLI), `profile` in `gts_options` (C), or the `profile` argument (Java); see
+text) overrides the client values and paths without a new release:
+`--profile` (CLI), `profile` in `gts_options` (C), or the `profile`
+argument (Java). Profiles after a `---` line are fallbacks, tried in order
+when the service rejects the one before; see
 [docs/api-drift.md](docs/api-drift.md).
-Punctuation and grammar fixes are English only: format mode 3 in C and Java,
-`--punctuate --grammar` on the relay.
+
+Punctuation and grammar fixes are English only: format mode 2 (punctuation)
+or 3 (and grammar) in C and Java, `--text-mode auto [--grammar]` in the CLI,
+`--punctuate [--grammar]` on the relay. Partial results get punctuation that
+settles instead of flickering (`gtscribe_auto::LivePunctuator`, used by the
+CLI and the relay).
 
 ## Test
 

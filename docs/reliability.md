@@ -33,14 +33,24 @@ audio, received no partial at all, and ended with HTTP 500 on `/up`.
 - Anything after a partial result has reached the application: replaying
   could deliver the same words twice. The error is returned instead, and the
   application still has the last partial.
-- HTTP 4xx, TLS and proxy errors, bad audio, cancellation, deadline.
+- HTTP 4xx, TLS and proxy errors, bad audio, cancellation, deadline. (An
+  HTTP 4xx or a response that no longer parses does switch to the next
+  fallback profile, if the application gave any; see
+  [api-drift.md](api-drift.md).)
 - More than `retries` times.
 
 ## Session that stalls after delivering partials
 
 Seen once in 175 real-time sessions under load: partials arrived, then no
-final result within the read timeout (18 s). The session fails with a
-timeout. Not yet handled better; see the roadmap.
+final result within the read timeout (18 s).
+
+**Handling:** it stays an error. Replaying could deliver words twice, and
+the last partial is never passed off as the final text. The application
+already holds that partial (it was delivered through the callback) and
+should keep it on screen marked as unconfirmed: the sample app and the
+relay test page do, and the relay's error record carries it as
+`"partial"` (tested offline with a fake service that stalls after one
+partial).
 
 ## Knobs
 
@@ -49,6 +59,7 @@ timeout. Not yet handled better; see the roadmap.
 | `retries` | 2 | Fresh sessions allowed when nothing was delivered; 0 disables |
 | `down_ready_timeout` | 5 s | How long `/down` may stay silent once audio flows |
 | `timeout` | none | Deadline for the whole session |
+| `fallback_profiles` | none | Request profiles tried in order when the service rejects the one before |
 | `read_timeout` | 18 s | Longest silence on a connection |
 
 Every failure carries a class (`Error::drift_class`) that separates network

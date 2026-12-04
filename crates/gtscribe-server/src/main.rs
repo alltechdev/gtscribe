@@ -14,7 +14,8 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
   --max-seconds N      longest session (default 120)
   --idle-seconds N     drop a session that sends nothing for N seconds (default 30)
   --format             capitalize sentences in results
-  --punctuate          also add punctuation to the final result
+  --punctuate          also add punctuation: in full to the final result, and
+                       to partials once settled (never taken back)
   --grammar            also fix certain grammar slips in the final result
   --auto-stop S        finish a session by itself after S seconds of quiet
                        following speech
