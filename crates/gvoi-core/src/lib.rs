@@ -2,8 +2,23 @@
 //!
 //! Input is raw signed 16-bit little-endian, 16 kHz, mono PCM. See
 //! `docs/protocol.md` for the byte-level specification.
+//!
+//! ```no_run
+//! let pcm = std::fs::File::open("recording.pcm")?;
+//! let result = gvoi_core::recognize(pcm, true, &gvoi_core::Options::default(), |text| {
+//!     eprintln!("partial: {text}");
+//! })?;
+//! println!("{}", result.text);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
+mod client;
+mod control;
 mod error;
+mod http;
 pub mod wire;
 
+pub use client::{build_request, new_request_id, recognize, Channel, Options, StreamingSession, Transcript};
+pub use control::CancelToken;
 pub use error::{Error, Result};
+pub use http::{Endpoint, Proxy};
