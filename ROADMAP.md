@@ -40,7 +40,10 @@ All runs so far: Linux x86_64, 2026-12-04.
       reaches Google through a proxy)
 - [~] Direct connection without a proxy (needs a machine with direct access:
       CI runners)
-- [x] Result channel selection (T; `/down` route also observed live)
+- [x] Result channel selection (T). Both routes observed live: normally the
+      result arrives on `/down`; when the `/down` request fails (tried with a
+      wrong path) Google returns the whole result on `/up`, and the client
+      delivers it
 - [x] Cancellation and overall deadline (T and L)
 - [x] Push-style `StreamingSession` (T and L)
 - [x] Live JFK transcription (L: 6/6 live tests)
@@ -230,7 +233,11 @@ reference transcripts, with every transcript retained as evidence.
       to 11.0 %. Report and raw results in [docs/accuracy.md](docs/accuracy.md)
 - [ ] Client-side improvements measured against the baseline (level
       normalization, chunk size, pacing) and kept only when they help
-- [ ] Other locales (`en_GB` and non-English) probed and reported
+- [x] Locale is honoured, probed live with the same English clip: `en_US`
+      exact; `en_GB` and `en_AU` differ by one word; `en_IN` drops several;
+      `es_ES` returns Spanish words; `fr_FR` returns nothing; an unknown
+      locale (`xx_XX`) behaves like `en_US`
+- [ ] Accuracy per locale with speech actually in that language
 
 ## 4. Automatic punctuation and grammar
 
@@ -399,11 +406,11 @@ quickly, capture evidence, and make most fixes shippable as data.
       situations: healthy (exit 0), transcript differs (class
       `wrong-transcript`, exit 3), service unreachable (class `network`,
       exit 4). `--known` reports response fields not seen before
-- [~] Request profile (`wire::Profile`, `Options::profile`): locale, client
-      values, settings integers and both paths as data, parsed from
-      `key = value` text; the default reproduces the recovered bytes exactly
-      (tested). Not yet exposed in the CLI and bindings or tried live with
-      another locale
+- [x] Request profile (`wire::Profile`, `Options::profile`, CLI `--profile`
+      and `--locale`): locale, client values, settings integers and both
+      paths as data; the default reproduces the recovered bytes exactly.
+      Verified live: a profile file changing the locale changes the result
+- [ ] Profile override exposed in the C and JNI interfaces
 - [~] Scheduled canary workflow (`canary.yml`, daily, about two runner
       minutes) that opens/updates/closes one GitHub issue and attaches the
       evidence. Written; first scheduled run not yet observed

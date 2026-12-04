@@ -29,6 +29,10 @@ usage:
                      capitalized, the final result is punctuated)
       --identifier   never rewrite the text (codes, identifiers)
       --stats        report peak memory and CPU time on stderr (Linux, Android)
+      --locale L     recognition locale (default en_US)
+      --profile F    file of key = value lines overriding what is sent to the
+                     service: locale, client, os, device, model, application,
+                     settings, up_path, down_path
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS]
       Transcribe many PCM files live and record text and timings.
       Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
@@ -169,6 +173,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut timeout = None;
     let (mut mode, mut identifier) = (TextMode::Raw, false);
     let mut stats = false;
+    let mut profile = wire::Profile::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -177,6 +182,18 @@ fn transcribe(args: &[String]) -> ExitCode {
             "--times" => times = true,
             "--identifier" => identifier = true,
             "--stats" => stats = true,
+            "--locale" => match it.next() {
+                Some(l) if !l.is_empty() => profile.locale = l.clone(),
+                _ => return usage_error("--locale needs a value such as en_GB"),
+            },
+            "--profile" => match it.next().map(std::fs::read_to_string) {
+                Some(Ok(text)) => match wire::Profile::parse(&text) {
+                    Ok(p) => profile = p,
+                    Err(e) => return usage_error(&format!("profile: {e}")),
+                },
+                Some(Err(e)) => return fail(&Error::Io(e)),
+                None => return usage_error("--profile needs a file"),
+            },
             "--text-mode" => match it.next().map(String::as_str) {
                 Some("raw") => mode = TextMode::Raw,
                 Some("sentences") => mode = TextMode::Sentences,
@@ -200,7 +217,7 @@ fn transcribe(args: &[String]) -> ExitCode {
         let cancel = cancel.clone();
         let _ = ctrlc::set_handler(move || cancel.cancel());
     }
-    let options = Options { timeout, cancel: cancel.clone(), ..Options::default() };
+    let options = Options { timeout, cancel: cancel.clone(), profile, ..Options::default() };
     let start = Instant::now();
     let on_partial = move |text: &str| {
         if partials {
