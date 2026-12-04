@@ -23,7 +23,7 @@ for spec in tatoeba: sgd:--strict taskmaster:--strict topical:--strict tinystori
   n=$(wc -l < "$out/$name.all.txt")
   k=$(( n / 20 < 40000 ? n / 20 : 40000 ))
   head -n $(( n - 2 * k )) "$out/$name.all.txt" > "$out/$name.train.txt"
-  tail -n $(( 2 * k )) "$out/$name.all.txt" | head -n "$k" > "$out/$name.dev.txt"
+  sed -n "$(( n - 2 * k + 1 )),$(( n - k ))p" "$out/$name.all.txt" > "$out/$name.dev.txt"
   tail -n "$k" "$out/$name.all.txt" > "$out/$name.test.txt"
   rm "$out/$name.all.txt"
   echo "$name: $(( n - 2 * k )) train, $k dev, $k test"

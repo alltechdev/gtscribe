@@ -6,6 +6,9 @@ name: canary
 on:
   schedule:
     - cron: "17 6 * * *"
+  push:
+    paths:
+      - .github/run-canary
   workflow_dispatch:
 
 permissions:
