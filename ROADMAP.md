@@ -1,9 +1,11 @@
 # Roadmap
 
 Goal: one Rust implementation of the Google paired `/down` + `/up` speech
-protocol that runs on Windows, macOS, Linux, Android and iOS, with native
-bindings for each platform, fast live transcription, and local automatic
-punctuation and grammar.
+protocol that plugs into every platform, with native bindings, fast live
+transcription, and local automatic punctuation and grammar.
+
+Target platforms, in priority order: **Android, Linux, Windows, Web**.
+macOS and iOS are deferred (section 11); nothing in the design excludes them.
 
 ## Rules for this file
 
@@ -21,6 +23,7 @@ Status key: `[x]` verified by a real run · `[~]` written, not yet verified ·
 
 Test locations: `W` = `crates/gtscribe-core/tests/wire.rs`,
 `T` = `tests/transport.rs` (real sockets, local fake server),
+`E` = `tests/edge.rs` (real sockets, local TLS server, fake proxy),
 `L` = `tests/live.rs` (live against Google, `GTSCRIBE_LIVE=1`).
 All runs so far: Linux x86_64, 2026-12-04.
 
@@ -54,11 +57,11 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Payload over 4 MiB rejected | W `frame_size_limits` |
 | [x] | PCM conserved for sizes 0, 2, 100, 3198, 3200, 3202, 70000 | T `pcm_conserved_for_reader_of_any_size` |
 | [x] | Total PCM with odd byte count rejected | T `odd_pcm_rejected` |
-| [ ] | Reader returning 1 byte at a time (odd short reads) still conserves PCM | |
-| [ ] | Pair is 32 lowercase hex, UUID v4 bits set, unique per session; request ID is a different dashed v4 | |
+| [x] | Reader returning 1 byte at a time (odd short reads) still conserves PCM | E `one_byte_reader_conserves_pcm` |
+| [x] | Pair is 32 lowercase hex, UUID v4 bits set, unique per session; request ID is a different dashed v4 | E `down_request_is_sent_before_up_and_ids_are_fresh_v4` |
 | [x] | Both requests carry exact headers; `/down` has `Content-Length: 0`; `/up` is chunked | T `run` helper assertions |
 | [x] | `/up` body starts with preamble, ends with end frame | T same |
-| [ ] | `/down` request is sent before `/up` connects | |
+| [x] | `/down` request is sent before `/up` connects | E `down_request_is_sent_before_up_and_ids_are_fresh_v4` |
 
 ### Decoding (responses)
 
@@ -82,10 +85,10 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Whitespace-only final; partial-only completion gives empty text | W `whitespace_final_and_partial_only_completion` |
 | [x] | 5,000 random malformed payloads never panic | W `random_malformed_payloads_never_panic` |
 | [x] | Error from the partial callback path aborts decoding | W `callback_error_aborts_decoding` |
-| [ ] | Wire types 3, 4, 6, 7 each rejected explicitly | |
-| [ ] | Field 1 with wire type 2 is not mistaken for a status | |
-| [ ] | Several events and several recognitions in one frame | |
-| [ ] | Structured fuzzing (mutated real fixture, 100k cases) never panics | |
+| [x] | Wire types 3, 4, 6, 7 each rejected explicitly | W `group_and_reserved_wire_types_rejected` |
+| [x] | Field 1 with wire type 2 is not mistaken for a status | W `field_one_as_bytes_or_fixed_is_not_a_status` |
+| [x] | Several events and several recognitions in one frame | W `several_events_and_recognitions_in_one_frame` |
+| [x] | Structured fuzzing (mutated real fixture, 100k cases) never panics | W `mutated_real_response_never_panics` |
 
 ### HTTP and TLS
 
@@ -98,26 +101,26 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Server closes mid-body: incomplete, not success | T `incomplete_download_response` |
 | [x] | Connection refused | T `connection_refused_is_startup_failure` |
 | [x] | Silent server: read timeout | T `read_timeout_when_server_is_silent` |
-| [ ] | Body delimited by connection close (no length, not chunked) | |
-| [ ] | `100 Continue` interim response skipped | |
-| [ ] | Malformed status line / garbage instead of HTTP | |
-| [ ] | Lower-case header names; chunk extensions | |
-| [ ] | Server answers early and closes while audio is still uploading | |
-| [ ] | DNS failure | |
-| [ ] | Untrusted certificate rejected (local TLS server, self-signed) | |
-| [ ] | Wrong-hostname certificate rejected | |
-| [ ] | TLS 1.2-only and TLS 1.3 servers both work | |
+| [x] | Body delimited by connection close (no length, not chunked) | E `body_delimited_by_connection_close` |
+| [x] | `100 Continue` interim response skipped | E `interim_100_continue_and_lowercase_headers` |
+| [x] | Malformed status line / garbage instead of HTTP | E `garbage_instead_of_http` |
+| [x] | Lower-case header names; chunk extensions | E `lowercase_chunked_with_chunk_extensions_and_trailers` |
+| [x] | Server answers early and closes while audio is still uploading | E `server_answers_early_while_audio_uploads` |
+| [x] | DNS failure | E `dns_failure` |
+| [x] | Untrusted certificate rejected (local TLS server, self-signed) | E `untrusted_certificate_rejected` |
+| [x] | Wrong-hostname certificate rejected | E `wrong_hostname_certificate_rejected` |
+| [x] | TLS 1.2-only and TLS 1.3 servers both work | E `full_session_over_tls13_and_tls12` |
 
 ### Proxy
 
 | | Case | Test |
 |---|---|---|
 | [x] | CONNECT tunnel to Google works | L (all live tests run through one) |
-| [ ] | Proxy refuses CONNECT (403/407): clear error | |
-| [ ] | Basic auth header sent when URL has credentials | |
-| [ ] | Malformed proxy URL rejected | |
-| [ ] | Proxy that never answers: timeout | |
-| [ ] | `Proxy::Direct` ignores the environment | |
+| [x] | Proxy refuses CONNECT (403/407): clear error | E `proxy_refusal_is_a_clear_error` |
+| [x] | Basic auth header sent when URL has credentials | E `proxy_basic_auth_header` |
+| [x] | Malformed proxy URL rejected | E `malformed_proxy_urls_rejected` |
+| [x] | Proxy that never answers: timeout | E `silent_proxy_times_out` |
+| [x] | `Proxy::Direct` ignores the environment | E `proxy_from_env_is_used_and_direct_ignores_it` |
 
 ### Result channel
 
@@ -128,7 +131,7 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Result on `/up` while `/down` hangs | T `upload_route_wins_while_download_hangs` |
 | [x] | Malformed non-empty `/up` is an error, never replaced by `/down` | T `malformed_upload_response_is_not_replaced_by_download` |
 | [x] | Rejected status on `/down` | T `rejected_status_on_download` |
-| [ ] | Results on both channels are never merged | |
+| [x] | Results on both channels are never merged | E `results_on_both_channels_are_never_merged` |
 
 ### Cancellation, deadline, callbacks
 
@@ -142,10 +145,10 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Consecutive duplicate partials suppressed, order kept | T `partials_deduplicated_and_ordered` |
 | [x] | Live cancel mid-stream returns within 0.5 s, no late callbacks | L `live_cancel_mid_stream` |
 | [x] | Live deadline (3 s on 11 s audio) | L `live_deadline` |
-| [ ] | Zero timeout rejected | |
-| [ ] | Cancel during paced wait (not only deadline) | |
-| [ ] | Callback that panics does not hang or poison the session | |
-| [ ] | No threads or sockets left behind after 200 sessions (leak check) | |
+| [x] | Zero timeout rejected | E `zero_timeout_rejected` |
+| [x] | Cancel during paced wait (not only deadline) | E `cancel_during_paced_wait` |
+| [x] | Callback that panics does not hang or poison the session | E `panicking_callback_aborts_cleanly` |
+| [x] | No threads or sockets left behind after 200 sessions (leak check) | E `no_threads_or_sockets_leak_after_many_sessions (300 sessions)` |
 
 ### Streaming session
 
@@ -154,10 +157,10 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Odd-sized writes that split samples: PCM conserved | T `streaming_session_conserves_pcm_across_odd_writes` |
 | [x] | Cancel; half-sample at finish; server rejection reported at finish | T `streaming_session_cancel_and_errors` |
 | [x] | Live real-time 50 ms writes | L `live_streaming_session_realtime` |
-| [ ] | Queue full: `try_write` reports false, `write` applies back-pressure | |
-| [ ] | Dropped without finish: session cancelled, nothing leaks | |
-| [ ] | Finish with no audio at all | |
-| [ ] | Write after the session ended returns the real error | |
+| [x] | Queue full: `try_write` reports false, `write` applies back-pressure | E `queue_full_backpressure_and_cancel_of_blocked_write` |
+| [x] | Dropped without finish: session cancelled, nothing leaks | E `dropped_session_is_cancelled_and_closes_connections` |
+| [x] | Finish with no audio at all | E `finish_with_no_audio` |
+| [x] | Write after the session ended returns the real error | E `queue_full_backpressure_and_cancel_of_blocked_write` |
 
 ### Live behaviour against Google
 
@@ -236,27 +239,50 @@ Measured live, reported as median and worst case over repeated runs.
 
 ## 6. CLI (`gtscribe`)
 
-- [ ] `decode`, `build-request`, `transcribe` (file, stdin, `--paced`,
-      `--timeout`), JSON output, exit codes 0 / 1 / 130
-- [ ] Live via CLI on Linux, macOS, Windows
+Verified live on Linux with the release binary, 2026-12-04:
+
+- [x] `decode` of the saved fixture; `build-request` (353,897 bytes, correct
+      prefix and end marker)
+- [x] `transcribe` file unpaced (2.5 s), paced with `--times` (first partial
+      at 1.46 s, final at 11.47 s), stdin pipe (24 partials)
+- [x] `--timeout` on a paced file (exit 1) and on a stalled stdin pipe that
+      never sends audio (exit 1 after 2 s)
+- [x] Ctrl-C during a live session exits 130
+- [x] Missing file, odd-length PCM (exit 1), bad arguments (exit 2)
+- [~] `bench` (many clips, timings, JSONL) — written, first corpus run pending
+- [ ] Live via CLI on Windows
 
 ## 7. Bindings
 
-- [ ] C ABI + header — live on Linux, macOS, Windows
-- [ ] Python (UniFFI) — live on Linux, macOS, Windows
+- [ ] C ABI + header — live on Linux and Windows
+- [ ] Python (UniFFI) — live on Linux and Windows
 - [ ] Kotlin/JVM (UniFFI) — live on desktop JVM
-- [ ] Kotlin/Android (UniFFI + JNA) — live in Android emulator
-- [ ] Swift (UniFFI) — live on macOS
-- [ ] Swift/iOS (XCFramework) — live in iOS simulator
+- [ ] Kotlin/Android (UniFFI + JNA), AAR for arm64/armv7/x86_64 — live in an
+      Android emulator and on a real phone
+- [ ] C# / .NET wrapper over the C ABI — live on Windows
 
-## 8. CI
+## 8. Web
+
+A browser page cannot call the Google endpoint itself (cross-origin rules),
+so the web path is a relay built from the same core.
+
+- [ ] `gtscribe-server`: WebSocket relay; the page sends PCM frames, receives
+      partial/final JSON; origin allow-list, per-client limits, deadline
+- [ ] Browser client (`gtscribe.js`): microphone capture, resample to 16 kHz
+      mono in an AudioWorklet, stream, replace-hypothesis UI helper
+- [ ] Live in Chrome and Firefox with real audio fed to the page
+- [ ] Discourse plugin: mic button in the composer, inserts live text at the
+      cursor, admin setting for the relay URL
+- [ ] Discourse plugin live in a real Discourse instance
+
+## 9. CI
 
 - [ ] `scripts/ci-local.sh`: everything that can run on the Linux machine,
       run before each push
-- [ ] GitHub Actions, used sparingly: only what cannot run locally (macOS,
-      iOS simulator, Windows, Android emulator)
+- [ ] GitHub Actions, used sparingly: only what cannot run locally (Windows,
+      Android emulator)
 
-## 9. Handling changes to the undocumented API
+## 10. Handling changes to the undocumented API
 
 Google can change or remove these endpoints without notice. Detect it
 quickly, capture evidence, and make most fixes shippable as data.
@@ -274,7 +300,9 @@ quickly, capture evidence, and make most fixes shippable as data.
 - [ ] Fallback profiles tried in order
 - [ ] Runbook `docs/api-drift.md`
 
-## 10. Later
+## 11. Deferred
 
+- [ ] macOS: CLI, C ABI, Python, Swift bindings, live
+- [ ] iOS: XCFramework + Swift package, live in simulator
 - [ ] Microphone capture helper (optional `cpal` feature)
 - [ ] Packaging: crates.io, Maven/AAR, Swift Package, PyPI wheels

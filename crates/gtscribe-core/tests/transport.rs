@@ -125,7 +125,7 @@ fn serve(up: Reply, down: Reply) -> (Options, Arc<Mutex<Seen>>) {
         }
     });
     let opts = Options {
-        endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false },
+        endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
         proxy: Proxy::Direct,
         ..Options::default()
     };
@@ -222,7 +222,7 @@ fn rejected_status_on_download() {
 fn connection_refused_is_startup_failure() {
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let opts = Options {
-        endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false },
+        endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
         proxy: Proxy::Direct,
         ..Options::default()
     };

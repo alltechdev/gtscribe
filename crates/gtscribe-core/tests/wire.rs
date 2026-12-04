@@ -304,3 +304,105 @@ fn callback_error_aborts_decoding() {
     });
     assert!(matches!(r, Err(Error::Cancelled)));
 }
+
+#[test]
+fn group_and_reserved_wire_types_rejected() {
+    for wire in [3u8, 4, 6, 7] {
+        let data = [(1 << 3) | wire, 0];
+        assert!(matches!(fields(&data), Err(Error::Protocol(_))), "wire type {wire}");
+        assert!(decode(&frame(&data).unwrap()).is_err());
+    }
+}
+
+#[test]
+fn field_one_as_bytes_or_fixed_is_not_a_status() {
+    // Field 1 with wire types 2, 1 and 5 must not complete or reject.
+    let mut msg = blob(1, &[1]);
+    msg.push(0x09);
+    msg.extend(1u64.to_le_bytes());
+    msg.push(0x0d);
+    msg.extend(2u32.to_le_bytes());
+    let mut data = frame(&msg).unwrap();
+    assert!(decode(&data).is_err(), "must still be waiting for completion");
+    data.extend(event(Some(b"done"), None, Some(1)));
+    assert_eq!(decode(&data).unwrap(), "done");
+}
+
+#[test]
+fn first_status_field_wins() {
+    let mut msg = integer(1, 999);
+    msg.extend(integer(1, 1));
+    let mut data = frame(&msg).unwrap();
+    data.extend(event(Some(b"later"), None, Some(1)));
+    assert_eq!(decode(&data).unwrap(), "later");
+}
+
+#[test]
+fn several_events_and_recognitions_in_one_frame() {
+    let ev = |fin: Option<&str>, partial: Option<&str>| {
+        let mut r = Vec::new();
+        if let Some(f) = fin {
+            r.extend(blob(3, &blob(3, &blob(1, f.as_bytes()))));
+        }
+        if let Some(p) = partial {
+            r.extend(blob(4, &blob(1, &blob(1, p.as_bytes()))));
+        }
+        blob(1, &r)
+    };
+    let mut rec1 = ev(None, Some("one"));
+    rec1.extend(ev(Some("one"), Some("tw")));
+    let mut two_segments = blob(3, &blob(3, &blob(1, b"two")));
+    two_segments.extend(blob(3, &blob(3, &blob(1, b"three"))));
+    let rec2 = blob(1, &two_segments);
+    let mut msg = blob(1_253_625, &rec1);
+    msg.extend(blob(1_253_625, &rec2));
+    msg.extend(integer(1, 1));
+    let (r, p) = decode_partials(&frame(&msg).unwrap());
+    assert_eq!(r.unwrap(), "one two three");
+    assert_eq!(p, ["one", "one tw", "one two three"]);
+}
+
+#[test]
+fn data_after_completion_is_ignored() {
+    let mut data = event(Some(b"done"), None, Some(1));
+    data.extend(b"trailing garbage that is never read");
+    assert_eq!(decode(&data).unwrap(), "done");
+}
+
+#[test]
+fn mutated_real_response_never_panics() {
+    let base = fixture("public-jfk-response.bin");
+    let mut rng = Rng(0x5eed);
+    let mut completed = 0u32;
+    for _ in 0..100_000 {
+        // Work on a window so each case is cheap but still real structure.
+        let start = (rng.next() as usize) % (base.len() - 600);
+        let mut data = base[start..start + 600].to_vec();
+        for _ in 0..1 + rng.next() % 4 {
+            let i = (rng.next() as usize) % data.len();
+            match rng.next() % 4 {
+                0 => data[i] = rng.next() as u8,
+                1 => data[i] ^= 1 << (rng.next() % 8),
+                2 => {
+                    data.remove(i);
+                }
+                _ => data.insert(i, rng.next() as u8),
+            }
+        }
+        if decode(&data).is_ok() {
+            completed += 1;
+        }
+        let _ = fields(&data);
+    }
+    // Windows rarely contain the completion status; this only guards panics.
+    let _ = completed;
+    // Whole-file mutations as well.
+    for _ in 0..2_000 {
+        let mut data = base.clone();
+        for _ in 0..1 + rng.next() % 6 {
+            let i = (rng.next() as usize) % data.len();
+            data[i] = rng.next() as u8;
+        }
+        let _ = decode(&data);
+    }
+}

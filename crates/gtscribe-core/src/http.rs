@@ -28,11 +28,14 @@ pub struct Endpoint {
     pub host: String,
     pub port: u16,
     pub tls: bool,
+    /// Additional trusted root certificates (DER), on top of the built-in
+    /// Mozilla roots and, on desktop, the OS store.
+    pub extra_roots: Vec<Vec<u8>>,
 }
 
 impl Default for Endpoint {
     fn default() -> Self {
-        Endpoint { host: "www.google.com".into(), port: 443, tls: true }
+        Endpoint { host: "www.google.com".into(), port: 443, tls: true, extra_roots: Vec::new() }
     }
 }
 
@@ -70,30 +73,38 @@ impl Write for Stream {
     }
 }
 
-fn tls_config() -> Result<Arc<ClientConfig>> {
+fn build_tls_config(extra_roots: &[Vec<u8>]) -> std::result::Result<Arc<ClientConfig>, String> {
+    let mut roots = RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    // Desktop: also trust the OS store (and SSL_CERT_FILE), so
+    // corporate/inspection proxies with a locally installed CA work.
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    {
+        let native = rustls_native_certs::load_native_certs();
+        roots.add_parsable_certificates(native.certs);
+    }
+    for der in extra_roots {
+        roots
+            .add(rustls::pki_types::CertificateDer::from(der.clone()))
+            .map_err(|e| format!("invalid extra root certificate: {e}"))?;
+    }
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(Arc::new(config))
+}
+
+fn tls_config(extra_roots: &[Vec<u8>]) -> Result<Arc<ClientConfig>> {
     static CONFIG: OnceLock<std::result::Result<Arc<ClientConfig>, String>> = OnceLock::new();
-    CONFIG
-        .get_or_init(|| {
-            let mut roots = RootCertStore::empty();
-            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            // Desktop: also trust the OS store (and SSL_CERT_FILE), so
-            // corporate/inspection proxies with a locally installed CA work.
-            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-            {
-                let native = rustls_native_certs::load_native_certs();
-                roots.add_parsable_certificates(native.certs);
-            }
-            #[allow(deprecated)]
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
-            let config = ClientConfig::builder_with_provider(provider)
-                .with_safe_default_protocol_versions()
-                .map_err(|e| e.to_string())?
-                .with_root_certificates(roots)
-                .with_no_client_auth();
-            Ok(Arc::new(config))
-        })
-        .clone()
-        .map_err(Error::Tls)
+    if extra_roots.is_empty() {
+        CONFIG.get_or_init(|| build_tls_config(&[])).clone().map_err(Error::Tls)
+    } else {
+        build_tls_config(extra_roots).map_err(Error::Tls)
+    }
 }
 
 fn base64(input: &[u8]) -> String {
@@ -197,7 +208,7 @@ impl Conn {
         }
         let stream = if endpoint.tls {
             let name = ServerName::try_from(endpoint.host.clone()).map_err(|e| Error::Tls(e.to_string()))?;
-            let tls = ClientConnection::new(tls_config()?, name).map_err(|e| Error::Tls(e.to_string()))?;
+            let tls = ClientConnection::new(tls_config(&endpoint.extra_roots)?, name).map_err(|e| Error::Tls(e.to_string()))?;
             let mut s = StreamOwned::new(tls, tcp);
             // Complete the handshake now so certificate errors surface here.
             while s.conn.is_handshaking() {

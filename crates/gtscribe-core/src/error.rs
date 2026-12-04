@@ -20,6 +20,8 @@ pub enum Error {
     /// The session was cancelled through a [`crate::CancelToken`] or
     /// [`crate::StreamingSession::cancel`].
     Cancelled,
+    /// The partial-result callback panicked; the session was aborted.
+    Callback,
 }
 
 impl Error {
@@ -43,6 +45,7 @@ impl fmt::Display for Error {
             Error::Io(e) => write!(f, "I/O error: {e}"),
             Error::Timeout(m) => write!(f, "timeout: {m}"),
             Error::Cancelled => write!(f, "recognition cancelled"),
+            Error::Callback => write!(f, "partial-result callback panicked"),
         }
     }
 }

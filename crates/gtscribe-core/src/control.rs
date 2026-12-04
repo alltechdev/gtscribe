@@ -195,7 +195,11 @@ impl<'a> Emitter<'a> {
         if cb.1.as_deref() == Some(text) {
             return Ok(());
         }
-        (cb.0)(text);
+        // A panicking callback must not unwind through the session threads.
+        let f = &mut cb.0;
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(text))).is_err() {
+            return Err(Error::Callback);
+        }
         cb.1 = Some(text.to_owned());
         Ok(())
     }

@@ -1,0 +1,621 @@
+//! Edge cases on real sockets: HTTP quirks, TLS, proxies, session lifecycle.
+
+use gtscribe_core::wire::{blobs, fields, frame, put_blob, put_integer, END_FRAME};
+use gtscribe_core::{recognize, CancelToken, Channel, Endpoint, Error, Options, Proxy, StreamingSession};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+fn blob(n: u64, b: &[u8]) -> Vec<u8> {
+    let mut v = Vec::new();
+    put_blob(&mut v, n, b);
+    v
+}
+
+fn fin(text: &str) -> Vec<u8> {
+    let mut m = blob(1_253_625, &blob(1, &blob(3, &blob(3, &blob(1, text.as_bytes())))));
+    put_integer(&mut m, 1, 1);
+    frame(&m).unwrap()
+}
+
+#[derive(Clone)]
+enum Act {
+    Reply(u16, Vec<u8>),
+    /// Exact bytes to send after the request has been read.
+    Raw(Vec<u8>),
+    /// Read forever, never answer.
+    Hang,
+    /// Stop reading after the request head, never answer.
+    Stall,
+    /// Answer with this status before reading the body, then keep reading.
+    Early(u16),
+}
+
+#[derive(Default)]
+struct Log {
+    order: Vec<String>,
+    pairs: Vec<String>,
+    ups: Vec<Vec<u8>>,
+    closed: usize,
+}
+
+fn chunked_body<R: BufRead>(r: &mut R) -> Vec<u8> {
+    let mut body = Vec::new();
+    loop {
+        let mut line = String::new();
+        if r.read_line(&mut line).unwrap_or(0) == 0 {
+            return body;
+        }
+        let Ok(size) = usize::from_str_radix(line.trim(), 16) else { return body };
+        let mut data = vec![0u8; size + 2];
+        if r.read_exact(&mut data).is_err() || size == 0 {
+            return body;
+        }
+        body.extend_from_slice(&data[..size]);
+    }
+}
+
+fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, head_read: std::sync::mpsc::Sender<()>) {
+    let mut r = BufReader::new(stream);
+    let mut first = String::new();
+    loop {
+        let mut line = String::new();
+        if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+            break;
+        }
+        if first.is_empty() {
+            first = line;
+        }
+    }
+    if first.is_empty() {
+        return;
+    }
+    let is_up = first.contains("/up?");
+    {
+        let mut l = log.lock().unwrap();
+        l.order.push(if is_up { "up" } else { "down" }.into());
+        l.pairs.push(first.split("pair=").nth(1).unwrap_or("").split(' ').next().unwrap_or("").into());
+    }
+    let _ = head_read.send(());
+    let drain = |r: &mut BufReader<S>| {
+        let mut sink = [0u8; 4096];
+        while r.read(&mut sink).unwrap_or(0) > 0 {}
+    };
+    match if is_up { up } else { down } {
+        Act::Stall => loop {
+            std::thread::sleep(Duration::from_secs(3600));
+        },
+        Act::Hang => {
+            drain(&mut r);
+            log.lock().unwrap().closed += 1;
+        }
+        Act::Early(status) => {
+            let _ = r.get_mut().write_all(format!("HTTP/1.1 {status} X\r\nContent-Length: 0\r\n\r\n").as_bytes());
+            drain(&mut r);
+        }
+        act => {
+            if is_up {
+                let body = chunked_body(&mut r);
+                log.lock().unwrap().ups.push(body);
+            }
+            let bytes = match act {
+                Act::Raw(b) => b,
+                Act::Reply(status, body) => {
+                    let mut out = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
+                    out.extend(body);
+                    out
+                }
+                _ => unreachable!(),
+            };
+            let w = r.get_mut();
+            let _ = w.write_all(&bytes);
+            let _ = w.flush();
+        }
+    }
+}
+
+fn tls_server_config(versions: &[&'static rustls::SupportedProtocolVersion]) -> (Arc<rustls::ServerConfig>, Vec<u8>) {
+    let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    let cert = ck.cert.der().to_vec();
+    let key = rustls::pki_types::PrivateKeyDer::try_from(ck.key_pair.serialize_der()).unwrap();
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let cfg = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.clone().into()], key)
+        .unwrap();
+    (Arc::new(cfg), cert)
+}
+
+fn spawn(up: Act, down: Act, tls: Option<Arc<rustls::ServerConfig>>) -> (u16, Arc<Mutex<Log>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log = Arc::new(Mutex::new(Log::default()));
+    let log2 = log.clone();
+    std::thread::spawn(move || {
+        for sock in listener.incoming() {
+            let Ok(sock) = sock else { return };
+            let (up, down, log, tls) = (up.clone(), down.clone(), log2.clone(), tls.clone());
+            // Accept the next connection only after this one's request head
+            // arrived, so `Log::order` is the order requests were sent.
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || match tls {
+                Some(cfg) => {
+                    let conn = rustls::ServerConnection::new(cfg).unwrap();
+                    handle(rustls::StreamOwned::new(conn, sock), up, down, log, tx)
+                }
+                None => handle(sock, up, down, log, tx),
+            });
+            let _ = rx.recv_timeout(Duration::from_secs(5));
+        }
+    });
+    (port, log)
+}
+
+fn plain(port: u16) -> Options {
+    Options {
+        endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
+        proxy: Proxy::Direct,
+        ..Options::default()
+    }
+}
+
+fn serve(up: Act, down: Act) -> (Options, Arc<Mutex<Log>>) {
+    let (port, log) = spawn(up, down, None);
+    (plain(port), log)
+}
+
+const PCM: &[u8] = &[1, 0, 2, 0];
+fn empty() -> Act {
+    Act::Reply(200, Vec::new())
+}
+fn hello() -> Act {
+    Act::Reply(200, fin("hello"))
+}
+
+// ------------------------------------------------------------------ HTTP
+
+#[test]
+fn body_delimited_by_connection_close() {
+    let mut raw = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
+    raw.extend(fin("closed"));
+    let (o, _) = serve(empty(), Act::Raw(raw));
+    assert_eq!(recognize(PCM, false, &o, |_| {}).unwrap().text, "closed");
+}
+
+#[test]
+fn interim_100_continue_and_lowercase_headers() {
+    let body = fin("continued");
+    let mut raw = format!("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len()).into_bytes();
+    raw.extend(body);
+    let (o, _) = serve(empty(), Act::Raw(raw));
+    assert_eq!(recognize(PCM, false, &o, |_| {}).unwrap().text, "continued");
+}
+
+#[test]
+fn lowercase_chunked_with_chunk_extensions_and_trailers() {
+    let body = fin("extended");
+    let (a, b) = body.split_at(5);
+    let mut raw = b"HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\n\r\n".to_vec();
+    raw.extend(format!("{:X};name=value\r\n", a.len()).bytes());
+    raw.extend(a);
+    raw.extend(format!("\r\n{:x}\r\n", b.len()).bytes());
+    raw.extend(b);
+    raw.extend(b"\r\n0\r\nTrailer: x\r\n\r\n");
+    let (o, _) = serve(empty(), Act::Raw(raw));
+    assert_eq!(recognize(PCM, false, &o, |_| {}).unwrap().text, "extended");
+}
+
+#[test]
+fn garbage_instead_of_http() {
+    for raw in [&b"garbage\r\n\r\n"[..], b"\x00\x01\x02\xff\r\n\r\n", b"HTTP/1.1 abc OK\r\n\r\n", b""] {
+        let (o, _) = serve(empty(), Act::Raw(raw.to_vec()));
+        let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
+        assert!(matches!(e, Error::Protocol(_)), "{raw:?}: {e:?}");
+        let (o, _) = serve(Act::Raw(raw.to_vec()), hello());
+        let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
+        assert!(matches!(e, Error::Protocol(_)), "up {raw:?}: {e:?}");
+    }
+}
+
+#[test]
+fn bad_chunk_size_is_an_error() {
+    let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nabc\r\n0\r\n\r\n".to_vec();
+    let (o, _) = serve(empty(), Act::Raw(raw));
+    assert!(recognize(PCM, false, &o, |_| {}).is_err());
+}
+
+#[test]
+fn server_answers_early_while_audio_uploads() {
+    let (o, _) = serve(Act::Early(403), hello());
+    let pcm = vec![0u8; 320_000];
+    let e = recognize(&pcm[..], false, &o, |_| {}).unwrap_err();
+    assert!(matches!(e, Error::Http { route: "up", status: 403 }), "{e:?}");
+}
+
+#[test]
+fn dns_failure() {
+    let mut o = plain(9);
+    o.endpoint.host = "no-such-host.invalid".into();
+    let t = Instant::now();
+    let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
+    assert!(matches!(e, Error::Io(_)), "{e:?}");
+    assert!(t.elapsed() < Duration::from_secs(12));
+}
+
+#[test]
+fn down_request_is_sent_before_up_and_ids_are_fresh_v4() {
+    let (o, log) = serve(empty(), hello());
+    for _ in 0..3 {
+        recognize(PCM, false, &o, |_| {}).unwrap();
+    }
+    let log = log.lock().unwrap();
+    assert_eq!(log.order, ["down", "up", "down", "up", "down", "up"]);
+    let mut ids = Vec::new();
+    for (i, up) in log.ups.iter().enumerate() {
+        let pair = &log.pairs[i * 2];
+        assert_eq!(pair, &log.pairs[i * 2 + 1]);
+        assert_eq!(pair.len(), 32);
+        assert!(pair.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        assert_eq!(&pair[12..13], "4");
+        assert!(matches!(&pair[16..17], "8" | "9" | "a" | "b"));
+        let header = &up[14..14 + 225];
+        let id = blobs(&fields(blobs(&fields(header).unwrap(), 27_423_252)[0]).unwrap(), 1)[0];
+        let id = std::str::from_utf8(id).unwrap().to_owned();
+        assert_eq!(id.len(), 36);
+        assert_eq!(id.matches('-').count(), 4);
+        assert_eq!(&id[14..15], "4");
+        assert_ne!(&id.replace('-', ""), pair);
+        ids.push(id);
+        ids.push(pair.clone());
+    }
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len());
+}
+
+struct OneByte<'a>(&'a [u8]);
+impl Read for OneByte<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.0.is_empty() || buf.is_empty() {
+            return Ok(0);
+        }
+        buf[0] = self.0[0];
+        self.0 = &self.0[1..];
+        Ok(1)
+    }
+}
+
+fn upload_pcm(body: &[u8]) -> Vec<u8> {
+    let mut off = 14 + 225;
+    let mut pcm = Vec::new();
+    while off < body.len() - 8 {
+        let len = u32::from_be_bytes(body[off..off + 4].try_into().unwrap()) as usize;
+        let outer = fields(&body[off + 4..off + 4 + len]).unwrap();
+        pcm.extend_from_slice(blobs(&fields(blobs(&outer, 293_101)[0]).unwrap(), 1)[0]);
+        off += 4 + len;
+    }
+    assert_eq!(&body[off..], &END_FRAME);
+    pcm
+}
+
+#[test]
+fn one_byte_reader_conserves_pcm() {
+    let data: Vec<u8> = (0..5000usize).map(|i| (i % 251) as u8).collect();
+    let (o, log) = serve(empty(), hello());
+    recognize(OneByte(&data), false, &o, |_| {}).unwrap();
+    assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]), data);
+    let odd = &data[..4999];
+    assert!(matches!(recognize(OneByte(odd), false, &o, |_| {}), Err(Error::Protocol(_))));
+}
+
+#[test]
+fn results_on_both_channels_are_never_merged() {
+    let (o, _) = serve(Act::Reply(200, fin("from up")), Act::Reply(200, fin("from down")));
+    let mut partials = Vec::new();
+    let r = recognize(PCM, false, &o, |t| partials.push(t.to_owned())).unwrap();
+    assert_eq!((r.channel, r.text.as_str()), (Channel::Up, "from up"));
+}
+
+// ------------------------------------------------------------------- TLS
+
+fn tls_opts(port: u16, host: &str, roots: Vec<Vec<u8>>) -> Options {
+    Options {
+        endpoint: Endpoint { host: host.into(), port, tls: true, extra_roots: roots },
+        proxy: Proxy::Direct,
+        ..Options::default()
+    }
+}
+
+#[test]
+fn full_session_over_tls13_and_tls12() {
+    for versions in [&[&rustls::version::TLS13][..], &[&rustls::version::TLS12][..]] {
+        let (cfg, cert) = tls_server_config(versions);
+        let (port, log) = spawn(empty(), hello(), Some(cfg));
+        let data: Vec<u8> = (0..20_000usize).map(|i| (i % 249) as u8).collect();
+        let r = recognize(&data[..], false, &tls_opts(port, "localhost", vec![cert]), |_| {}).unwrap();
+        assert_eq!(r.text, "hello");
+        assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]), data);
+    }
+}
+
+#[test]
+fn untrusted_certificate_rejected() {
+    let (cfg, _) = tls_server_config(rustls::ALL_VERSIONS);
+    let (port, log) = spawn(empty(), hello(), Some(cfg));
+    let e = recognize(PCM, false, &tls_opts(port, "localhost", vec![]), |_| {}).unwrap_err();
+    assert!(matches!(e, Error::Tls(_)), "{e:?}");
+    assert!(log.lock().unwrap().ups.is_empty(), "no audio may be sent to an untrusted server");
+}
+
+#[test]
+fn wrong_hostname_certificate_rejected() {
+    let (cfg, cert) = tls_server_config(rustls::ALL_VERSIONS);
+    let (port, log) = spawn(empty(), hello(), Some(cfg));
+    let e = recognize(PCM, false, &tls_opts(port, "127.0.0.1", vec![cert]), |_| {}).unwrap_err();
+    assert!(matches!(e, Error::Tls(_)), "{e:?}");
+    assert!(log.lock().unwrap().ups.is_empty());
+}
+
+#[test]
+fn plaintext_server_on_tls_endpoint_fails_cleanly() {
+    let (port, _) = spawn(empty(), hello(), None);
+    let e = recognize(PCM, false, &tls_opts(port, "localhost", vec![]), |_| {}).unwrap_err();
+    assert!(matches!(e, Error::Tls(_) | Error::Io(_) | Error::Protocol(_)), "{e:?}");
+}
+
+// ----------------------------------------------------------------- proxy
+
+/// A CONNECT proxy that records the request and answers with `reply`
+/// (`None` = never answer).
+fn fake_proxy(reply: Option<&'static str>) -> (u16, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen2 = seen.clone();
+    std::thread::spawn(move || {
+        for sock in listener.incoming() {
+            let Ok(mut sock) = sock else { return };
+            let seen = seen2.clone();
+            std::thread::spawn(move || {
+                let mut r = BufReader::new(sock.try_clone().unwrap());
+                let mut head = String::new();
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    head.push_str(&line);
+                }
+                seen.lock().unwrap().push(head);
+                match reply {
+                    Some(text) => {
+                        let _ = sock.write_all(text.as_bytes());
+                    }
+                    None => {
+                        let mut sink = [0u8; 64];
+                        while r.read(&mut sink).unwrap_or(0) > 0 {}
+                    }
+                }
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[test]
+fn proxy_refusal_is_a_clear_error() {
+    for (reply, code) in [("HTTP/1.1 403 Forbidden\r\n\r\n", "403"), ("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", "407")] {
+        let (port, seen) = fake_proxy(Some(reply));
+        let mut o = tls_opts(443, "www.google.com", vec![]);
+        o.proxy = Proxy::Url(format!("http://127.0.0.1:{port}"));
+        let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
+        assert!(matches!(&e, Error::Proxy(m) if m.contains(code)), "{e:?}");
+        let seen = seen.lock().unwrap();
+        assert!(seen[0].starts_with("CONNECT www.google.com:443 HTTP/1.1\r\nHost: www.google.com:443\r\n"), "{seen:?}");
+        assert!(!seen[0].contains("Proxy-Authorization"));
+    }
+}
+
+#[test]
+fn proxy_basic_auth_header() {
+    let (port, seen) = fake_proxy(Some("HTTP/1.1 403 Forbidden\r\n\r\n"));
+    let mut o = tls_opts(443, "www.google.com", vec![]);
+    o.proxy = Proxy::Url(format!("http://user:p@ss:word@127.0.0.1:{port}/"));
+    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Proxy(_))));
+    // base64("user:p@ss:word")
+    assert!(seen.lock().unwrap()[0].contains("Proxy-Authorization: Basic dXNlcjpwQHNzOndvcmQ=\r\n"));
+}
+
+#[test]
+fn malformed_proxy_urls_rejected() {
+    for url in ["socks5://127.0.0.1:1080", "https://127.0.0.1:8080", "127.0.0.1:8080", "http://", "http://host:notaport"] {
+        let mut o = tls_opts(443, "www.google.com", vec![]);
+        o.proxy = Proxy::Url(url.into());
+        let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
+        assert!(matches!(e, Error::Proxy(_)), "{url}: {e:?}");
+    }
+}
+
+#[test]
+fn silent_proxy_times_out() {
+    let (port, _) = fake_proxy(None);
+    let mut o = tls_opts(443, "www.google.com", vec![]);
+    o.proxy = Proxy::Url(format!("http://127.0.0.1:{port}"));
+    o.read_timeout = Duration::from_millis(300);
+    let t = Instant::now();
+    let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
+    assert!(matches!(e, Error::Timeout(_)), "{e:?}");
+    assert!(t.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn proxy_from_env_is_used_and_direct_ignores_it() {
+    let (pport, seen) = fake_proxy(Some("HTTP/1.1 403 Forbidden\r\n\r\n"));
+    let (cfg, cert) = tls_server_config(rustls::ALL_VERSIONS);
+    let (port, _) = spawn(empty(), hello(), Some(cfg));
+    // Only this test touches the variable; every other test passes an explicit proxy mode.
+    std::env::set_var("HTTPS_PROXY", format!("http://127.0.0.1:{pport}"));
+    let mut o = tls_opts(port, "localhost", vec![cert]);
+    o.proxy = Proxy::Direct;
+    assert_eq!(recognize(PCM, false, &o, |_| {}).unwrap().text, "hello");
+    assert!(seen.lock().unwrap().is_empty(), "Direct must not touch the proxy");
+    o.proxy = Proxy::FromEnv;
+    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Proxy(_))));
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    assert!(seen.lock().unwrap()[0].starts_with(&format!("CONNECT localhost:{port} ")));
+}
+
+// ---------------------------------------------- cancel, deadline, callbacks
+
+#[test]
+fn zero_timeout_rejected() {
+    let (mut o, log) = serve(empty(), hello());
+    o.timeout = Some(Duration::ZERO);
+    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Protocol(_))));
+    assert!(log.lock().unwrap().order.is_empty());
+}
+
+#[test]
+fn cancel_during_paced_wait() {
+    let (mut o, _) = serve(empty(), hello());
+    o.cancel = CancelToken::new();
+    let token = o.cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        token.cancel();
+    });
+    let pcm = vec![0u8; 32_000 * 10];
+    let t = Instant::now();
+    assert!(recognize(&pcm[..], true, &o, |_| {}).unwrap_err().is_cancelled());
+    assert!(t.elapsed() < Duration::from_millis(1500), "{:?}", t.elapsed());
+}
+
+#[test]
+fn panicking_callback_aborts_cleanly() {
+    let (o, _) = serve(empty(), hello());
+    let t = Instant::now();
+    let e = recognize(PCM, false, &o, |_| panic!("callback bug")).unwrap_err();
+    assert!(matches!(e, Error::Callback), "{e:?}");
+    assert!(t.elapsed() < Duration::from_secs(3));
+    // The same on the /up result path.
+    let (o, _) = serve(hello(), Act::Hang);
+    let e = recognize(PCM, false, &o, |_| panic!("callback bug")).unwrap_err();
+    assert!(matches!(e, Error::Callback), "{e:?}");
+    // And the library still works afterwards.
+    let (o, _) = serve(empty(), hello());
+    assert_eq!(recognize(PCM, false, &o, |_| {}).unwrap().text, "hello");
+}
+
+#[cfg(target_os = "linux")]
+fn thread_count() -> usize {
+    std::fs::read_dir("/proc/self/task").unwrap().count()
+}
+#[cfg(target_os = "linux")]
+fn fd_count() -> usize {
+    std::fs::read_dir("/proc/self/fd").unwrap().count()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn no_threads_or_sockets_leak_after_many_sessions() {
+    // Own process state is shared with other tests in this binary, so use
+    // generous bounds: 300 sessions would leak 600+ of each if anything leaked.
+    let (o, _) = serve(empty(), hello());
+    let (ho, _) = serve(Act::Hang, Act::Hang);
+    recognize(PCM, false, &o, |_| {}).unwrap();
+    let (t0, f0) = (thread_count(), fd_count());
+    for i in 0..300 {
+        match i % 3 {
+            0 => {
+                recognize(PCM, false, &o, |_| {}).unwrap();
+            }
+            1 => {
+                let mut h = ho.clone();
+                h.timeout = Some(Duration::from_millis(30));
+                assert!(recognize(PCM, false, &h, |_| {}).is_err());
+            }
+            _ => {
+                let mut s = StreamingSession::start(o.clone(), |_| {}).unwrap();
+                s.write(PCM).unwrap();
+                s.finish().unwrap();
+            }
+        }
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    let (t1, f1) = (thread_count(), fd_count());
+    assert!(t1 < t0 + 60, "threads {t0} -> {t1}");
+    assert!(f1 < f0 + 60, "fds {f0} -> {f1}");
+}
+
+// ------------------------------------------------------ streaming session
+
+#[test]
+fn queue_full_backpressure_and_cancel_of_blocked_write() {
+    let (mut o, _) = serve(Act::Stall, Act::Hang);
+    o.read_timeout = Duration::from_secs(60);
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    let big = vec![0u8; 1 << 20];
+    let mut full = false;
+    for _ in 0..400 {
+        if !s.try_write(&big).unwrap() {
+            full = true;
+            break;
+        }
+    }
+    assert!(full, "queue never reported full");
+    // A blocking write waits (back-pressure) until the session is cancelled.
+    let token = s.cancel_token();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        token.cancel();
+    });
+    let t = Instant::now();
+    let e = s.write(&big).unwrap_err();
+    assert!(e.is_cancelled(), "{e:?}");
+    assert!(t.elapsed() >= Duration::from_millis(250) && t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    // After the end, further writes keep failing and finish reports it too.
+    assert!(s.write(PCM).is_err());
+    assert!(s.try_write(PCM).is_err());
+    assert!(s.finish().is_err());
+}
+
+#[test]
+fn dropped_session_is_cancelled_and_closes_connections() {
+    let (o, log) = serve(Act::Hang, Act::Hang);
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    s.write(PCM).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(log.lock().unwrap().closed, 0);
+    drop(s);
+    let t = Instant::now();
+    while log.lock().unwrap().closed < 2 {
+        assert!(t.elapsed() < Duration::from_secs(3), "connections not closed after drop");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn finish_with_no_audio() {
+    let (o, log) = serve(empty(), hello());
+    let s = StreamingSession::start(o, |_| {}).unwrap();
+    assert_eq!(s.finish().unwrap().text, "hello");
+    let log = log.lock().unwrap();
+    assert_eq!(log.ups[0].len(), 14 + 225 + 8);
+    assert!(upload_pcm(&log.ups[0]).is_empty());
+}
+
+#[test]
+fn empty_writes_are_ignored() {
+    let (o, log) = serve(empty(), hello());
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    s.write(&[]).unwrap();
+    assert!(s.try_write(&[]).unwrap());
+    s.write(&[7]).unwrap();
+    s.write(&[]).unwrap();
+    s.write(&[8]).unwrap();
+    s.finish().unwrap();
+    assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]), [7, 8]);
+}

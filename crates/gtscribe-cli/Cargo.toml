@@ -1,0 +1,16 @@
+[package]
+name = "gtscribe-cli"
+description = "Command-line client for gtscribe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "gtscribe"
+path = "src/main.rs"
+
+[dependencies]
+gtscribe-core = { path = "../gtscribe-core" }
+ctrlc = "3"
