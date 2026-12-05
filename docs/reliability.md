@@ -238,8 +238,18 @@ session went on and `finish` returned all 22 words, one of them heard
 differently by the new session, which began at "what your country"
 ("watch your country"). Once `/down` has failed after results began, the
 client stops sending audio into that session at the next piece, so the
-caller's next `write` already goes to the new one. With retries or
-continuation turned off nothing is started again.
+caller's next `write` already goes to the new one.
+
+The word at the join is the cost. The new session has not heard what
+came before, and that changes what it hears: begun at 4.7, 4.9 or 5.1 s
+of the recording (after "ask not"), a session returns "watch your country
+can do for you" every time, with 0, 0.25, 0.5 or 1 s of silence in front
+alike; the whole recording gives "what your country". Starting the new
+session a few words earlier and leaving out the words heard twice would
+need the two to be matched word for word, and a mismatch would put words
+in twice; it is not done.
+
+With retries or continuation turned off nothing is started again.
 
 If the new session cannot be had either (no network for a moment, as
 while a phone changes from one network to another), the session keeps
