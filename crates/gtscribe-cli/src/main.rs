@@ -16,8 +16,8 @@ const USAGE: &str = "\
 usage:
   gtscribe decode <response.bin>
       Decode a saved HTTP response body offline.
-  gtscribe build-request <audio.pcm> <output.bin>
-      Build the binary upload body offline.
+  gtscribe build-request <audio> <output.bin>
+      Build the binary upload body offline (raw PCM or WAV, as for transcribe).
   gtscribe transcribe <audio | -> [--paced] [--timeout SECONDS] [--no-partials] [--times]
       Send audio to Google: a WAV file (any sample rate, channels and usual
       encoding; converted to what the service takes) or raw s16le 16 kHz

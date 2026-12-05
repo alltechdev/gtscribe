@@ -188,4 +188,5 @@ answers differently.
 - [docs/reliability.md](docs/reliability.md) — failures seen live and how they are handled
 - [docs/performance.md](docs/performance.md) — latency, size, memory
 - [docs/api-history.md](docs/api-history.md) and [docs/api-drift.md](docs/api-drift.md) — how stable the service has been and what happens if it changes
+- [docs/measuring.md](docs/measuring.md) — the commands behind every number
 - [docs/protocol.md](docs/protocol.md) — the wire protocol

@@ -1,0 +1,85 @@
+# Measuring it yourself
+
+Every number in these documents comes from the commands below. Results are
+JSON lines; the ones behind the published tables are in `docs/evidence/`
+and can be scored again without sending anything.
+
+## Recognition accuracy
+
+1. Get recordings with reference text into a manifest: one line per clip,
+   `id<TAB>path<TAB>reference[<TAB>tag]`, paths relative to the manifest.
+   Audio is raw 16 kHz mono 16-bit PCM or WAV of any usual kind. The
+   scripts write that form from the public corpora:
+
+   | Script | Corpus |
+   |---|---|
+   | `scripts/prepare-librispeech.sh` | LibriSpeech (read audiobooks) |
+   | `scripts/prepare-fleurs.sh` | FLEURS, any of its languages |
+   | `scripts/prepare-edacc.sh` | EdAcc (conversation, many accents) |
+   | `scripts/prepare-speech-commands.sh` | Speech Commands (single words) |
+   | `scripts/make-variants.sh` | noise, speed, codecs, echo, volume applied to a manifest (ffmpeg) |
+
+2. Send them:
+
+   ```bash
+   gtscribe bench manifest.tsv results.jsonl --jobs 4            # as fast as it goes
+   gtscribe bench manifest.tsv results.jsonl --paced --partials  # at speaking speed, keeping every partial
+   ```
+
+   `--locale L` for another language, `--segments` to keep times and
+   confidence, `--chunk-ms`, `--trailing-silence` and `--retries` to vary
+   how audio is sent. Results are appended, so use a new file for a new
+   run. `scripts/bench-summary.sh results.jsonl` summarizes failures,
+   retries and timings.
+
+3. Score:
+
+   ```bash
+   gtscribe score manifest.tsv results.jsonl                     # word error rate
+   gtscribe score manifest.tsv results.jsonl --by speaker        # or length, tag, confidence
+   gtscribe score manifest.tsv results.jsonl --worst 10 --confusions 20
+   ```
+
+   For other languages: `--plain` (nothing read as English), `--fold`
+   (spelling that is not hearing: Arabic letter forms, Hindi nukta, Russian
+   ё), `--chars` (character error rate), `--numbers LANG` (a number counts
+   as one token however it is written), `--no-brackets` (drop what the
+   reference has in round brackets). With `--paced --partials` results the
+   score also reports how far partial results are behind the audio and how
+   long the final result takes after it.
+
+## Latency, size, memory
+
+```bash
+gtscribe transcribe clip.wav --times            # arrival time of every record
+gtscribe transcribe clip.wav --paced --stats    # peak memory and CPU time
+cargo run --release -p gtscribe-core --example connect_time -- 12
+ls -la target/release/libgtscribe.so target/release/gtscribe
+```
+
+## Punctuation and grammar
+
+```bash
+scripts/prepare-text-download.sh downloads && scripts/prepare-text-corpus.sh downloads corpus   # held-out text: corpus/*.test.txt
+cargo run --release -p gtscribe-punct --example eval -- tests/fixtures/punctuation-cases.tsv corpus/sgd.test.txt
+cargo run --release -p gtscribe-auto --example flicker             # marks changing between partials
+cargo test -p gtscribe-grammar                                       # 296 grammar cases
+```
+
+Pauses in real speech as a punctuation signal need live sessions with
+partials: `gtscribe-tools pause-data` picks utterances that have punctuated
+references, `bench --paced --partials` records them, `gtscribe-tools
+pause-clips` joins the two and `cargo run --release -p gtscribe-punct
+--example pauses` fits and scores (the `pauses` workflow does all four).
+
+## Is the service still the same?
+
+```bash
+gtscribe canary tests/fixtures/public-jfk.pcm \
+  --expect "and so my fellow Americans ask not what your country can do for you ask what you can do for your country" \
+  --known docs/evidence/known-response-fields.txt --evidence out/
+```
+
+Exit code 0 means unchanged, 3 that the service answers differently (the
+saved exchange in `out/` replays with `gtscribe decode`), 4 a network
+problem. `canary.yml` runs this daily.
