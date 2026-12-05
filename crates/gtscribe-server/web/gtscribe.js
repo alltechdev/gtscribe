@@ -13,6 +13,10 @@
 //   });
 //   const text = await session.finish();            // or session.cancel()
 //
+// A recording instead of the microphone:
+//
+//   const text = await Gtscribe.transcribeFile(fileInput.files[0], { url, onPartial });
+//
 // If the relay runs with --auto-stop it ends the session by itself when the
 // speaker stops; `session.result` resolves with the final text either way.
 //
@@ -189,5 +193,77 @@
     };
   }
 
-  root.Gtscribe = { start };
+  // Transcribe a recording instead of the microphone: a File, Blob or
+  // ArrayBuffer in any format the browser can decode (WAV, MP3, M4A, Ogg,
+  // WebM...). Takes the same `url`, `locale`, `onPartial` and `onFinal` as
+  // start() and resolves with the final text. The audio is sent as fast as
+  // the connection takes it, so a minute of speech needs a few seconds.
+  async function transcribeFile(file, options) {
+    const onPartial = options.onPartial || function () {};
+    const bytes = file instanceof ArrayBuffer ? file : await file.arrayBuffer();
+    const context = new (root.AudioContext || root.webkitAudioContext)();
+    let audio;
+    try {
+      audio = await context.decodeAudioData(bytes.slice(0));
+    } catch (error) {
+      throw new Error("this file is not audio the browser can read");
+    } finally {
+      context.close();
+    }
+    // All channels to one, then to 16 kHz.
+    const mono = new Float32Array(audio.length);
+    for (let c = 0; c < audio.numberOfChannels; c++) {
+      const channel = audio.getChannelData(c);
+      for (let i = 0; i < mono.length; i++) mono[i] += channel[i] / audio.numberOfChannels;
+    }
+    const resample = makeResampler(audio.sampleRate);
+    let pcm = new Int16Array(Math.ceil(mono.length * 16000 / audio.sampleRate) + 16);
+    let filled = 0;
+    const add = (input) => {
+      const out = resample(input);
+      for (let i = 0; i < out.length && filled < pcm.length; i++) pcm[filled++] = out[i];
+    };
+    // A second at a time, so an hour of audio does not become one huge list.
+    for (let i = 0; i < mono.length; i += audio.sampleRate) add(mono.subarray(i, i + audio.sampleRate));
+    // A little silence pushes the last samples through the filter.
+    add(new Float32Array(Math.ceil(audio.sampleRate / 50)));
+    pcm = pcm.subarray(0, Math.min(filled, Math.round(mono.length * 16000 / audio.sampleRate)));
+
+    let url = options.url;
+    if (options.locale) url += (url.includes("?") ? "&" : "?") + "locale=" + encodeURIComponent(options.locale);
+    const socket = new WebSocket(url);
+    socket.binaryType = "arraybuffer";
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve;
+      socket.onerror = () => reject(new Error("cannot reach the speech relay"));
+    });
+    const done = new Promise((resolve, reject) => {
+      socket.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.type === "partial") onPartial(message.text, message);
+        else if (message.type === "final") {
+          if (options.onFinal) options.onFinal(message);
+          resolve(message.text);
+        } else if (message.type === "error") {
+          const error = new Error(message.message);
+          if (typeof message.partial === "string") error.partial = message.partial;
+          reject(error);
+        }
+      };
+      socket.onclose = () => reject(new Error("speech session closed"));
+    });
+    // A tenth of a second per message, never ahead of the socket by more
+    // than a few seconds of audio.
+    for (let i = 0; i < pcm.length; i += 1600) {
+      while (socket.bufferedAmount > 256000 && socket.readyState === WebSocket.OPEN) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      if (socket.readyState !== WebSocket.OPEN) break;
+      socket.send(pcm.slice(i, i + 1600).buffer);
+    }
+    if (socket.readyState === WebSocket.OPEN) socket.send("finish");
+    return done.finally(() => socket.close());
+  }
+
+  root.Gtscribe = { start, transcribeFile };
 })(typeof window !== "undefined" ? window : globalThis);

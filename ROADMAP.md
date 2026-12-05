@@ -726,6 +726,16 @@ so the web path is a relay built from the same core.
       the same samples whatever the block size; the worklet code of both
       clients run as a whole with a 440 Hz tone plus 12 kHz gives the
       clean tone in 802-sample messages
+- [x] A recording instead of the microphone in the browser
+      (`Gtscribe.transcribeFile(file, options)`; file field on the test
+      page): decoded by the browser (any format it reads), mixed to one
+      channel, brought to 16 kHz a second at a time, sent ahead of real
+      time with back-pressure. In Node with stand-ins: 2.5 s of 44.1 kHz
+      stereo gives exactly 40,000 samples in 3,200-byte messages, then
+      "finish". In real Chrome, a WAV put into the page's
+      file field gives the exact JFK text 2.0 s after it was chosen (the
+      recording lasts 11 s), and a text file gives "this file is not audio
+      the browser can read" (`live_file_in_chrome`)
 - [ ] The same in Firefox. Tried here with Firefox 155: no audio server on
       this machine, so no AudioContext ever leaves "suspended" and nothing
       can be captured; needs a machine with one

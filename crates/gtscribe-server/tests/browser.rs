@@ -186,22 +186,24 @@ fn live_dictation_in_chrome_without_audio_worklet() {
     dictate_in_chrome(true, false);
 }
 
-fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
+/// Start the relay and Chrome on its test page; `None` when the live tests
+/// are off or there is no Chrome.
+fn open_page(tag: &str, high_band: bool) -> Option<(Chrome, DevTools)> {
     if !std::env::var("GTSCRIBE_LIVE").is_ok_and(|v| v == "1") {
         eprintln!("skipped: set GTSCRIBE_LIVE=1");
-        return;
+        return None;
     }
     let chrome_path = std::env::var("GTSCRIBE_CHROME").unwrap_or_else(|_| "/usr/bin/google-chrome".into());
     if !std::path::Path::new(&chrome_path).exists() {
         eprintln!("skipped: no Chrome at {chrome_path}");
-        return;
+        return None;
     }
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let relay = listener.local_addr().unwrap().port();
     std::thread::spawn(move || serve(listener, Config { format: true, ..Config::default() }));
 
-    let dir = std::env::temp_dir().join(format!("gtscribe-chrome-{}-{}{}", std::process::id(), u8::from(without_worklet), u8::from(high_band)));
+    let dir = std::env::temp_dir().join(format!("gtscribe-chrome-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let wav = dir.join("jfk.wav");
     write_wav(&wav, high_band);
@@ -253,6 +255,12 @@ fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
     };
     let mut page = DevTools::connect(devtools_port, &page_path);
     page.wait_for("status", "idle", Duration::from_secs(15));
+    Some((chrome, page))
+}
+
+fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
+    let tag = format!("{}{}", u8::from(without_worklet), u8::from(high_band));
+    let Some((chrome, mut page)) = open_page(&tag, high_band) else { return };
 
     page.eval(
         "window.__fallback = 0; \
@@ -292,6 +300,49 @@ fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
     assert!(text.starts_with("And so"));
     let fallbacks = page.eval("window.__fallback").as_u64();
     assert_eq!(fallbacks, Some(u64::from(without_worklet)), "capture path");
+    drop(page);
+    drop(chrome);
+}
+
+/// A recording chosen in the page instead of the microphone: decoded by the
+/// browser, brought to 16 kHz by the client, sent through the relay.
+#[test]
+fn live_file_in_chrome() {
+    let Some((chrome, mut page)) = open_page("file", false) else { return };
+    // The recording as a WAV file (the one written for the fake
+    // microphone), handed to the page in pieces and put into the file
+    // field as a user's choice would be.
+    let dir = std::env::temp_dir().join(format!("gtscribe-chrome-{}-file", std::process::id()));
+    let wav = std::fs::read(dir.join("jfk.wav")).unwrap();
+    page.eval("window.__hex = ''");
+    for piece in wav.chunks(20_000) {
+        let hex: String = piece.iter().map(|b| format!("{b:02x}")).collect();
+        page.eval(&format!("window.__hex += '{hex}'; 0"));
+    }
+    let began = Instant::now();
+    page.eval(
+        "(() => { const h = window.__hex; const bytes = new Uint8Array(h.length / 2); \
+           for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(h.substr(i * 2, 2), 16); \
+           const data = new DataTransfer(); data.items.add(new File([bytes], 'jfk.wav', { type: 'audio/wav' })); \
+           const field = document.getElementById('file'); field.files = data.files; \
+           field.dispatchEvent(new Event('change')); return bytes.length; })()",
+    );
+    let status = page.wait_for("status", "done", Duration::from_secs(60));
+    let text = page.text_of("text");
+    eprintln!("status {status:?} after {:.1} s, text in the page: {text:?}", began.elapsed().as_secs_f64());
+    let words = |s: &str| s.to_lowercase().split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(words(&text), words(EXPECTED));
+    // Faster than the recording plays (11 s).
+    assert!(began.elapsed() < Duration::from_secs(9), "took {:?}", began.elapsed());
+
+    // Something that is not audio: an error in the page, no hang.
+    page.eval(
+        "(() => { const data = new DataTransfer(); data.items.add(new File(['not audio at all'], 'notes.txt')); \
+           const field = document.getElementById('file'); field.files = data.files; \
+           field.dispatchEvent(new Event('change')); return 0; })()",
+    );
+    let status = page.wait_for("status", "error", Duration::from_secs(20));
+    assert!(status.contains("not audio the browser can read"), "{status}");
     drop(page);
     drop(chrome);
 }

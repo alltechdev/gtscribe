@@ -81,9 +81,18 @@ use `gtscribe.js` (served by it); a Discourse component is in
 gtscribe-server --listen 127.0.0.1:8787 --allow-origin https://your.site
 ```
 
+```js
+const session = await Gtscribe.start({ url, onPartial: (text) => show(text) });   // microphone
+const text = await session.finish();
+const text2 = await Gtscribe.transcribeFile(input.files[0], { url, onPartial });  // a recording
+```
+
 The client captures the microphone at the browser's rate and brings it to
 16 kHz with a filter, so hiss above the speech band cannot turn into
-misheard words; tested in real Chrome, also without AudioWorklet.
+misheard words; tested in real Chrome, also without AudioWorklet. A
+recording can be in any format the browser decodes (WAV, MP3, M4A, Ogg,
+WebM) and is sent faster than it plays; the relay's `--max-seconds`
+(default 120) bounds how long one session may take.
 
 Each partial **replaces** the previous one. If a session fails after
 partials were shown, the last partial was never confirmed: keep it on

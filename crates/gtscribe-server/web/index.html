@@ -15,6 +15,7 @@
 <body>
 <h1>gtscribe</h1>
 <button id="toggle">Start dictation</button><span id="status" role="status">idle</span>
+<p><label>or a recording: <input type="file" id="file" accept="audio/*,video/*"></label></p>
 <div id="text" aria-live="polite"></div>
 <script src="/gtscribe.js"></script>
 <script>
@@ -71,6 +72,23 @@
     } catch (error) {
       status.textContent = "error: " + error.message;
     }
+  };
+  // A recording instead of the microphone.
+  const picker = document.getElementById("file");
+  picker.onchange = async () => {
+    const file = picker.files[0];
+    if (!file || session) return;
+    toggle.disabled = true;
+    status.textContent = "reading " + file.name;
+    try {
+      const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
+      text.textContent = await Gtscribe.transcribeFile(file, { url, onPartial: (t, record) => { status.textContent = "transcribing"; showPartial(t, record); } });
+      status.textContent = "done";
+    } catch (error) {
+      status.textContent = "error: " + error.message + (error.partial ? " (the text shown is unconfirmed)" : "");
+    }
+    toggle.disabled = false;
+    picker.value = "";
   };
 </script>
 </body>

@@ -67,6 +67,10 @@ try (Gtscribe.Session s = new Gtscribe.Session(partial -> runOnUiThread(() -> vi
 }   // call s.cancel() from any thread (e.g. onDestroy) to abort
 ```
 
+A recording made earlier goes to `Gtscribe.recognize(bytes, onPartial)` in
+one call: raw 16 kHz mono 16-bit PCM, or the bytes of a WAV file of any
+usual kind (any sample rate and channel count), which the library converts.
+
 The app needs `RECORD_AUDIO` (runtime permission on Android 6+); `INTERNET`
 comes from the library manifest. To punctuate partials, use one
 `Gtscribe.LivePunctuation` per session (`partial(text)` for each partial,
