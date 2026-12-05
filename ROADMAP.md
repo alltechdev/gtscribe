@@ -605,6 +605,9 @@ Verified live on Linux with the release binary, 2026-12-04:
       LibriSpeech clips run live
 - [x] Live via CLI on Windows (GitHub run 47399749620: file and stdin; core
       live suite 15 of 15 on `windows-latest`, direct connection)
+- [x] `transcribe --text`: only the final text as one plain line (as
+      formatted by `--text-mode`), for shell pipelines; run live with and
+      without formatting, exit 1 with the error on stderr for a missing file
 - [x] WAV input (`gtscribe_core::Audio`, used by `transcribe`,
       `build-request` and `bench`; raw PCM passes through): 8, 16, 24 and
       32-bit integer, 32 and 64-bit float, A-law, mu-law; any channel count;

@@ -35,6 +35,7 @@ ffmpeg -i in.mp3 -f wav - | target/release/gtscribe transcribe -
 cargo build --release
 target/release/gtscribe transcribe in.wav --text-mode auto     # with punctuation
 target/release/gtscribe transcribe in.wav --text-mode auto --grammar   # and grammar fixes
+target/release/gtscribe transcribe in.wav --text-mode auto --text      # just the text, one line
 arecord -f S16_LE -r 16000 -c 1 -t raw | target/release/gtscribe transcribe -
 ```
 

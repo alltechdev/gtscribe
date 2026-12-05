@@ -18,13 +18,14 @@ usage:
       Decode a saved HTTP response body offline.
   gtscribe build-request <audio> <output.bin>
       Build the binary upload body offline (raw PCM or WAV, as for transcribe).
-  gtscribe transcribe <audio | -> [--paced] [--timeout SECONDS] [--no-partials] [--times]
+  gtscribe transcribe <audio | -> [--paced] [--timeout SECONDS] [--no-partials] [--text] [--times]
       Send audio to Google: a WAV file (any sample rate, channels and usual
       encoding; converted to what the service takes) or raw s16le 16 kHz
       mono PCM. '-' reads stdin, WAV or raw alike.
       --paced        send a file at recording speed
       --timeout      overall deadline in seconds
       --no-partials  print only the final record
+      --text         print only the final text, as one plain line
       --times        add elapsed seconds to every record
       --text-mode M  raw (default), sentences (capitalize), commands (also
                      turn spoken words like comma or new line into symbols),
@@ -229,11 +230,16 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut auto_stop = None;
     let mut trailing = None;
     let mut details = false;
+    let mut text_only = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--paced" => paced = true,
             "--no-partials" => partials = false,
+            "--text" => {
+                text_only = true;
+                partials = false;
+            }
             "--times" => times = true,
             "--identifier" => identifier = true,
             "--stats" => stats = true,
@@ -422,6 +428,12 @@ fn transcribe(args: &[String]) -> ExitCode {
             };
             let confidence = t.confidence().map_or(String::new(), |c| format!(", \"confidence\": {c:.3}"));
             let detail = if details { format!(", \"segments\": {}", t.segments_json()) } else { String::new() };
+            if text_only {
+                // Just the words, as formatted: for shell pipelines.
+                let record: serde_json::Value = serde_json::from_str(&format!("{{{fields}}}")).unwrap_or_default();
+                println!("{}", record["text"].as_str().unwrap_or(&t.text));
+                return ExitCode::SUCCESS;
+            }
             println!("{{\"type\": \"final\", {time}{used}\"channel\": \"{}\", {fields}{confidence}{detail}}}", t.channel.as_str());
             ExitCode::SUCCESS
         }
