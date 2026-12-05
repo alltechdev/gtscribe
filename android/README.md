@@ -46,6 +46,11 @@ Outputs:
 - `gtscribe/build/outputs/aar/gtscribe-release.aar`
 - `sample/build/outputs/apk/debug/sample-debug.apk`
 
+The `platforms` workflow on GitHub builds the same two files and keeps
+them for 30 days as the artifact `gtscribe-android` of each run (Actions →
+the run → Artifacts). The APK holds the library for arm64, armv7 and
+x86_64, so it installs on a phone as it is: `adb install sample-debug.apk`.
+
 `src/main/jniLibs/` is a build product (ignored by git); the library build
 stops with a clear message if any ABI is missing.
 

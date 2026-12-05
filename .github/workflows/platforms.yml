@@ -123,6 +123,14 @@ jobs:
           cd android
           gradle --no-daemon :gtscribe:assembleRelease :sample:assembleDebug
           ls -la gtscribe/build/outputs/aar/gtscribe-release.aar sample/build/outputs/apk/debug/sample-debug.apk
+      - name: Keep the sample app and the library (arm64, armv7, x86_64) for installing on a phone
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtscribe-android
+          path: |
+            android/sample/build/outputs/apk/debug/sample-debug.apk
+            android/gtscribe/build/outputs/aar/gtscribe-release.aar
+          retention-days: 30
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
