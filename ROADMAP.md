@@ -904,7 +904,12 @@ so the web path is a relay built from the same core.
       development machine with Chrome 158 on the same commit and on the
       later ones). Not explained yet: the tests now print the browser's
       version. The round after it (b6e578c) did not run: GitHub started
-      no job, for a billing reason on the account
+      no job, for a billing reason on the account. Until it runs
+      again, on the development machine: `scripts/ci-local.sh --live`
+      passed in full on 5 December with the recovery and stall handling
+      in (offline tests, lints, C header and builds, live core with the
+      two proxy tests, live relay, live Chrome 5 of 5, live CLI, live C),
+      and the C and Java live tests passed against the newest libraries
 
 ## 10. Handling changes to the undocumented API
 
