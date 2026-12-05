@@ -3,7 +3,7 @@
 Fast speech-to-text through Google's paired voice-search endpoints. Pure Rust,
 live partial results, automatic punctuation and grammar fixes, no API key or
 account. Small
-enough for low-end phones (2 to 3 MB, about 5 MB of memory). Plugs into Android,
+enough for low-end phones (2 to 3 MB, 5 to 9 MB of memory). Plugs into Android,
 Linux (x86-64 and ARM64), Windows and the web through a C library, JNI, a
 WebSocket relay, or the command line.
 
@@ -190,7 +190,7 @@ see [docs/text-quality.md](docs/text-quality.md)). The same modes undo capitals 
 | First partial result after starting | 0.4 s median |
 | Partial result behind the audio it covers, in real time | 0.09 s median |
 | Final result after the last audio, in real time | 0.26 s median |
-| Size and memory | 2.0 to 2.8 MB per platform, 4 to 7 MB while running (x86-64 and ARM64) |
+| Size and memory | 2.0 to 3.0 MB per platform, 4 to 7 MB while running (x86-64 and ARM64), 9 MB after twenty minutes of dictation with punctuation |
 
 Recognition is Google's; these numbers measure it. Details and raw results:
 [docs/accuracy.md](docs/accuracy.md), [docs/performance.md](docs/performance.md).
@@ -208,7 +208,9 @@ Java, C and .NET bindings on Windows and the library and sample app in an
 Android emulator (`.github/workflows/platforms.yml`, `arm.yml`; started by
 changing `.github/run-platforms` or `.github/run-arm`). A daily canary
 (`canary.yml`) sends one recording and opens an issue if the service
-answers differently.
+answers differently. Where Actions cannot run, the same checks by hand are
+in [docs/measuring.md](docs/measuring.md); the canary is then
+`gtscribe canary` from a scheduler of your own.
 
 ## More
 
