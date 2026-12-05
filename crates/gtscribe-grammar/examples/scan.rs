@@ -17,12 +17,20 @@ fn main() {
             changed += 1;
             for s in &applied {
                 *rules.entry(s.rule.clone()).or_default() += 1;
-                let from = line[..s.start].rfind(' ').map_or(0, |p| line[..p].rfind(' ').map_or(0, |q| q + 1));
+                let from = line[..s.start]
+                    .rfind(' ')
+                    .map_or(0, |p| line[..p].rfind(' ').map_or(0, |q| q + 1));
                 let to = line[s.end..].find(' ').map_or(line.len(), |p| {
                     let p = s.end + p + 1;
                     line[p..].find(' ').map_or(line.len(), |q| p + q)
                 });
-                println!("{}\t{} -> {}\t...{}...", s.rule, s.original, s.replacements[0], &line[from..to]);
+                println!(
+                    "{}\t{} -> {}\t...{}...",
+                    s.rule,
+                    s.original,
+                    s.replacements[0],
+                    &line[from..to]
+                );
             }
         }
     }

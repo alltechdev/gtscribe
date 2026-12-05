@@ -16,63 +16,342 @@
 fn pieces(language: &str) -> Option<&'static [&'static str]> {
     Some(match language {
         "nl" => &[
-            "nul", "twee", "drie", "vier", "vijf", "zes", "zeven", "acht", "negen", "tien", "elf", "twaalf", "der",
-            "veer", "tig", "twin", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig",
-            "honderd", "duizend", "miljoen", "miljard", "en", "ën", "eerste", "tweede", "derde", "de", "ste", "een",
+            "nul", "twee", "drie", "vier", "vijf", "zes", "zeven", "acht", "negen", "tien", "elf",
+            "twaalf", "der", "veer", "tig", "twin", "dertig", "veertig", "vijftig", "zestig",
+            "zeventig", "tachtig", "negentig", "honderd", "duizend", "miljoen", "miljard", "en",
+            "ën", "eerste", "tweede", "derde", "de", "ste", "een",
         ],
         "de" => &[
-            "null", "zwei", "drei", "vier", "fünf", "sechs", "sech", "sieben", "sieb", "acht", "neun", "zehn", "elf",
-            "zwölf", "zwanzig", "dreißig", "dreissig", "zig", "hundert", "tausend", "million", "millionen",
-            "milliarde", "milliarden", "und", "erste", "ersten", "erster", "zweite", "zweiten", "dritte", "dritten",
-            "te", "ten", "ter", "ste", "sten", "ster", "ein", "eins",
+            "null",
+            "zwei",
+            "drei",
+            "vier",
+            "fünf",
+            "sechs",
+            "sech",
+            "sieben",
+            "sieb",
+            "acht",
+            "neun",
+            "zehn",
+            "elf",
+            "zwölf",
+            "zwanzig",
+            "dreißig",
+            "dreissig",
+            "zig",
+            "hundert",
+            "tausend",
+            "million",
+            "millionen",
+            "milliarde",
+            "milliarden",
+            "und",
+            "erste",
+            "ersten",
+            "erster",
+            "zweite",
+            "zweiten",
+            "dritte",
+            "dritten",
+            "te",
+            "ten",
+            "ter",
+            "ste",
+            "sten",
+            "ster",
+            "ein",
+            "eins",
         ],
         "fr" => &[
-            "zéro", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize",
-            "quatorze", "quinze", "seize", "vingt", "vingts", "trente", "quarante", "cinquante", "soixante", "cent",
-            "cents", "mille", "million", "millions", "milliard", "milliards", "premier", "première", "deuxième",
-            "second", "seconde", "troisième", "quatrième", "cinquième", "sixième", "septième", "huitième",
-            "neuvième", "dixième", "onzième", "douzième", "treizième", "quatorzième", "quinzième", "seizième",
-            "vingtième", "centième", "millième",
+            "zéro",
+            "deux",
+            "trois",
+            "quatre",
+            "cinq",
+            "six",
+            "sept",
+            "huit",
+            "neuf",
+            "dix",
+            "onze",
+            "douze",
+            "treize",
+            "quatorze",
+            "quinze",
+            "seize",
+            "vingt",
+            "vingts",
+            "trente",
+            "quarante",
+            "cinquante",
+            "soixante",
+            "cent",
+            "cents",
+            "mille",
+            "million",
+            "millions",
+            "milliard",
+            "milliards",
+            "premier",
+            "première",
+            "deuxième",
+            "second",
+            "seconde",
+            "troisième",
+            "quatrième",
+            "cinquième",
+            "sixième",
+            "septième",
+            "huitième",
+            "neuvième",
+            "dixième",
+            "onzième",
+            "douzième",
+            "treizième",
+            "quatorzième",
+            "quinzième",
+            "seizième",
+            "vingtième",
+            "centième",
+            "millième",
         ],
         "es" => &[
-            "cero", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce",
-            "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve", "veinte", "veintiuno",
-            "veintidós", "veintitrés", "veinticuatro", "veinticinco", "veintiséis", "veintisiete", "veintiocho",
-            "veintinueve", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa", "cien",
-            "ciento", "doscientos", "trescientos", "cuatrocientos", "quinientos", "seiscientos", "setecientos",
-            "ochocientos", "novecientos", "mil", "millón", "millones", "primero", "primera", "primer", "segundo",
-            "segunda", "tercero", "tercera", "tercer", "cuarto", "cuarta", "quinto", "quinta",
+            "cero",
+            "dos",
+            "tres",
+            "cuatro",
+            "cinco",
+            "seis",
+            "siete",
+            "ocho",
+            "nueve",
+            "diez",
+            "once",
+            "doce",
+            "trece",
+            "catorce",
+            "quince",
+            "dieciséis",
+            "diecisiete",
+            "dieciocho",
+            "diecinueve",
+            "veinte",
+            "veintiuno",
+            "veintidós",
+            "veintitrés",
+            "veinticuatro",
+            "veinticinco",
+            "veintiséis",
+            "veintisiete",
+            "veintiocho",
+            "veintinueve",
+            "treinta",
+            "cuarenta",
+            "cincuenta",
+            "sesenta",
+            "setenta",
+            "ochenta",
+            "noventa",
+            "cien",
+            "ciento",
+            "doscientos",
+            "trescientos",
+            "cuatrocientos",
+            "quinientos",
+            "seiscientos",
+            "setecientos",
+            "ochocientos",
+            "novecientos",
+            "mil",
+            "millón",
+            "millones",
+            "primero",
+            "primera",
+            "primer",
+            "segundo",
+            "segunda",
+            "tercero",
+            "tercera",
+            "tercer",
+            "cuarto",
+            "cuarta",
+            "quinto",
+            "quinta",
         ],
         "pt" => &[
-            "zero", "dois", "duas", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze",
-            "treze", "catorze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove", "vinte",
-            "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa", "cem", "cento",
-            "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos",
-            "novecentos", "mil", "milhão", "milhões", "bilhão", "bilhões", "primeiro", "primeira", "segundo",
-            "segunda", "terceiro", "terceira", "quarto", "quarta", "quinto", "quinta",
+            "zero",
+            "dois",
+            "duas",
+            "três",
+            "quatro",
+            "cinco",
+            "seis",
+            "sete",
+            "oito",
+            "nove",
+            "dez",
+            "onze",
+            "doze",
+            "treze",
+            "catorze",
+            "quatorze",
+            "quinze",
+            "dezesseis",
+            "dezessete",
+            "dezoito",
+            "dezenove",
+            "vinte",
+            "trinta",
+            "quarenta",
+            "cinquenta",
+            "sessenta",
+            "setenta",
+            "oitenta",
+            "noventa",
+            "cem",
+            "cento",
+            "duzentos",
+            "trezentos",
+            "quatrocentos",
+            "quinhentos",
+            "seiscentos",
+            "setecentos",
+            "oitocentos",
+            "novecentos",
+            "mil",
+            "milhão",
+            "milhões",
+            "bilhão",
+            "bilhões",
+            "primeiro",
+            "primeira",
+            "segundo",
+            "segunda",
+            "terceiro",
+            "terceira",
+            "quarto",
+            "quarta",
+            "quinto",
+            "quinta",
         ],
         "it" => &[
-            "zero", "due", "tre", "tré", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici",
-            "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove",
-            "venti", "vent", "trenta", "trent", "quaranta", "quarant", "cinquanta", "cinquant", "sessanta",
-            "sessant", "settanta", "settant", "ottanta", "ottant", "novanta", "novant", "cento", "mille", "mila",
-            "milione", "milioni", "miliardo", "miliardi", "uno", "primo", "prima", "secondo", "seconda", "terzo",
-            "terza", "quarto", "quarta", "quinto", "quinta", "esimo", "esima",
+            "zero",
+            "due",
+            "tre",
+            "tré",
+            "quattro",
+            "cinque",
+            "sei",
+            "sette",
+            "otto",
+            "nove",
+            "dieci",
+            "undici",
+            "dodici",
+            "tredici",
+            "quattordici",
+            "quindici",
+            "sedici",
+            "diciassette",
+            "diciotto",
+            "diciannove",
+            "venti",
+            "vent",
+            "trenta",
+            "trent",
+            "quaranta",
+            "quarant",
+            "cinquanta",
+            "cinquant",
+            "sessanta",
+            "sessant",
+            "settanta",
+            "settant",
+            "ottanta",
+            "ottant",
+            "novanta",
+            "novant",
+            "cento",
+            "mille",
+            "mila",
+            "milione",
+            "milioni",
+            "miliardo",
+            "miliardi",
+            "uno",
+            "primo",
+            "prima",
+            "secondo",
+            "seconda",
+            "terzo",
+            "terza",
+            "quarto",
+            "quarta",
+            "quinto",
+            "quinta",
+            "esimo",
+            "esima",
         ],
         "id" => &[
-            "nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh",
-            "sebelas", "belas", "puluh", "seratus", "ratus", "seribu", "ribu", "juta", "miliar", "pertama", "kedua",
-            "ketiga", "keempat", "kelima",
+            "nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan",
+            "sepuluh", "sebelas", "belas", "puluh", "seratus", "ratus", "seribu", "ribu", "juta",
+            "miliar", "pertama", "kedua", "ketiga", "keempat", "kelima",
         ],
         "tr" => &[
-            "sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz", "on", "yirmi", "otuz",
-            "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan", "yüz", "bin", "milyon", "milyar", "birinci",
-            "ikinci", "üçüncü", "dördüncü", "beşinci",
+            "sıfır",
+            "bir",
+            "iki",
+            "üç",
+            "dört",
+            "beş",
+            "altı",
+            "yedi",
+            "sekiz",
+            "dokuz",
+            "on",
+            "yirmi",
+            "otuz",
+            "kırk",
+            "elli",
+            "altmış",
+            "yetmiş",
+            "seksen",
+            "doksan",
+            "yüz",
+            "bin",
+            "milyon",
+            "milyar",
+            "birinci",
+            "ikinci",
+            "üçüncü",
+            "dördüncü",
+            "beşinci",
         ],
         "sw" => &[
-            "sifuri", "moja", "mbili", "tatu", "nne", "tano", "sita", "saba", "nane", "tisa", "kumi", "ishirini",
-            "thelathini", "arobaini", "hamsini", "sitini", "sabini", "themanini", "tisini", "mia", "elfu",
-            "milioni", "bilioni",
+            "sifuri",
+            "moja",
+            "mbili",
+            "tatu",
+            "nne",
+            "tano",
+            "sita",
+            "saba",
+            "nane",
+            "tisa",
+            "kumi",
+            "ishirini",
+            "thelathini",
+            "arobaini",
+            "hamsini",
+            "sitini",
+            "sabini",
+            "themanini",
+            "tisini",
+            "mia",
+            "elfu",
+            "milioni",
+            "bilioni",
         ],
         _ => return None,
     })
@@ -85,12 +364,50 @@ pub const LANGUAGES: &[&str] = &["nl", "de", "fr", "es", "pt", "it", "id", "tr",
 /// when they stand alone.
 fn alone_is_a_word(language: &str, word: &str) -> bool {
     match language {
-        "nl" => matches!(word, "een" | "en" | "de" | "der" | "ste" | "veer" | "tig" | "twin" | "acht" | "elf"),
-        "de" => matches!(word, "ein" | "und" | "te" | "ten" | "ter" | "ste" | "sten" | "ster" | "zig" | "sech" | "sieb" | "acht" | "elf"),
+        "nl" => matches!(
+            word,
+            "een" | "en" | "de" | "der" | "ste" | "veer" | "tig" | "twin" | "acht" | "elf"
+        ),
+        "de" => matches!(
+            word,
+            "ein"
+                | "und"
+                | "te"
+                | "ten"
+                | "ter"
+                | "ste"
+                | "sten"
+                | "ster"
+                | "zig"
+                | "sech"
+                | "sieb"
+                | "acht"
+                | "elf"
+        ),
         "fr" => matches!(word, "second" | "seconde" | "cent" | "six" | "neuf"),
-        "es" => matches!(word, "cuarto" | "cuarta" | "once" | "primero" | "primera" | "primer" | "segundo" | "segunda"),
-        "pt" => matches!(word, "quarto" | "quarta" | "segundo" | "segunda" | "primeiro" | "primeira"),
-        "it" => matches!(word, "sei" | "uno" | "prima" | "primo" | "secondo" | "seconda" | "quarto" | "esimo" | "esima" | "vent" | "trent" | "tre"),
+        "es" => matches!(
+            word,
+            "cuarto" | "cuarta" | "once" | "primero" | "primera" | "primer" | "segundo" | "segunda"
+        ),
+        "pt" => matches!(
+            word,
+            "quarto" | "quarta" | "segundo" | "segunda" | "primeiro" | "primeira"
+        ),
+        "it" => matches!(
+            word,
+            "sei"
+                | "uno"
+                | "prima"
+                | "primo"
+                | "secondo"
+                | "seconda"
+                | "quarto"
+                | "esimo"
+                | "esima"
+                | "vent"
+                | "trent"
+                | "tre"
+        ),
         "id" => matches!(word, "belas" | "puluh" | "ratus" | "ribu" | "pertama"),
         "tr" => matches!(word, "bir" | "on" | "yüz" | "bin" | "kırk" | "elli"),
         "sw" => matches!(word, "moja" | "saba" | "mia"),
@@ -143,7 +460,9 @@ pub fn collapse(language: &str, words: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(words.len());
     for word in words {
         let after_number = out.last().map(String::as_str) == Some("<number>");
-        if is_number_word(language, list, &word) || (after_number && continues_a_number(language, &word)) {
+        if is_number_word(language, list, &word)
+            || (after_number && continues_a_number(language, &word))
+        {
             if !after_number {
                 out.push("<number>".into());
             }
@@ -159,26 +478,63 @@ mod tests {
     use super::*;
 
     fn run(language: &str, text: &str) -> String {
-        collapse(language, text.split_whitespace().map(str::to_owned).collect()).join(" ")
+        collapse(
+            language,
+            text.split_whitespace().map(str::to_owned).collect(),
+        )
+        .join(" ")
     }
 
     #[test]
     fn numbers_become_one_token_and_articles_stay() {
-        assert_eq!(run("nl", "op de dertiende dag met een hond"), "op de <number> dag met een hond");
-        assert_eq!(run("nl", "in 1998 waren er vierentwintig duizend"), "in <number> waren er <number>");
+        assert_eq!(
+            run("nl", "op de dertiende dag met een hond"),
+            "op de <number> dag met een hond"
+        );
+        assert_eq!(
+            run("nl", "in 1998 waren er vierentwintig duizend"),
+            "in <number> waren er <number>"
+        );
         assert_eq!(run("nl", "de 13e dag"), "de <number> dag");
-        assert_eq!(run("de", "am vierundzwanzigsten mai und ein hund"), "am <number> mai und ein hund");
-        assert_eq!(run("de", "dreihundert zwölf menschen um acht"), "<number> menschen um acht");
-        assert_eq!(run("fr", "le treizième jour vingt trois ans un chien"), "le <number> jour <number> ans un chien");
-        assert_eq!(run("es", "en mil novecientos noventa y dos una casa"), "en <number> y <number> una casa");
-        assert_eq!(run("pt", "em dois mil e três uma casa"), "em <number> e <number> uma casa");
-        assert_eq!(run("it", "nel ventitré e quarantacinque un cane"), "nel <number> e <number> un cane");
+        assert_eq!(
+            run("de", "am vierundzwanzigsten mai und ein hund"),
+            "am <number> mai und ein hund"
+        );
+        assert_eq!(
+            run("de", "dreihundert zwölf menschen um acht"),
+            "<number> menschen um acht"
+        );
+        assert_eq!(
+            run("fr", "le treizième jour vingt trois ans un chien"),
+            "le <number> jour <number> ans un chien"
+        );
+        assert_eq!(
+            run("es", "en mil novecientos noventa y dos una casa"),
+            "en <number> y <number> una casa"
+        );
+        assert_eq!(
+            run("pt", "em dois mil e três uma casa"),
+            "em <number> e <number> uma casa"
+        );
+        assert_eq!(
+            run("it", "nel ventitré e quarantacinque un cane"),
+            "nel <number> e <number> un cane"
+        );
         assert_eq!(run("id", "dua puluh tiga orang"), "<number> orang");
         assert_eq!(run("tr", "yirmi üç kişi bir ev"), "<number> kişi bir ev");
-        assert_eq!(run("sw", "watu ishirini na tatu"), "watu <number> na <number>");
+        assert_eq!(
+            run("sw", "watu ishirini na tatu"),
+            "watu <number> na <number>"
+        );
         // Words that merely contain number pieces are not numbers.
-        assert_eq!(run("nl", "zeven tiental achtergrond eend"), "<number> tiental achtergrond eend");
-        assert_eq!(run("de", "achtung dreieck zweifel"), "achtung dreieck zweifel");
+        assert_eq!(
+            run("nl", "zeven tiental achtergrond eend"),
+            "<number> tiental achtergrond eend"
+        );
+        assert_eq!(
+            run("de", "achtung dreieck zweifel"),
+            "achtung dreieck zweifel"
+        );
         // An unknown language: digits only.
         assert_eq!(run("xx", "two 2 3 dogs"), "two <number> dogs");
         assert_eq!(run("nl", ""), "");

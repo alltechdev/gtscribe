@@ -83,7 +83,12 @@ fn serve(idle_close: Option<Duration>) -> Server {
         }
     });
     let opts = Options {
-        endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
+        endpoint: Endpoint {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+            extra_roots: Vec::new(),
+        },
         proxy: Proxy::Direct,
         retries: 0,
         read_timeout: Duration::from_secs(3),
@@ -112,7 +117,10 @@ fn accepted(s: &Server) -> usize {
 
 fn run(opts: &Options) -> Capture {
     let capture = Arc::new(Mutex::new(Capture::default()));
-    let opts = Options { capture: Some(capture.clone()), ..opts.clone() };
+    let opts = Options {
+        capture: Some(capture.clone()),
+        ..opts.clone()
+    };
     let r = recognize(&PCM[..], false, &opts, |_| {}).unwrap();
     assert_eq!(r.text, "hello");
     let c = capture.lock().unwrap().clone();
@@ -167,9 +175,18 @@ fn preconnect_to_another_server_is_not_used() {
 
 #[test]
 fn preconnect_failure_is_reported_and_harmless() {
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let opts = Options {
-        endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
+        endpoint: Endpoint {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+            extra_roots: Vec::new(),
+        },
         proxy: Proxy::Direct,
         ..Options::default()
     };

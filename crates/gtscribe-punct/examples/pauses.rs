@@ -26,7 +26,10 @@ fn parse(line: &str) -> Option<Clip> {
         return None;
     }
     let words: Vec<String> = f[1].split(' ').map(str::to_owned).collect();
-    let pauses: Vec<f32> = f[2].split(' ').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    let pauses: Vec<f32> = f[2]
+        .split(' ')
+        .map(|p| p.parse().ok())
+        .collect::<Option<_>>()?;
     let gold: Vec<Mark> = f[3]
         .split(' ')
         .map(|m| match m {
@@ -37,11 +40,20 @@ fn parse(line: &str) -> Option<Clip> {
             _ => None,
         })
         .collect::<Option<_>>()?;
-    (words.len() == pauses.len() && words.len() == gold.len() && !words.is_empty()).then_some(Clip { words, pauses, gold })
+    (words.len() == pauses.len() && words.len() == gold.len() && !words.is_empty()).then_some(
+        Clip {
+            words,
+            pauses,
+            gold,
+        },
+    )
 }
 
 fn run(model: &Model, clips: &[&Clip], timed: bool) -> Stats {
-    let test: Vec<Utterance> = clips.iter().map(|c| (c.words.clone(), c.gold.clone())).collect();
+    let test: Vec<Utterance> = clips
+        .iter()
+        .map(|c| (c.words.clone(), c.gold.clone()))
+        .collect();
     let predicted: Vec<Vec<Mark>> = clips
         .iter()
         .map(|c| {
@@ -64,11 +76,18 @@ fn main() {
     let fit: Vec<&Clip> = clips.iter().step_by(2).collect();
     let test: Vec<&Clip> = clips.iter().skip(1).step_by(2).collect();
     let mut model = english();
-    println!("{} clips, {} words", clips.len(), clips.iter().map(|c| c.words.len()).sum::<usize>());
+    println!(
+        "{} clips, {} words",
+        clips.len(),
+        clips.iter().map(|c| c.words.len()).sum::<usize>()
+    );
 
     // How often each mark follows a pause of each length.
     let bins = [0.0f32, 0.1, 0.2, 0.3, 0.5, 0.8, f32::INFINITY];
-    println!("{:<12} {:>7} {:>7} {:>7} {:>7}", "pause s", "words", "end %", "comma %", "none %");
+    println!(
+        "{:<12} {:>7} {:>7} {:>7} {:>7}",
+        "pause s", "words", "end %", "comma %", "none %"
+    );
     for w in bins.windows(2) {
         let mut n = [0u64; 4];
         for c in &clips {
@@ -90,8 +109,18 @@ fn main() {
     }
 
     let weights = if args.len() == 6 {
-        let v: Vec<f32> = args[1..].iter().map(|a| a.parse().expect("number")).collect();
-        PauseWeights { min: v[0], end_per_second: v[1], end_below: v[2], comma_per_second: v[3], comma_below: v[4], ..PauseWeights::default() }
+        let v: Vec<f32> = args[1..]
+            .iter()
+            .map(|a| a.parse().expect("number"))
+            .collect();
+        PauseWeights {
+            min: v[0],
+            end_per_second: v[1],
+            end_below: v[2],
+            comma_per_second: v[3],
+            comma_below: v[4],
+            ..PauseWeights::default()
+        }
     } else {
         // Coordinate search on the fitting half.
         let mut best = PauseWeights::default();
@@ -127,7 +156,11 @@ fn main() {
     };
     println!("weights: {weights:?}");
     model.options.pause = weights;
-    for (name, set) in [("held-out half", &test), ("fitting half", &fit), ("all", &all)] {
+    for (name, set) in [
+        ("held-out half", &test),
+        ("fitting half", &fit),
+        ("all", &all),
+    ] {
         let text_only = run(&model, set, false);
         let timed = run(&model, set, true);
         println!("{name}:");

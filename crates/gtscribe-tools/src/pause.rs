@@ -64,7 +64,9 @@ fn sample(ids: &[String], count: usize) -> Vec<String> {
 /// (`{"id": ..., "rms": [...]}` per clip).
 pub fn prepare(args: &[String]) -> Result<(), String> {
     let usage = "usage: gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>";
-    let [pc_dir, ls_dir, out, count] = args else { return Err(usage.into()) };
+    let [pc_dir, ls_dir, out, count] = args else {
+        return Err(usage.into());
+    };
     let count: usize = count.parse().map_err(|_| usage.to_string())?;
 
     let mut refs: BTreeMap<String, String> = BTreeMap::new();
@@ -79,7 +81,10 @@ pub fn prepare(args: &[String]) -> Result<(), String> {
         let text = crate::read(&path.to_string_lossy())?;
         for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
             let rec = Json::parse(line).map_err(|e| format!("{}: {e}", path.display()))?;
-            if let (Some(audio), Some(text)) = (rec.get("audio_filepath").and_then(Json::str), rec.get("text").and_then(Json::str)) {
+            if let (Some(audio), Some(text)) = (
+                rec.get("audio_filepath").and_then(Json::str),
+                rec.get("text").and_then(Json::str),
+            ) {
                 refs.insert(crate::stem(audio).to_string(), text.to_string());
             }
         }
@@ -92,15 +97,26 @@ pub fn prepare(args: &[String]) -> Result<(), String> {
             }
         }
     })?;
-    let ids: Vec<String> = refs.keys().filter(|i| flacs.contains_key(*i)).cloned().collect();
-    println!("{} punctuated references, {} recordings, {} in both", refs.len(), flacs.len(), ids.len());
+    let ids: Vec<String> = refs
+        .keys()
+        .filter(|i| flacs.contains_key(*i))
+        .cloned()
+        .collect();
+    println!(
+        "{} punctuated references, {} recordings, {} in both",
+        refs.len(),
+        flacs.len(),
+        ids.len()
+    );
 
     let chosen = sample(&ids, count.min(ids.len()));
     let pcm_dir = Path::new(out).join("pcm");
     std::fs::create_dir_all(&pcm_dir).map_err(|e| format!("{}: {e}", pcm_dir.display()))?;
     let create = |name: &str| {
         let path = Path::new(out).join(name);
-        std::fs::File::create(&path).map(std::io::BufWriter::new).map_err(|e| format!("{}: {e}", path.display()))
+        std::fs::File::create(&path)
+            .map(std::io::BufWriter::new)
+            .map_err(|e| format!("{}: {e}", path.display()))
     };
     let (mut manifest, mut level_file) = (create("manifest.tsv")?, create("levels.jsonl")?);
     for clip in &chosen {
@@ -108,7 +124,16 @@ pub fn prepare(args: &[String]) -> Result<(), String> {
         let status = std::process::Command::new("ffmpeg")
             .args(["-nostdin", "-loglevel", "error", "-y", "-i"])
             .arg(&flacs[clip])
-            .args(["-ar", "16000", "-ac", "1", "-acodec", "pcm_s16le", "-f", "s16le"])
+            .args([
+                "-ar",
+                "16000",
+                "-ac",
+                "1",
+                "-acodec",
+                "pcm_s16le",
+                "-f",
+                "s16le",
+            ])
             .arg(&pcm_path)
             .status()
             .map_err(|e| format!("ffmpeg: {e}"))?;
@@ -117,19 +142,32 @@ pub fn prepare(args: &[String]) -> Result<(), String> {
         }
         let pcm = std::fs::read(&pcm_path).map_err(|e| format!("{}: {e}", pcm_path.display()))?;
         let reference = refs[clip].split_whitespace().collect::<Vec<_>>().join(" ");
-        let rms = levels(&pcm).iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+        let rms = levels(&pcm)
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
         writeln!(manifest, "{clip}\tpcm/{clip}.pcm\t{reference}").map_err(|e| e.to_string())?;
-        writeln!(level_file, "{{\"id\": \"{clip}\", \"rms\": [{rms}]}}").map_err(|e| e.to_string())?;
+        writeln!(level_file, "{{\"id\": \"{clip}\", \"rms\": [{rms}]}}")
+            .map_err(|e| e.to_string())?;
     }
-    manifest.flush().and_then(|()| level_file.flush()).map_err(|e| e.to_string())?;
+    manifest
+        .flush()
+        .and_then(|()| level_file.flush())
+        .map_err(|e| e.to_string())?;
     println!("{} clips written to {out}", chosen.len());
     Ok(())
 }
 
 /// A token as a bare lower-case word; empty when it has no letters or digits.
 pub fn norm(token: &str) -> String {
-    let kept: String = token.chars().filter(|c| c.is_alphanumeric() || matches!(c, '\'' | '-' | '’')).collect();
-    kept.trim_matches(['\'', '-', '’']).to_lowercase().replace('’', "'")
+    let kept: String = token
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '\'' | '-' | '’'))
+        .collect();
+    kept.trim_matches(['\'', '-', '’'])
+        .to_lowercase()
+        .replace('’', "'")
 }
 
 /// Words of a punctuated text and the mark after each: `.` `?` `,` or `_`.
@@ -199,7 +237,10 @@ pub fn gold_marks(recognized: &[String], ref_words: &[String], ref_marks: &[char
 }
 
 fn bare_words(text: &str) -> Vec<String> {
-    text.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect()
+    text.split_whitespace()
+        .map(norm)
+        .filter(|w| !w.is_empty())
+        .collect()
 }
 
 /// `pause-clips`: one line per clip for the punctuation crate's `pauses`
@@ -232,20 +273,35 @@ pub fn clips(args: &[String]) -> Result<(), String> {
         }
     }
     let mut rms: HashMap<String, Vec<f64>> = HashMap::new();
-    for line in crate::read(level_path)?.lines().filter(|l| !l.trim().is_empty()) {
+    for line in crate::read(level_path)?
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+    {
         let rec = Json::parse(line).map_err(|e| format!("{level_path}: {e}"))?;
-        if let (Some(id), Some(values)) = (rec.get("id").and_then(Json::str), rec.get("rms").and_then(Json::arr)) {
-            rms.insert(id.to_string(), values.iter().filter_map(Json::num).collect());
+        if let (Some(id), Some(values)) = (
+            rec.get("id").and_then(Json::str),
+            rec.get("rms").and_then(Json::arr),
+        ) {
+            rms.insert(
+                id.to_string(),
+                values.iter().filter_map(Json::num).collect(),
+            );
         }
     }
     let (mut used, mut skipped, mut attached, mut lost) = (0, 0, 0, 0);
     let mut out = std::io::stdout().lock();
-    for line in crate::read(results)?.lines().filter(|l| !l.trim().is_empty()) {
+    for line in crate::read(results)?
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+    {
         let rec = Json::parse(line).map_err(|e| format!("{results}: {e}"))?;
         let id = rec.get("id").and_then(Json::str).unwrap_or("");
-        let (Some(text), Some(start), Some(reference), Some(levels)) =
-            (rec.get("text").and_then(Json::str), rec.get("audio_start_s").and_then(Json::num), refs.get(id), rms.get(id))
-        else {
+        let (Some(text), Some(start), Some(reference), Some(levels)) = (
+            rec.get("text").and_then(Json::str),
+            rec.get("audio_start_s").and_then(Json::num),
+            refs.get(id),
+            rms.get(id),
+        ) else {
             skipped += 1;
             continue;
         };
@@ -261,13 +317,21 @@ pub fn clips(args: &[String]) -> Result<(), String> {
             .iter()
             .filter_map(|p| {
                 let pair = p.arr()?;
-                let at = if by_reach { pair.get(2)?.num()? } else { pair.first()?.num()? - start };
+                let at = if by_reach {
+                    pair.get(2)?.num()?
+                } else {
+                    pair.first()?.num()? - start
+                };
                 Some((at, bare_words(pair.get(1)?.str()?)))
             })
             .collect();
         let mut after = vec![0.0_f64; recognized.len()];
         for (s, e) in pauses(levels) {
-            let Some(words) = partials.iter().rfind(|(t, _)| *t <= e + lag).map(|(_, w)| w).filter(|w| !w.is_empty())
+            let Some(words) = partials
+                .iter()
+                .rfind(|(t, _)| *t <= e + lag)
+                .map(|(_, w)| w)
+                .filter(|w| !w.is_empty())
             else {
                 lost += 1;
                 continue;
@@ -315,21 +379,35 @@ pub fn clips(args: &[String]) -> Result<(), String> {
 /// References are LibriSpeech-PC manifest lines (`audio_filepath`, `text`).
 pub fn segment_clips(args: &[String]) -> Result<(), String> {
     let [results, references] = args else {
-        return Err("usage: gtscribe-tools segment-clips <results.jsonl> <references.jsonl>".into());
+        return Err(
+            "usage: gtscribe-tools segment-clips <results.jsonl> <references.jsonl>".into(),
+        );
     };
     let mut refs: HashMap<String, String> = HashMap::new();
-    for line in crate::read(references)?.lines().map(str::trim).filter(|l| !l.is_empty()) {
+    for line in crate::read(references)?
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+    {
         let rec = Json::parse(line).map_err(|e| format!("{references}: {e}"))?;
-        if let (Some(audio), Some(text)) = (rec.get("audio_filepath").and_then(Json::str), rec.get("text").and_then(Json::str)) {
+        if let (Some(audio), Some(text)) = (
+            rec.get("audio_filepath").and_then(Json::str),
+            rec.get("text").and_then(Json::str),
+        ) {
             refs.insert(crate::stem(audio).to_string(), text.to_string());
         }
     }
     let (mut used, mut skipped, mut gaps) = (0, 0, 0);
     let mut out = std::io::stdout().lock();
-    for line in crate::read(results)?.lines().filter(|l| !l.trim().is_empty()) {
+    for line in crate::read(results)?
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+    {
         let rec = Json::parse(line).map_err(|e| format!("{results}: {e}"))?;
         let id = rec.get("id").and_then(Json::str).unwrap_or("");
-        let (Some(segments), Some(reference)) = (rec.get("segments").and_then(Json::arr), refs.get(id)) else {
+        let (Some(segments), Some(reference)) =
+            (rec.get("segments").and_then(Json::arr), refs.get(id))
+        else {
             skipped += 1;
             continue;
         };
@@ -342,7 +420,10 @@ pub fn segment_clips(args: &[String]) -> Result<(), String> {
             after.extend(std::iter::repeat_n(0.0, words.len()));
             recognized.extend(words);
             let end = segment.get("end_s").and_then(Json::num);
-            let next = segments.get(i + 1).and_then(|n| n.get("start_s")).and_then(Json::num);
+            let next = segments
+                .get(i + 1)
+                .and_then(|n| n.get("start_s"))
+                .and_then(Json::num);
             if let (Some(end), Some(next), Some(last)) = (end, next, after.last_mut()) {
                 *last = (next - end).max(0.0);
                 gaps += 1;
@@ -356,7 +437,14 @@ pub fn segment_clips(args: &[String]) -> Result<(), String> {
         let gold = gold_marks(&recognized, &ref_words, &ref_marks);
         let pauses: Vec<String> = after.iter().map(|p| format!("{p:.2}")).collect();
         let marks: Vec<String> = gold.iter().map(char::to_string).collect();
-        writeln!(out, "{id}\t{}\t{}\t{}", recognized.join(" "), pauses.join(" "), marks.join(" ")).map_err(|e| e.to_string())?;
+        writeln!(
+            out,
+            "{id}\t{}\t{}\t{}",
+            recognized.join(" "),
+            pauses.join(" "),
+            marks.join(" ")
+        )
+        .map_err(|e| e.to_string())?;
         used += 1;
     }
     eprintln!("{used} clips, {skipped} skipped, {gaps} gaps between segments");
@@ -404,8 +492,14 @@ mod tests {
         rms.extend(vec![20.0; 10]);
         let found = pauses(&rms);
         assert_eq!(found.len(), 1);
-        assert!((found[0].0 - 0.4).abs() < 1e-9 && (found[0].1 - 0.9).abs() < 1e-9, "{found:?}");
-        assert_eq!(sample(&words("a b c d e f"), 3), sample(&words("a b c d e f"), 3));
+        assert!(
+            (found[0].0 - 0.4).abs() < 1e-9 && (found[0].1 - 0.9).abs() < 1e-9,
+            "{found:?}"
+        );
+        assert_eq!(
+            sample(&words("a b c d e f"), 3),
+            sample(&words("a b c d e f"), 3)
+        );
         assert_eq!(sample(&words("a b c"), 3), words("a b c"));
     }
 }

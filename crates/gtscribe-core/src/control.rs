@@ -115,7 +115,9 @@ impl Control {
 
     pub fn io_timeout(&self, limit: Duration) -> Duration {
         match self.0.deadline {
-            Some(d) => limit.min(d.saturating_duration_since(Instant::now())).max(Duration::from_millis(1)),
+            Some(d) => limit
+                .min(d.saturating_duration_since(Instant::now()))
+                .max(Duration::from_millis(1)),
             None => limit,
         }
     }
@@ -189,7 +191,11 @@ pub(crate) struct Emitter<'a> {
 
 impl<'a> Emitter<'a> {
     pub fn new(control: Control, f: Box<dyn FnMut(&str) + Send + 'a>) -> Self {
-        Emitter { control, cb: Mutex::new((f, None)), emitted: AtomicBool::new(false) }
+        Emitter {
+            control,
+            cb: Mutex::new((f, None)),
+            emitted: AtomicBool::new(false),
+        }
     }
 
     /// True once the callback has been given anything.

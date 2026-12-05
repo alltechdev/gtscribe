@@ -8,7 +8,10 @@
 use std::time::Instant;
 
 fn main() {
-    let rounds: usize = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(10);
+    let rounds: usize = std::env::args()
+        .nth(1)
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(10);
     let options = gtscribe_core::Options::default();
     let mut resumed = Vec::new();
     for round in 0..rounds {

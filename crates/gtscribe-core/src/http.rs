@@ -35,7 +35,12 @@ pub struct Endpoint {
 
 impl Default for Endpoint {
     fn default() -> Self {
-        Endpoint { host: "www.google.com".into(), port: 443, tls: true, extra_roots: Vec::new() }
+        Endpoint {
+            host: "www.google.com".into(),
+            port: 443,
+            tls: true,
+            extra_roots: Vec::new(),
+        }
     }
 }
 
@@ -106,7 +111,10 @@ fn tls_config(extra_roots: &[Vec<u8>]) -> Result<Arc<ClientConfig>> {
     type ForRoots = (Vec<Vec<u8>>, Arc<ClientConfig>);
     static WITH_ROOTS: std::sync::Mutex<Vec<ForRoots>> = std::sync::Mutex::new(Vec::new());
     if extra_roots.is_empty() {
-        return CONFIG.get_or_init(|| build_tls_config(&[])).clone().map_err(Error::Tls);
+        return CONFIG
+            .get_or_init(|| build_tls_config(&[]))
+            .clone()
+            .map_err(Error::Tls);
     }
     let mut cached = WITH_ROOTS.lock().unwrap_or_else(|p| p.into_inner());
     if let Some((_, c)) = cached.iter().find(|(r, _)| r == extra_roots) {
@@ -125,11 +133,21 @@ fn base64(input: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for c in input.chunks(3) {
-        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -141,7 +159,11 @@ struct ProxyAddr {
 }
 
 fn parse_proxy(url: &str) -> Result<ProxyAddr> {
-    let bad = || Error::Proxy(format!("unsupported proxy URL (need http://host:port): {url}"));
+    let bad = || {
+        Error::Proxy(format!(
+            "unsupported proxy URL (need http://host:port): {url}"
+        ))
+    };
     let rest = url.trim().strip_prefix("http://").ok_or_else(bad)?;
     let rest = rest.split('/').next().unwrap_or("");
     let (auth, hostport) = match rest.rsplit_once('@') {
@@ -153,7 +175,11 @@ fn parse_proxy(url: &str) -> Result<ProxyAddr> {
         _ if !hostport.is_empty() => (hostport, 80),
         _ => return Err(bad()),
     };
-    Ok(ProxyAddr { host: host.trim_matches(|c| c == '[' || c == ']').to_owned(), port, auth })
+    Ok(ProxyAddr {
+        host: host.trim_matches(|c| c == '[' || c == ']').to_owned(),
+        port,
+        auth,
+    })
 }
 
 fn resolve_proxy(proxy: &Proxy) -> Result<Option<ProxyAddr>> {
@@ -187,7 +213,9 @@ fn tcp_connect(host: &str, port: u16, control: &Control, limit: Duration) -> Res
             Err(e) => last = Some(e),
         }
     }
-    Err(failed(&last.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no address"))))
+    Err(failed(&last.unwrap_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, "no address")
+    })))
 }
 
 pub(crate) struct Timeouts {
@@ -235,8 +263,16 @@ pub(crate) fn preconnect_with(endpoint: &Endpoint, proxy: &Proxy, t: &Timeouts) 
     };
     let control = Control::new(crate::CancelToken::new(), None);
     let opened: Vec<Result<Conn>> = std::thread::scope(|s| {
-        let handles: Vec<_> = (have..2).map(|_| s.spawn(|| Conn::connect(endpoint, proxy, &control, t))).collect();
-        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(Error::protocol("preconnect thread failed")))).collect()
+        let handles: Vec<_> = (have..2)
+            .map(|_| s.spawn(|| Conn::connect(endpoint, proxy, &control, t)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err(Error::protocol("preconnect thread failed")))
+            })
+            .collect()
     });
     // The pool keeps the sockets; this control never shuts them.
     control.forget_sockets();
@@ -263,15 +299,24 @@ pub(crate) struct Head {
 impl Conn {
     /// A connection opened by [`preconnect`], if one is still fresh and open;
     /// otherwise a new one.
-    pub fn open(endpoint: &Endpoint, proxy: &Proxy, control: &Control, t: &Timeouts) -> Result<Conn> {
+    pub fn open(
+        endpoint: &Endpoint,
+        proxy: &Proxy,
+        control: &Control,
+        t: &Timeouts,
+    ) -> Result<Conn> {
         control.check()?;
         let key = pool_key(endpoint, proxy);
         loop {
             let taken = {
                 let mut p = pool().lock().unwrap_or_else(|e| e.into_inner());
-                p.iter().position(|(k, _, _)| *k == key).map(|i| p.remove(i))
+                p.iter()
+                    .position(|(k, _, _)| *k == key)
+                    .map(|i| p.remove(i))
             };
-            let Some((_, at, mut conn)) = taken else { break };
+            let Some((_, at, mut conn)) = taken else {
+                break;
+            };
             if at.elapsed() >= PRECONNECT_MAX_IDLE || !conn.alive() {
                 continue;
             }
@@ -300,12 +345,22 @@ impl Conn {
             return false;
         }
         let mut b = [0u8; 1];
-        let open = matches!(self.stream.read(&mut b), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
+        let open =
+            matches!(self.stream.read(&mut b), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
         self.tcp().set_nonblocking(false).is_ok() && open
     }
 
-    fn connect(endpoint: &Endpoint, proxy: &Proxy, control: &Control, t: &Timeouts) -> Result<Conn> {
-        let proxy = if endpoint.tls { resolve_proxy(proxy)? } else { None };
+    fn connect(
+        endpoint: &Endpoint,
+        proxy: &Proxy,
+        control: &Control,
+        t: &Timeouts,
+    ) -> Result<Conn> {
+        let proxy = if endpoint.tls {
+            resolve_proxy(proxy)?
+        } else {
+            None
+        };
         let tcp = match &proxy {
             Some(p) => tcp_connect(&p.host, p.port, control, t.connect)?,
             None => tcp_connect(&endpoint.host, endpoint.port, control, t.connect)?,
@@ -318,22 +373,33 @@ impl Conn {
         }
         let mut resumed = None;
         let stream = if endpoint.tls {
-            let name = ServerName::try_from(endpoint.host.clone()).map_err(|e| Error::Tls(e.to_string()))?;
-            let tls = ClientConnection::new(tls_config(&endpoint.extra_roots)?, name).map_err(|e| Error::Tls(e.to_string()))?;
+            let name = ServerName::try_from(endpoint.host.clone())
+                .map_err(|e| Error::Tls(e.to_string()))?;
+            let tls = ClientConnection::new(tls_config(&endpoint.extra_roots)?, name)
+                .map_err(|e| Error::Tls(e.to_string()))?;
             let mut s = StreamOwned::new(tls, tcp);
             // Complete the handshake now so certificate errors surface here.
             while s.conn.is_handshaking() {
-                s.conn.complete_io(&mut s.sock).map_err(|e| match e.kind() {
-                    io::ErrorKind::InvalidData => Error::Tls(e.to_string()),
-                    _ => Error::from(e),
-                })?;
+                s.conn
+                    .complete_io(&mut s.sock)
+                    .map_err(|e| match e.kind() {
+                        io::ErrorKind::InvalidData => Error::Tls(e.to_string()),
+                        _ => Error::from(e),
+                    })?;
             }
             resumed = Some(s.conn.handshake_kind() == Some(rustls::HandshakeKind::Resumed));
             Stream::Tls(Box::new(s))
         } else {
             Stream::Plain(tcp)
         };
-        Ok(Conn { stream, buf: Vec::new(), pos: 0, out: Vec::new(), resumed, preconnected: false })
+        Ok(Conn {
+            stream,
+            buf: Vec::new(),
+            pos: 0,
+            out: Vec::new(),
+            resumed,
+            preconnected: false,
+        })
     }
 
     pub fn send(&mut self, bytes: &[u8]) -> Result<()> {
@@ -385,12 +451,17 @@ impl Conn {
         loop {
             if let Some(i) = self.buf[self.pos..].iter().position(|&b| b == b'\n') {
                 let line = &self.buf[self.pos..self.pos + i];
-                let line = String::from_utf8_lossy(line).trim_end_matches('\r').to_owned();
+                let line = String::from_utf8_lossy(line)
+                    .trim_end_matches('\r')
+                    .to_owned();
                 self.pos += i + 1;
                 return Ok(Some(line));
             }
             if self.buf.len() - self.pos > 65_536 {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "HTTP line too long"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "HTTP line too long",
+                ));
             }
             if self.fill()? == 0 {
                 return Ok(None);
@@ -401,15 +472,30 @@ impl Conn {
     /// Read the status line and headers, skipping 1xx interim responses.
     pub fn read_head(&mut self) -> Result<Head> {
         loop {
-            let status_line = self.read_line()?.ok_or_else(|| Error::protocol("connection closed before HTTP response"))?;
+            let status_line = self
+                .read_line()?
+                .ok_or_else(|| Error::protocol("connection closed before HTTP response"))?;
             let mut parts = status_line.split_whitespace();
-            let status = match (parts.next(), parts.next().and_then(|s| s.parse::<u16>().ok())) {
+            let status = match (
+                parts.next(),
+                parts.next().and_then(|s| s.parse::<u16>().ok()),
+            ) {
                 (Some(v), Some(s)) if v.starts_with("HTTP/1.") => s,
-                _ => return Err(Error::protocol(format!("malformed HTTP status line: {status_line:?}"))),
+                _ => {
+                    return Err(Error::protocol(format!(
+                        "malformed HTTP status line: {status_line:?}"
+                    )))
+                }
             };
-            let mut head = Head { status, chunked: false, length: None };
+            let mut head = Head {
+                status,
+                chunked: false,
+                length: None,
+            };
             loop {
-                let line = self.read_line()?.ok_or_else(|| Error::protocol("connection closed inside HTTP headers"))?;
+                let line = self
+                    .read_line()?
+                    .ok_or_else(|| Error::protocol("connection closed inside HTTP headers"))?;
                 if line.is_empty() {
                     break;
                 }
@@ -430,7 +516,10 @@ impl Conn {
 
     pub fn body(&mut self, head: &Head) -> Body<'_> {
         let mode = if head.chunked {
-            Mode::Chunked { left: 0, first: true }
+            Mode::Chunked {
+                left: 0,
+                first: true,
+            }
         } else if let Some(n) = head.length {
             Mode::Length(n)
         } else {
@@ -495,8 +584,9 @@ impl Read for Body<'_> {
                             return Ok(0);
                         };
                         let hex = line.split(';').next().unwrap_or("").trim();
-                        let size = u64::from_str_radix(hex, 16)
-                            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad HTTP chunk size"))?;
+                        let size = u64::from_str_radix(hex, 16).map_err(|_| {
+                            io::Error::new(io::ErrorKind::InvalidData, "bad HTTP chunk size")
+                        })?;
                         if size == 0 {
                             self.mode = Mode::Done;
                             return Ok(0);
@@ -527,7 +617,9 @@ fn connect_tunnel(mut tcp: &TcpStream, endpoint: &Endpoint, proxy: &ProxyAddr) -
     let mut b = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
         if tcp.read(&mut b)? == 0 || head.len() > 16_384 {
-            return Err(Error::Proxy("proxy closed the connection during CONNECT".into()));
+            return Err(Error::Proxy(
+                "proxy closed the connection during CONNECT".into(),
+            ));
         }
         head.push(b[0]);
     }

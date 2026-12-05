@@ -117,10 +117,19 @@ impl Stats {
             self.seconds / self.words.max(1) as f64 * 1e6,
             100.0 * self.exact as f64 / self.utterances.max(1) as f64
         );
-        println!("  {:<10} {:>9} {:>9} {:>9}", "mark", "precision", "recall", "F1");
+        println!(
+            "  {:<10} {:>9} {:>9} {:>9}",
+            "mark", "precision", "recall", "F1"
+        );
         for (k, label) in [(2, "period"), (3, "question"), (1, "comma"), (4, "any end")] {
             let (p, r, f) = self.prf(k);
-            println!("  {:<10} {:>8.1}% {:>8.1}% {:>8.1}%", label, 100.0 * p, 100.0 * r, 100.0 * f);
+            println!(
+                "  {:<10} {:>8.1}% {:>8.1}% {:>8.1}%",
+                label,
+                100.0 * p,
+                100.0 * r,
+                100.0 * f
+            );
         }
     }
 
@@ -130,12 +139,22 @@ impl Stats {
             let (p, r, f) = self.prf(k);
             format!("{:.1}/{:.1}/{:.1}", 100.0 * p, 100.0 * r, 100.0 * f)
         };
-        format!(". {} ? {} , {} end {} exact {:.1}", f(2), f(3), f(1), f(4), 100.0 * self.exact as f64 / self.utterances.max(1) as f64)
+        format!(
+            ". {} ? {} , {} end {} exact {:.1}",
+            f(2),
+            f(3),
+            f(1),
+            f(4),
+            100.0 * self.exact as f64 / self.utterances.max(1) as f64
+        )
     }
 }
 
 pub fn evaluate(model: &Model, test: &[Utterance]) -> Stats {
-    let refs: Vec<Vec<&str>> = test.iter().map(|(w, _)| w.iter().map(String::as_str).collect()).collect();
+    let refs: Vec<Vec<&str>> = test
+        .iter()
+        .map(|(w, _)| w.iter().map(String::as_str).collect())
+        .collect();
     let started = std::time::Instant::now();
     let predicted: Vec<Vec<Mark>> = refs.iter().map(|r| model.predict(r)).collect();
     let mut s = score(test, &predicted);

@@ -39,7 +39,10 @@ impl std::error::Error for ConnectFailed {}
 
 impl ConnectFailed {
     pub(crate) fn io(host: &str, port: u16, e: &io::Error) -> io::Error {
-        io::Error::new(e.kind(), ConnectFailed(format!("cannot connect to {host}:{port}: {e}")))
+        io::Error::new(
+            e.kind(),
+            ConnectFailed(format!("cannot connect to {host}:{port}: {e}")),
+        )
     }
 }
 
@@ -59,7 +62,10 @@ impl Error {
             Error::Protocol(m) => Error::Protocol(format!("/{route}: {m}")),
             Error::Timeout(m) => Error::Timeout(format!("/{route}: {m}")),
             Error::Tls(m) => Error::Tls(format!("/{route}: {m}")),
-            Error::Io(e) if connect_failed(&e) => Error::Io(io::Error::new(e.kind(), ConnectFailed(format!("/{route}: {e}")))),
+            Error::Io(e) if connect_failed(&e) => Error::Io(io::Error::new(
+                e.kind(),
+                ConnectFailed(format!("/{route}: {e}")),
+            )),
             Error::Io(e) => Error::Io(io::Error::new(e.kind(), format!("/{route}: {e}"))),
             other => other,
         }
@@ -76,11 +82,17 @@ impl Error {
                 let m = m.to_ascii_lowercase();
                 if m.contains("rejected recognition") {
                     "rejected-status"
-                } else if m.contains("frame size") || m.contains("flood") || m.contains("http") && !m.contains("before http") {
+                } else if m.contains("frame size")
+                    || m.contains("flood")
+                    || m.contains("http") && !m.contains("before http")
+                {
                     "framing"
                 } else if m.contains("protobuf") || m.contains("utf-8") {
                     "protobuf"
-                } else if m.contains("eof before completion") || m.contains("connection closed") || m.contains("without a result") {
+                } else if m.contains("eof before completion")
+                    || m.contains("connection closed")
+                    || m.contains("without a result")
+                {
                     "no-completion"
                 } else {
                     "local"

@@ -35,7 +35,9 @@ fn code(e: &Error) -> c_int {
 
 fn c_string(s: &str) -> *mut c_char {
     // Interior NULs cannot occur in valid transcripts; strip them defensively.
-    CString::new(s.replace('\0', "")).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
+    CString::new(s.replace('\0', ""))
+        .map(CString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
 }
 
 unsafe fn set(out: *mut *mut c_char, s: &str) {
@@ -93,17 +95,28 @@ unsafe fn options(o: *const GtsOptions) -> Result<Options, String> {
         out.trailing_silence = Duration::from_secs_f64(o.trailing_silence_seconds);
     }
     if !o.proxy.is_null() {
-        let p = CStr::from_ptr(o.proxy).to_str().map_err(|_| "proxy is not valid UTF-8".to_string())?;
-        out.proxy = if p.is_empty() { Proxy::Direct } else { Proxy::Url(p.to_owned()) };
+        let p = CStr::from_ptr(o.proxy)
+            .to_str()
+            .map_err(|_| "proxy is not valid UTF-8".to_string())?;
+        out.proxy = if p.is_empty() {
+            Proxy::Direct
+        } else {
+            Proxy::Url(p.to_owned())
+        };
     }
     if !o.profile.is_null() {
-        let p = CStr::from_ptr(o.profile).to_str().map_err(|_| "profile is not valid UTF-8".to_string())?;
-        let mut list = gtscribe_core::wire::Profile::parse_list(p).map_err(|e| format!("profile: {e}"))?;
+        let p = CStr::from_ptr(o.profile)
+            .to_str()
+            .map_err(|_| "profile is not valid UTF-8".to_string())?;
+        let mut list =
+            gtscribe_core::wire::Profile::parse_list(p).map_err(|e| format!("profile: {e}"))?;
         out.profile = list.remove(0);
         out.fallback_profiles = list;
     }
     if !o.locale.is_null() {
-        let l = CStr::from_ptr(o.locale).to_str().map_err(|_| "locale is not valid UTF-8".to_string())?;
+        let l = CStr::from_ptr(o.locale)
+            .to_str()
+            .map_err(|_| "locale is not valid UTF-8".to_string())?;
         if !l.is_empty() {
             for p in std::iter::once(&mut out.profile).chain(out.fallback_profiles.iter_mut()) {
                 p.locale = l.to_owned();
@@ -202,14 +215,21 @@ unsafe fn recognize(
         if text.is_null() {
             return bad("text must not be NULL", error);
         }
-        let Some(pcm) = slice(pcm, len) else { return bad("pcm is NULL", error) };
+        let Some(pcm) = slice(pcm, len) else {
+            return bad("pcm is NULL", error);
+        };
         let opts = match options(opts) {
             Ok(o) => o,
             Err(m) => return bad(&m, error),
         };
         // A buffer that starts with a WAV header is converted; raw PCM
         // passes through.
-        match gtscribe_core::recognize(gtscribe_core::Audio::new(pcm), paced != 0, &opts, callback(on_partial, user)) {
+        match gtscribe_core::recognize(
+            gtscribe_core::Audio::new(pcm),
+            paced != 0,
+            &opts,
+            callback(on_partial, user),
+        ) {
             Ok(t) => {
                 set(text, &if details { t.to_json() } else { t.text });
                 OK
@@ -251,7 +271,10 @@ pub struct GtsSession {
 #[no_mangle]
 pub unsafe extern "C" fn gts_session_settled_words(session: *mut GtsSession) -> c_int {
     match session.as_ref() {
-        Some(s) => s.settled.load(std::sync::atomic::Ordering::SeqCst).min(c_int::MAX as usize) as c_int,
+        Some(s) => s
+            .settled
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .min(c_int::MAX as usize) as c_int,
         None => -1,
     }
 }
@@ -292,7 +315,12 @@ pub unsafe extern "C" fn gts_session_start(
         opts.audio_micros = Some(reach.clone());
         match StreamingSession::start(opts, callback(on_partial, user)) {
             Ok(s) => {
-                out = Box::into_raw(Box::new(GtsSession { cancel, inner: Mutex::new(Some(s)), settled, reach }));
+                out = Box::into_raw(Box::new(GtsSession {
+                    cancel,
+                    inner: Mutex::new(Some(s)),
+                    settled,
+                    reach,
+                }));
                 OK
             }
             Err(e) => fail(&e, error),
@@ -308,7 +336,9 @@ unsafe fn with_session(
 ) -> c_int {
     clear(error);
     guard(error, || {
-        let Some(session) = session.as_ref() else { return bad("session is NULL", error) };
+        let Some(session) = session.as_ref() else {
+            return bad("session is NULL", error);
+        };
         let mut inner = session.inner.lock().unwrap_or_else(|p| p.into_inner());
         match inner.as_mut() {
             None => bad("session already finished", error),
@@ -323,7 +353,12 @@ unsafe fn with_session(
 /// # Safety
 /// Pointers must follow the contract in `gtscribe.h`.
 #[no_mangle]
-pub unsafe extern "C" fn gts_session_write(session: *mut GtsSession, pcm: *const u8, len: usize, error: *mut *mut c_char) -> c_int {
+pub unsafe extern "C" fn gts_session_write(
+    session: *mut GtsSession,
+    pcm: *const u8,
+    len: usize,
+    error: *mut *mut c_char,
+) -> c_int {
     let Some(pcm) = slice(pcm, len) else {
         clear(error);
         return bad("pcm is NULL", error);
@@ -357,7 +392,11 @@ pub unsafe extern "C" fn gts_session_try_write(
 /// # Safety
 /// Pointers must follow the contract in `gtscribe.h`.
 #[no_mangle]
-pub unsafe extern "C" fn gts_session_finish(session: *mut GtsSession, text: *mut *mut c_char, error: *mut *mut c_char) -> c_int {
+pub unsafe extern "C" fn gts_session_finish(
+    session: *mut GtsSession,
+    text: *mut *mut c_char,
+    error: *mut *mut c_char,
+) -> c_int {
     finish(session, text, error, false)
 }
 
@@ -366,20 +405,35 @@ pub unsafe extern "C" fn gts_session_finish(session: *mut GtsSession, text: *mut
 /// # Safety
 /// Pointers must follow the contract in `gtscribe.h`.
 #[no_mangle]
-pub unsafe extern "C" fn gts_session_finish_details(session: *mut GtsSession, json: *mut *mut c_char, error: *mut *mut c_char) -> c_int {
+pub unsafe extern "C" fn gts_session_finish_details(
+    session: *mut GtsSession,
+    json: *mut *mut c_char,
+    error: *mut *mut c_char,
+) -> c_int {
     finish(session, json, error, true)
 }
 
-unsafe fn finish(session: *mut GtsSession, text: *mut *mut c_char, error: *mut *mut c_char, details: bool) -> c_int {
+unsafe fn finish(
+    session: *mut GtsSession,
+    text: *mut *mut c_char,
+    error: *mut *mut c_char,
+    details: bool,
+) -> c_int {
     clear(text);
     clear(error);
     guard(error, || {
         if text.is_null() {
             return bad("text must not be NULL", error);
         }
-        let Some(session) = session.as_ref() else { return bad("session is NULL", error) };
+        let Some(session) = session.as_ref() else {
+            return bad("session is NULL", error);
+        };
         // Take the session out so cancel() never has to wait for this lock.
-        let taken = session.inner.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let taken = session
+            .inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
         match taken {
             None => bad("session already finished", error),
             Some(s) => match s.finish() {
@@ -396,7 +450,10 @@ unsafe fn finish(session: *mut GtsSession, text: *mut *mut c_char, error: *mut *
 /// # Safety
 /// `session` must be a live session pointer or NULL.
 #[no_mangle]
-pub unsafe extern "C" fn gts_session_detect_end_of_speech(session: *mut GtsSession, quiet_seconds: c_double) -> c_int {
+pub unsafe extern "C" fn gts_session_detect_end_of_speech(
+    session: *mut GtsSession,
+    quiet_seconds: c_double,
+) -> c_int {
     if !(quiet_seconds.is_finite() && quiet_seconds >= 0.2) {
         return ERR_ARGUMENT;
     }
@@ -413,7 +470,9 @@ pub unsafe extern "C" fn gts_session_detect_end_of_speech(session: *mut GtsSessi
 /// `session` must be a live session pointer or NULL.
 #[no_mangle]
 pub unsafe extern "C" fn gts_session_speech_ended(session: *mut GtsSession) -> c_int {
-    let Some(session) = session.as_ref() else { return 0 };
+    let Some(session) = session.as_ref() else {
+        return 0;
+    };
     let inner = session.inner.lock().unwrap_or_else(|p| p.into_inner());
     c_int::from(inner.as_ref().is_some_and(|s| s.speech_ended()))
 }
@@ -487,16 +546,25 @@ pub extern "C" fn gts_live_new() -> *mut GtsLive {
 /// `live` from [`gts_live_new`] (or NULL); `pcm` valid for `len` bytes or NULL.
 #[no_mangle]
 pub unsafe extern "C" fn gts_live_audio(live: *mut GtsLive, pcm: *const u8, len: usize) {
-    let (Some(live), false) = (live.as_ref(), pcm.is_null()) else { return };
+    let (Some(live), false) = (live.as_ref(), pcm.is_null()) else {
+        return;
+    };
     let data = std::slice::from_raw_parts(pcm, len);
     let _ = catch_unwind(AssertUnwindSafe(|| {
         #[cfg(feature = "punctuation")]
         {
-            let pauses = live.detector.lock().unwrap_or_else(|p| p.into_inner()).push(data);
+            let pauses = live
+                .detector
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .push(data);
             if !pauses.is_empty() {
                 let mut p = live.inner.lock().unwrap_or_else(|p| p.into_inner());
                 for pause in pauses {
-                    p.pause_at(pause.length.as_secs_f32(), (pause.start + pause.length).as_secs_f64());
+                    p.pause_at(
+                        pause.length.as_secs_f32(),
+                        (pause.start + pause.length).as_secs_f64(),
+                    );
                 }
             }
         }
@@ -505,15 +573,25 @@ pub unsafe extern "C" fn gts_live_audio(live: *mut GtsLive, pcm: *const u8, len:
     }));
 }
 
-unsafe fn live_text(live: *mut GtsLive, text: *const c_char, finish: bool, reach: Option<f64>) -> *mut c_char {
-    let (Some(live), false) = (live.as_ref(), text.is_null()) else { return std::ptr::null_mut() };
-    let Ok(raw) = CStr::from_ptr(text).to_str() else { return std::ptr::null_mut() };
+unsafe fn live_text(
+    live: *mut GtsLive,
+    text: *const c_char,
+    finish: bool,
+    reach: Option<f64>,
+) -> *mut c_char {
+    let (Some(live), false) = (live.as_ref(), text.is_null()) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(raw) = CStr::from_ptr(text).to_str() else {
+        return std::ptr::null_mut();
+    };
     let out = catch_unwind(AssertUnwindSafe(|| {
         #[cfg(feature = "punctuation")]
         {
             let mut p = live.inner.lock().unwrap_or_else(|p| p.into_inner());
             if finish {
-                *live.detector.lock().unwrap_or_else(|p| p.into_inner()) = gtscribe_core::PauseDetector::new();
+                *live.detector.lock().unwrap_or_else(|p| p.into_inner()) =
+                    gtscribe_core::PauseDetector::new();
                 p.finish(raw)
             } else {
                 match reach {
@@ -544,8 +622,17 @@ pub unsafe extern "C" fn gts_live_partial(live: *mut GtsLive, text: *const c_cha
 /// # Safety
 /// As [`gts_live_partial`].
 #[no_mangle]
-pub unsafe extern "C" fn gts_live_partial_at(live: *mut GtsLive, text: *const c_char, audio_seconds: f64) -> *mut c_char {
-    live_text(live, text, false, audio_seconds.is_finite().then_some(audio_seconds))
+pub unsafe extern "C" fn gts_live_partial_at(
+    live: *mut GtsLive,
+    text: *const c_char,
+    audio_seconds: f64,
+) -> *mut c_char {
+    live_text(
+        live,
+        text,
+        false,
+        audio_seconds.is_finite().then_some(audio_seconds),
+    )
 }
 
 /// # Safety
@@ -569,17 +656,27 @@ pub unsafe extern "C" fn gts_live_free(live: *mut GtsLive) {
 /// # Safety
 /// `text` must be a NUL-terminated string or NULL.
 #[no_mangle]
-pub unsafe extern "C" fn gts_format(text: *const c_char, mode: c_int, sentence_start: c_int) -> *mut c_char {
+pub unsafe extern "C" fn gts_format(
+    text: *const c_char,
+    mode: c_int,
+    sentence_start: c_int,
+) -> *mut c_char {
     if text.is_null() {
         return std::ptr::null_mut();
     }
-    let Ok(raw) = CStr::from_ptr(text).to_str() else { return std::ptr::null_mut() };
+    let Ok(raw) = CStr::from_ptr(text).to_str() else {
+        return std::ptr::null_mut();
+    };
     let formatted = catch_unwind(|| match mode {
         FORMAT_AUTO => auto_punctuate(raw),
         FORMAT_AUTO_GRAMMAR => gtscribe_grammar::correct(&auto_punctuate(raw)).0,
         FORMAT_COMMANDS | FORMAT_SENTENCES => gtscribe_text::format(
             raw,
-            gtscribe_text::Format { commands: mode == FORMAT_COMMANDS, identifier: false, sentence_start: sentence_start != 0 },
+            gtscribe_text::Format {
+                commands: mode == FORMAT_COMMANDS,
+                identifier: false,
+                sentence_start: sentence_start != 0,
+            },
         ),
         _ => raw.to_owned(),
     });
@@ -596,13 +693,17 @@ mod tests {
     #[test]
     fn profile_is_parsed_and_locale_overrides_it() {
         let mut o = gts_options_default();
-        let profile = CString::new("locale = en_AU\nup_path = /x/up # comment\nsettings = 3:7").unwrap();
+        let profile =
+            CString::new("locale = en_AU\nup_path = /x/up # comment\nsettings = 3:7").unwrap();
         o.profile = profile.as_ptr();
         let out = unsafe { options(&o) }.unwrap();
         assert_eq!(out.profile.locale, "en_AU");
         assert_eq!(out.profile.up_path, "/x/up");
         assert_eq!(out.profile.settings, vec![(3, 7)]);
-        assert_eq!(out.profile.down_path, gtscribe_core::wire::Profile::default().down_path);
+        assert_eq!(
+            out.profile.down_path,
+            gtscribe_core::wire::Profile::default().down_path
+        );
 
         let locale = CString::new("en_GB").unwrap();
         o.locale = locale.as_ptr();
@@ -611,26 +712,39 @@ mod tests {
         o.locale = empty.as_ptr();
         assert_eq!(unsafe { options(&o) }.unwrap().profile.locale, "en_AU");
         o.profile = empty.as_ptr();
-        assert_eq!(unsafe { options(&o) }.unwrap().profile, gtscribe_core::wire::Profile::default());
+        assert_eq!(
+            unsafe { options(&o) }.unwrap().profile,
+            gtscribe_core::wire::Profile::default()
+        );
     }
 
     #[test]
     fn fallback_profiles_follow_dashes_and_take_the_locale() {
         let mut o = gts_options_default();
-        let profile = CString::new("up_path = /a/up\n---\nup_path = /b/up\nlocale = en_AU\n---\n").unwrap();
+        let profile =
+            CString::new("up_path = /a/up\n---\nup_path = /b/up\nlocale = en_AU\n---\n").unwrap();
         o.profile = profile.as_ptr();
         let out = unsafe { options(&o) }.unwrap();
         assert_eq!(out.profile.up_path, "/a/up");
-        let paths: Vec<&str> = out.fallback_profiles.iter().map(|p| p.up_path.as_str()).collect();
+        let paths: Vec<&str> = out
+            .fallback_profiles
+            .iter()
+            .map(|p| p.up_path.as_str())
+            .collect();
         assert_eq!(paths, ["/b/up", "/m/voice-search/up"]);
         assert_eq!(out.fallback_profiles[0].locale, "en_AU");
         let locale = CString::new("en_GB").unwrap();
         o.locale = locale.as_ptr();
         let out = unsafe { options(&o) }.unwrap();
-        assert!(std::iter::once(&out.profile).chain(&out.fallback_profiles).all(|p| p.locale == "en_GB"));
+        assert!(std::iter::once(&out.profile)
+            .chain(&out.fallback_profiles)
+            .all(|p| p.locale == "en_GB"));
         let bad = CString::new("locale = en_GB\n---\ncolour = blue").unwrap();
         o.profile = bad.as_ptr();
-        assert_eq!(unsafe { options(&o) }.unwrap_err(), "profile: line 3: unknown key \"colour\"");
+        assert_eq!(
+            unsafe { options(&o) }.unwrap_err(),
+            "profile: line 3: unknown key \"colour\""
+        );
     }
 
     #[test]
@@ -649,7 +763,10 @@ mod tests {
         assert_eq!(last, "What time is it? I think we should leave now");
         let text = CString::new(words).unwrap();
         let out = unsafe { gts_live_finish(live, text.as_ptr()) };
-        assert_eq!(unsafe { CStr::from_ptr(out) }.to_str().unwrap(), "What time is it? I think we should leave now.");
+        assert_eq!(
+            unsafe { CStr::from_ptr(out) }.to_str().unwrap(),
+            "What time is it? I think we should leave now."
+        );
         unsafe { gts_string_free(out) };
         let bad = [0xffu8, 0];
         assert!(unsafe { gts_live_partial(live, bad.as_ptr() as *const c_char) }.is_null());
@@ -661,14 +778,30 @@ mod tests {
 
     #[test]
     fn invalid_profile_is_an_argument_error_before_any_connection() {
-        for bad in ["colour = blue", "up_path = no-slash", "settings = 3", "just words"] {
+        for bad in [
+            "colour = blue",
+            "up_path = no-slash",
+            "settings = 3",
+            "just words",
+        ] {
             let text = CString::new(bad).unwrap();
             let mut o = gts_options_default();
             o.profile = text.as_ptr();
             o.proxy = c"http://127.0.0.1:1".as_ptr(); // would fail differently if it connected
             let mut out: *mut c_char = std::ptr::null_mut();
             let mut err: *mut c_char = std::ptr::null_mut();
-            let rc = unsafe { gts_recognize(std::ptr::null(), 0, 0, &o, None, std::ptr::null_mut(), &mut out, &mut err) };
+            let rc = unsafe {
+                gts_recognize(
+                    std::ptr::null(),
+                    0,
+                    0,
+                    &o,
+                    None,
+                    std::ptr::null_mut(),
+                    &mut out,
+                    &mut err,
+                )
+            };
             assert_eq!(rc, ERR_ARGUMENT, "{bad}");
             assert!(out.is_null());
             let msg = unsafe { CStr::from_ptr(err) }.to_str().unwrap().to_owned();
@@ -681,6 +814,9 @@ mod tests {
         let bytes = [b'u', b'p', b'_', 0xff, 0];
         let mut o = gts_options_default();
         o.profile = bytes.as_ptr() as *const c_char;
-        assert_eq!(unsafe { options(&o) }.unwrap_err(), "profile is not valid UTF-8");
+        assert_eq!(
+            unsafe { options(&o) }.unwrap_err(),
+            "profile is not valid UTF-8"
+        );
     }
 }

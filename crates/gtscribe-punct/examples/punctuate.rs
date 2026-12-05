@@ -8,7 +8,8 @@ use std::io::BufRead;
 
 fn main() {
     let model = match std::env::args().nth(1) {
-        Some(path) => gtscribe_punct::Model::from_bytes(&std::fs::read(&path).expect("read model")).expect("load model"),
+        Some(path) => gtscribe_punct::Model::from_bytes(&std::fs::read(&path).expect("read model"))
+            .expect("load model"),
         None => gtscribe_punct::english(),
     };
     for line in std::io::stdin().lock().lines() {

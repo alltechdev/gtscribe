@@ -42,7 +42,9 @@ arecord -f S16_LE -r 16000 -c 1 -t raw | target/release/gtscribe transcribe - --
 
 A live session may last as long as needed. The service itself ends one
 after five minutes; the client goes on in a new one at a pause, and the
-caller sees a single session and a single text.
+caller sees a single session and a single text. The same happens when a
+connection is lost in the middle of one: the text so far stays and a new
+session takes over from the audio not yet recognized.
 
 **Rust** — `crates/gtscribe-core`
 

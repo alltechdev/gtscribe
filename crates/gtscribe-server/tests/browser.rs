@@ -87,7 +87,10 @@ impl DevTools {
     }
 
     fn text_of(&mut self, id: &str) -> String {
-        self.eval(&format!("document.getElementById('{id}').textContent")).as_str().unwrap_or("").to_owned()
+        self.eval(&format!("document.getElementById('{id}').textContent"))
+            .as_str()
+            .unwrap_or("")
+            .to_owned()
     }
 
     fn wait_for(&mut self, id: &str, wanted: &str, limit: Duration) -> String {
@@ -97,7 +100,10 @@ impl DevTools {
             if now.starts_with(wanted) {
                 return now;
             }
-            assert!(start.elapsed() < limit, "{id} is {now:?}, waited for {wanted:?}");
+            assert!(
+                start.elapsed() < limit,
+                "{id} is {now:?}, waited for {wanted:?}"
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
     }
@@ -105,9 +111,16 @@ impl DevTools {
 
 /// GET a small page; empty if the server is not answering yet.
 fn http_get(port: u16, path: &str) -> String {
-    let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) else { return String::new() };
+    let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) else {
+        return String::new();
+    };
     let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
-    if write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").is_err() {
+    if write!(
+        s,
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    )
+    .is_err()
+    {
         return String::new();
     }
     let mut out = String::new();
@@ -121,8 +134,15 @@ fn http_get(port: u16, path: &str) -> String {
 /// a real microphone picks up (hiss, sibilants, electronics) and that must
 /// not end up inside the speech band when the audio is brought to 16 kHz.
 fn write_wav(path: &std::path::Path, high_band: bool) {
-    let pcm = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm")).unwrap();
-    let speech: Vec<f64> = pcm.chunks_exact(2).map(|b| f64::from(i16::from_le_bytes([b[0], b[1]]))).collect();
+    let pcm = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/public-jfk.pcm"
+    ))
+    .unwrap();
+    let speech: Vec<f64> = pcm
+        .chunks_exact(2)
+        .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])))
+        .collect();
     let (rate, samples): (u32, Vec<i16>) = if high_band {
         let mut phase = 0.0f64;
         let out = (0..speech.len() * 3)
@@ -193,7 +213,8 @@ fn open_page(tag: &str, high_band: bool) -> Option<(Chrome, DevTools)> {
         eprintln!("skipped: set GTSCRIBE_LIVE=1");
         return None;
     }
-    let chrome_path = std::env::var("GTSCRIBE_CHROME").unwrap_or_else(|_| "/usr/bin/google-chrome".into());
+    let chrome_path =
+        std::env::var("GTSCRIBE_CHROME").unwrap_or_else(|_| "/usr/bin/google-chrome".into());
     if !std::path::Path::new(&chrome_path).exists() {
         eprintln!("skipped: no Chrome at {chrome_path}");
         return None;
@@ -201,7 +222,15 @@ fn open_page(tag: &str, high_band: bool) -> Option<(Chrome, DevTools)> {
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let relay = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || serve(listener, Config { format: true, ..Config::default() }));
+    std::thread::spawn(move || {
+        serve(
+            listener,
+            Config {
+                format: true,
+                ..Config::default()
+            },
+        )
+    });
 
     let dir = std::env::temp_dir().join(format!("gtscribe-chrome-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -219,7 +248,10 @@ fn open_page(tag: &str, high_band: bool) -> Option<(Chrome, DevTools)> {
             "--use-fake-device-for-media-stream",
             "--autoplay-policy=no-user-gesture-required",
         ])
-        .arg(format!("--use-file-for-fake-audio-capture={}%noloop", wav.display()))
+        .arg(format!(
+            "--use-file-for-fake-audio-capture={}%noloop",
+            wav.display()
+        ))
         .arg(format!("--user-data-dir={}", dir.join("profile").display()))
         .arg(format!("http://127.0.0.1:{relay}/"))
         .stdout(Stdio::null())
@@ -245,12 +277,20 @@ fn open_page(tag: &str, high_band: bool) -> Option<(Chrome, DevTools)> {
         let body = body.rfind(']').map(|i| &body[..=i]).unwrap_or("[]");
         let targets: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
         let found = targets.as_array().and_then(|a| {
-            a.iter().find(|t| t["type"] == "page" && t["url"].as_str().is_some_and(|u| u.contains(&relay.to_string())))
+            a.iter().find(|t| {
+                t["type"] == "page"
+                    && t["url"]
+                        .as_str()
+                        .is_some_and(|u| u.contains(&relay.to_string()))
+            })
         });
         if let Some(url) = found.and_then(|t| t["webSocketDebuggerUrl"].as_str()) {
             break url.splitn(4, '/').nth(3).map(|p| format!("/{p}")).unwrap();
         }
-        assert!(start.elapsed() < Duration::from_secs(20), "page target not found: {list}");
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "page target not found: {list}"
+        );
         std::thread::sleep(Duration::from_millis(200));
     };
     let mut page = DevTools::connect(devtools_port, &page_path);
@@ -260,7 +300,9 @@ fn open_page(tag: &str, high_band: bool) -> Option<(Chrome, DevTools)> {
 
 fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
     let tag = format!("{}{}", u8::from(without_worklet), u8::from(high_band));
-    let Some((chrome, mut page)) = open_page(&tag, high_band) else { return };
+    let Some((chrome, mut page)) = open_page(&tag, high_band) else {
+        return;
+    };
 
     page.eval(
         "window.__fallback = 0; \
@@ -285,9 +327,20 @@ fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    eprintln!("{} distinct live updates; last: {:?}", seen.len(), seen.last());
-    assert!(seen.len() >= 5, "expected live updates in the page, saw {seen:?}");
-    assert!(seen[0].len() < EXPECTED.len() / 2, "first update should be an early partial: {:?}", seen[0]);
+    eprintln!(
+        "{} distinct live updates; last: {:?}",
+        seen.len(),
+        seen.last()
+    );
+    assert!(
+        seen.len() >= 5,
+        "expected live updates in the page, saw {seen:?}"
+    );
+    assert!(
+        seen[0].len() < EXPECTED.len() / 2,
+        "first update should be an early partial: {:?}",
+        seen[0]
+    );
 
     // Stop, and read the final text from the page.
     page.eval("document.getElementById('toggle').click()");
@@ -295,7 +348,12 @@ fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
     let text = page.text_of("text");
     eprintln!("status {status:?}, final text in the page: {text:?}");
     // The relay capitalizes the sentence; the words must be the recording's.
-    let words = |s: &str| s.to_lowercase().split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let words = |s: &str| {
+        s.to_lowercase()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(words(&text), words(EXPECTED));
     assert!(text.starts_with("And so"));
     let fallbacks = page.eval("window.__fallback").as_u64();
@@ -308,7 +366,9 @@ fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
 /// browser, brought to 16 kHz by the client, sent through the relay.
 #[test]
 fn live_file_in_chrome() {
-    let Some((chrome, mut page)) = open_page("file", false) else { return };
+    let Some((chrome, mut page)) = open_page("file", false) else {
+        return;
+    };
     // The recording as a WAV file (the one written for the fake
     // microphone), handed to the page in pieces and put into the file
     // field as a user's choice would be.
@@ -329,11 +389,23 @@ fn live_file_in_chrome() {
     );
     let status = page.wait_for("status", "done", Duration::from_secs(60));
     let text = page.text_of("text");
-    eprintln!("status {status:?} after {:.1} s, text in the page: {text:?}", began.elapsed().as_secs_f64());
-    let words = |s: &str| s.to_lowercase().split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    eprintln!(
+        "status {status:?} after {:.1} s, text in the page: {text:?}",
+        began.elapsed().as_secs_f64()
+    );
+    let words = |s: &str| {
+        s.to_lowercase()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(words(&text), words(EXPECTED));
     // Faster than the recording plays (11 s).
-    assert!(began.elapsed() < Duration::from_secs(9), "took {:?}", began.elapsed());
+    assert!(
+        began.elapsed() < Duration::from_secs(9),
+        "took {:?}",
+        began.elapsed()
+    );
 
     // Something that is not audio: an error in the page, no hang.
     page.eval(
@@ -342,7 +414,10 @@ fn live_file_in_chrome() {
            field.dispatchEvent(new Event('change')); return 0; })()",
     );
     let status = page.wait_for("status", "error", Duration::from_secs(20));
-    assert!(status.contains("not audio the browser can read"), "{status}");
+    assert!(
+        status.contains("not audio the browser can read"),
+        "{status}"
+    );
     drop(page);
     drop(chrome);
 }

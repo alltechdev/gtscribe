@@ -49,6 +49,10 @@ usage:
                      seconds of silence sent after the last audio (default
                      0.5: a word right before the end is otherwise often
                      lost; 0 sends none)
+      --leading-silence S
+                     seconds of silence sent before the first audio
+                     (default 0; for audio that begins in mid-speech,
+                     whose first words are otherwise often left out)
       --locale L     recognition locale (default en_US)
       --profile F    file of key = value lines overriding what is sent to the
                      service: locale, client, os, device, model, application,
@@ -57,7 +61,8 @@ usage:
                      fallback profiles, tried in order if the service rejects
                      the one before; the final line then names the one used
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS] [--partials]
-                 [--retries N] [--locale L] [--trailing-silence S] [--segments]
+                 [--retries N] [--locale L] [--trailing-silence S] [--leading-silence S]
+                 [--segments]
                  [--chunk-ms MS]
       Transcribe many audio files (raw PCM or WAV) live and record text and
       timings. Manifest lines: id<TAB>path-to-audio[<TAB>anything]. Paths are relative
@@ -65,7 +70,7 @@ usage:
       text or error (with its class), timings, attempts and why each retry
       happened. scripts/bench-summary.sh summarizes a results file.
       --retries N    automatic retries per clip (default 2)
-      --trailing-silence S   as for transcribe
+      --trailing-silence S, --leading-silence S   as for transcribe
       --locale L     recognition locale for every clip (default en_US)
       --chunk-ms MS  upload the audio in pieces of MS milliseconds, 10 to 100
                      (default 100)
@@ -131,19 +136,39 @@ fn text_fields(raw: &str, mode: TextMode, identifier: bool, grammar: bool) -> St
         let text = if mode == TextMode::Auto {
             gtscribe_auto::auto_format_corrected(raw)
         } else {
-            let options = gtscribe_text::Format { commands: mode == TextMode::Commands, identifier, sentence_start: true };
+            let options = gtscribe_text::Format {
+                commands: mode == TextMode::Commands,
+                identifier,
+                sentence_start: true,
+            };
             gtscribe_grammar::correct(&gtscribe_text::format(raw, options)).0
         };
-        return format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&text));
+        return format!(
+            "\"raw_text\": {}, \"text\": {}",
+            json_str(raw),
+            json_str(&text)
+        );
     }
     if mode == TextMode::Raw {
         return format!("\"text\": {}", json_str(raw));
     }
     if mode == TextMode::Auto && !identifier {
-        return format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&gtscribe_auto::auto_format(raw)));
+        return format!(
+            "\"raw_text\": {}, \"text\": {}",
+            json_str(raw),
+            json_str(&gtscribe_auto::auto_format(raw))
+        );
     }
-    let options = gtscribe_text::Format { commands: mode == TextMode::Commands, identifier, sentence_start: true };
-    format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&gtscribe_text::format(raw, options)))
+    let options = gtscribe_text::Format {
+        commands: mode == TextMode::Commands,
+        identifier,
+        sentence_start: true,
+    };
+    format!(
+        "\"raw_text\": {}, \"text\": {}",
+        json_str(raw),
+        json_str(&gtscribe_text::format(raw, options))
+    )
 }
 
 /// A file handed out at the speed it plays: 32,000 bytes a second.
@@ -177,7 +202,10 @@ impl Read for PauseReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
         for p in self.detector.push(&buf[..n]) {
-            self.live.lock().unwrap().pause_at(p.length.as_secs_f32(), (p.start + p.length).as_secs_f64());
+            self.live
+                .lock()
+                .unwrap()
+                .pause_at(p.length.as_secs_f32(), (p.start + p.length).as_secs_f64());
         }
         Ok(n)
     }
@@ -211,7 +239,10 @@ fn decode(path: &str) -> ExitCode {
         Err(e) => return fail(&Error::Io(e)),
     };
     let r = wire::read_results(&mut file, &mut |t| {
-        eprintln!("{}", partial_line(&text_fields(t, TextMode::Raw, false, false), None));
+        eprintln!(
+            "{}",
+            partial_line(&text_fields(t, TextMode::Raw, false, false), None)
+        );
         Ok(())
     });
     match r {
@@ -233,7 +264,10 @@ fn build_request(pcm: &str, output: &str) -> ExitCode {
     }
     let run = || -> gtscribe_core::Result<()> {
         let source = File::open(pcm).map_err(Error::Io)?;
-        let body = gtscribe_core::build_request(gtscribe_core::Audio::new(source), &gtscribe_core::new_request_id()?)?;
+        let body = gtscribe_core::build_request(
+            gtscribe_core::Audio::new(source),
+            &gtscribe_core::new_request_id()?,
+        )?;
         std::fs::write(output, body).map_err(Error::Io)
     };
     match run() {
@@ -253,6 +287,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut locale = None;
     let mut auto_stop = None;
     let mut trailing = None;
+    let mut leading = None;
     let mut details = false;
     let mut text_only = false;
     let mut no_continue = false;
@@ -270,11 +305,21 @@ fn transcribe(args: &[String]) -> ExitCode {
             "--no-continue" => no_continue = true,
             "--stats" => stats = true,
             "--trailing-silence" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
-                Some(s) if s.is_finite() && (0.0..=30.0).contains(&s) => trailing = Some(Duration::from_secs_f64(s)),
+                Some(s) if s.is_finite() && (0.0..=30.0).contains(&s) => {
+                    trailing = Some(Duration::from_secs_f64(s))
+                }
                 _ => return usage_error("--trailing-silence needs seconds (0 to 30)"),
             },
+            "--leading-silence" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
+                Some(s) if s.is_finite() && (0.0..=5.0).contains(&s) => {
+                    leading = Some(Duration::from_secs_f64(s))
+                }
+                _ => return usage_error("--leading-silence needs seconds (0 to 5)"),
+            },
             "--auto-stop" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
-                Some(s) if s.is_finite() && s >= 0.2 => auto_stop = Some(Duration::from_secs_f64(s)),
+                Some(s) if s.is_finite() && s >= 0.2 => {
+                    auto_stop = Some(Duration::from_secs_f64(s))
+                }
                 _ => return usage_error("--auto-stop needs seconds (0.2 or more)"),
             },
             "--locale" => match it.next() {
@@ -307,7 +352,9 @@ fn transcribe(args: &[String]) -> ExitCode {
             _ => return usage_error("only one input is accepted"),
         }
     }
-    let Some(path) = path else { return usage_error("missing PCM input") };
+    let Some(path) = path else {
+        return usage_error("missing PCM input");
+    };
 
     let cancel = CancelToken::new();
     {
@@ -319,9 +366,18 @@ fn transcribe(args: &[String]) -> ExitCode {
         profiles.iter_mut().for_each(|p| p.locale = l.clone());
     }
     let profile = profiles.remove(0);
-    let mut options = Options { timeout, cancel: cancel.clone(), profile, fallback_profiles: profiles, ..Options::default() };
+    let mut options = Options {
+        timeout,
+        cancel: cancel.clone(),
+        profile,
+        fallback_profiles: profiles,
+        ..Options::default()
+    };
     if no_continue {
         options.continue_after = None;
+    }
+    if let Some(t) = leading {
+        options.leading_silence = t;
     }
     if let Some(t) = trailing {
         options.trailing_silence = t;
@@ -346,15 +402,27 @@ fn transcribe(args: &[String]) -> ExitCode {
     let on_partial = move |text: &str| {
         // The punctuator follows every partial, shown or not, so that
         // pauses land on the right word.
-        let shown = auto.then(|| partial_live.lock().unwrap().partial_at(text, reach.load(std::sync::atomic::Ordering::SeqCst) as f64 / 1e6));
+        let shown = auto.then(|| {
+            partial_live.lock().unwrap().partial_at(
+                text,
+                reach.load(std::sync::atomic::Ordering::SeqCst) as f64 / 1e6,
+            )
+        });
         if partials {
             let t = times.then(|| start.elapsed().as_secs_f64());
             let mut err = io::stderr().lock();
             let fields = match &shown {
-                Some(shown) => format!("\"raw_text\": {}, \"text\": {}", json_str(text), json_str(shown)),
+                Some(shown) => format!(
+                    "\"raw_text\": {}, \"text\": {}",
+                    json_str(text),
+                    json_str(shown)
+                ),
                 None => text_fields(text, mode, identifier, false),
             };
-            let fields = format!("{fields}, \"settled_words\": {}", settled.load(std::sync::atomic::Ordering::SeqCst));
+            let fields = format!(
+                "{fields}, \"settled_words\": {}",
+                settled.load(std::sync::atomic::Ordering::SeqCst)
+            );
             let _ = writeln!(err, "{}", partial_line(&fields, t));
         }
     };
@@ -373,7 +441,11 @@ fn transcribe(args: &[String]) -> ExitCode {
             Box::new(gtscribe_core::Audio::new(io::stdin()))
         } else {
             match File::open(&path) {
-                Ok(f) => Box::new(Paced { inner: gtscribe_core::Audio::new(f), started: None, served: 0 }),
+                Ok(f) => Box::new(Paced {
+                    inner: gtscribe_core::Audio::new(f),
+                    started: None,
+                    served: 0,
+                }),
                 Err(e) => return fail(&Error::Io(e)),
             }
         };
@@ -400,13 +472,18 @@ fn transcribe(args: &[String]) -> ExitCode {
                     Ok(0) => break Ok(()),
                     Ok(n) => {
                         let mut guard = feeder.lock().unwrap();
-                        let Some(s) = guard.as_mut() else { break Ok(()) };
+                        let Some(s) = guard.as_mut() else {
+                            break Ok(());
+                        };
                         if let Err(e) = s.write(&buf[..n]) {
                             break Err(e);
                         }
                         if pauses {
                             for p in detector.push(&buf[..n]) {
-                                feeder_live.lock().unwrap().pause_at(p.length.as_secs_f32(), (p.start + p.length).as_secs_f64());
+                                feeder_live.lock().unwrap().pause_at(
+                                    p.length.as_secs_f32(),
+                                    (p.start + p.length).as_secs_f64(),
+                                );
                             }
                         }
                         // The speaker stopped: finish without waiting for
@@ -428,7 +505,9 @@ fn transcribe(args: &[String]) -> ExitCode {
                 Err(_) if cancel.is_cancelled() => break Err(Error::Cancelled),
                 Err(_) if deadline.is_some_and(|d| Instant::now() >= d) => {
                     cancel.cancel();
-                    break Err(Error::Timeout("recognition session deadline exceeded".into()));
+                    break Err(Error::Timeout(
+                        "recognition session deadline exceeded".into(),
+                    ));
                 }
                 Err(_) => {}
             }
@@ -445,10 +524,16 @@ fn transcribe(args: &[String]) -> ExitCode {
     } else {
         match File::open(&path) {
             Ok(f) if pauses => {
-                let reader = PauseReader { inner: gtscribe_core::Audio::new(f), detector: gtscribe_core::PauseDetector::new(), live: live.clone() };
+                let reader = PauseReader {
+                    inner: gtscribe_core::Audio::new(f),
+                    detector: gtscribe_core::PauseDetector::new(),
+                    live: live.clone(),
+                };
                 gtscribe_core::recognize(reader, paced, &options, on_partial)
             }
-            Ok(f) => gtscribe_core::recognize(gtscribe_core::Audio::new(f), paced, &options, on_partial),
+            Ok(f) => {
+                gtscribe_core::recognize(gtscribe_core::Audio::new(f), paced, &options, on_partial)
+            }
             Err(e) => Err(Error::Io(e)),
         }
     };
@@ -458,22 +543,45 @@ fn transcribe(args: &[String]) -> ExitCode {
     }
     match result {
         Ok(t) => {
-            let time = if times { format!("\"t\": {:.3}, ", start.elapsed().as_secs_f64()) } else { String::new() };
+            let time = if times {
+                format!("\"t\": {:.3}, ", start.elapsed().as_secs_f64())
+            } else {
+                String::new()
+            };
             // Only present when a fallback profile was needed.
-            let used = if t.profile > 0 { format!("\"profile\": {}, ", t.profile) } else { String::new() };
+            let used = if t.profile > 0 {
+                format!("\"profile\": {}, ", t.profile)
+            } else {
+                String::new()
+            };
             // In auto mode the final text keeps the pauses heard.
             let fields = if auto {
                 let text = live.lock().unwrap().finish(&t.text);
-                let text = if grammar { gtscribe_grammar::correct(&text).0 } else { text };
-                format!("\"raw_text\": {}, \"text\": {}", json_str(&t.text), json_str(&text))
+                let text = if grammar {
+                    gtscribe_grammar::correct(&text).0
+                } else {
+                    text
+                };
+                format!(
+                    "\"raw_text\": {}, \"text\": {}",
+                    json_str(&t.text),
+                    json_str(&text)
+                )
             } else {
                 text_fields(&t.text, mode, identifier, grammar)
             };
-            let confidence = t.confidence().map_or(String::new(), |c| format!(", \"confidence\": {c:.3}"));
-            let detail = if details { format!(", \"segments\": {}", t.segments_json()) } else { String::new() };
+            let confidence = t
+                .confidence()
+                .map_or(String::new(), |c| format!(", \"confidence\": {c:.3}"));
+            let detail = if details {
+                format!(", \"segments\": {}", t.segments_json())
+            } else {
+                String::new()
+            };
             if text_only {
                 // Just the words, as formatted: for shell pipelines.
-                let record: serde_json::Value = serde_json::from_str(&format!("{{{fields}}}")).unwrap_or_default();
+                let record: serde_json::Value =
+                    serde_json::from_str(&format!("{{{fields}}}")).unwrap_or_default();
                 println!("{}", record["text"].as_str().unwrap_or(&t.text));
                 return ExitCode::SUCCESS;
             }
@@ -502,6 +610,7 @@ fn bench(args: &[String]) -> ExitCode {
     let (mut pos, mut jobs, mut paced, mut timeout) = (Vec::new(), 4usize, false, 120.0f64);
     let mut retries = 2u32;
     let mut trailing = Options::default().trailing_silence;
+    let mut leading = Options::default().leading_silence;
     let mut locale: Option<String> = None;
     let mut keep_segments = false;
     let mut keep_partials = false;
@@ -525,8 +634,16 @@ fn bench(args: &[String]) -> ExitCode {
                 None => return usage_error("--retries needs a number"),
             },
             "--trailing-silence" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
-                Some(s) if s.is_finite() && (0.0..=30.0).contains(&s) => trailing = Duration::from_secs_f64(s),
+                Some(s) if s.is_finite() && (0.0..=30.0).contains(&s) => {
+                    trailing = Duration::from_secs_f64(s)
+                }
                 _ => return usage_error("--trailing-silence needs seconds (0 to 30)"),
+            },
+            "--leading-silence" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
+                Some(s) if s.is_finite() && (0.0..=5.0).contains(&s) => {
+                    leading = Duration::from_secs_f64(s)
+                }
+                _ => return usage_error("--leading-silence needs seconds (0 to 5)"),
             },
             "--jobs" => match it.next().and_then(|v| v.parse().ok()) {
                 Some(n) if n >= 1 => jobs = n,
@@ -547,7 +664,10 @@ fn bench(args: &[String]) -> ExitCode {
         Ok(m) => m,
         Err(e) => return fail(&Error::Io(e)),
     };
-    let base = std::path::Path::new(&pos[0]).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let base = std::path::Path::new(&pos[0])
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_default();
     let clips: Vec<(String, std::path::PathBuf)> = manifest
         .lines()
         .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
@@ -556,7 +676,11 @@ fn bench(args: &[String]) -> ExitCode {
             Some((f.next()?.to_owned(), base.join(f.next()?)))
         })
         .collect();
-    let out = match std::fs::OpenOptions::new().create(true).append(true).open(&pos[1]) {
+    let out = match std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&pos[1])
+    {
         Ok(f) => Arc::new(Mutex::new(f)),
         Err(e) => return fail(&Error::Io(e)),
     };
@@ -584,6 +708,7 @@ fn bench(args: &[String]) -> ExitCode {
                     cancel: cancel.clone(),
                     retries,
                     trailing_silence: trailing,
+                    leading_silence: leading,
                     capture: Some(capture.clone()),
                     ..Options::default()
                 };
@@ -676,11 +801,25 @@ fn bench(args: &[String]) -> ExitCode {
 fn usage_line(wall: f64) -> String {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let field = |name: &str| {
-        status.lines().find(|l| l.starts_with(name)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok())
+        status
+            .lines()
+            .find(|l| l.starts_with(name))
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|v| v.parse::<u64>().ok())
     };
     let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
     // Fields after the process name: utime and stime are the 12th and 13th, in clock ticks (100 per second).
-    let ticks: u64 = stat.rsplit(')').next().map(|r| r.split_whitespace().skip(11).take(2).filter_map(|v| v.parse::<u64>().ok()).sum()).unwrap_or(0);
+    let ticks: u64 = stat
+        .rsplit(')')
+        .next()
+        .map(|r| {
+            r.split_whitespace()
+                .skip(11)
+                .take(2)
+                .filter_map(|v| v.parse::<u64>().ok())
+                .sum()
+        })
+        .unwrap_or(0);
     format!(
         "{{\"type\": \"stats\", \"wall_s\": {wall:.2}, \"cpu_ms\": {}, \"peak_rss_kb\": {}, \"threads_peak_hint\": {}}}",
         ticks * 10,
@@ -691,7 +830,8 @@ fn usage_line(wall: f64) -> String {
 
 fn canary(args: &[String]) -> ExitCode {
     use std::sync::{Arc, Mutex};
-    let (mut pcm, mut expect, mut evidence, mut known, mut timeout) = (None, None, None, None, 60.0f64);
+    let (mut pcm, mut expect, mut evidence, mut known, mut timeout) =
+        (None, None, None, None, 60.0f64);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -707,7 +847,9 @@ fn canary(args: &[String]) -> ExitCode {
             _ => return usage_error("only one input is accepted"),
         }
     }
-    let (Some(pcm), Some(expect)) = (pcm, expect) else { return usage_error("canary needs a PCM file and --expect") };
+    let (Some(pcm), Some(expect)) = (pcm, expect) else {
+        return usage_error("canary needs a PCM file and --expect");
+    };
     let audio = match std::fs::read(&pcm) {
         Ok(a) => a,
         Err(e) => return fail(&Error::Io(e)),
@@ -719,7 +861,11 @@ fn canary(args: &[String]) -> ExitCode {
                 text.lines()
                     .filter_map(|l| {
                         let mut f = l.split_whitespace();
-                        Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?, f.next()?.parse().ok()?))
+                        Some((
+                            f.next()?.parse().ok()?,
+                            f.next()?.parse().ok()?,
+                            f.next()?.parse().ok()?,
+                        ))
                     })
                     .collect(),
             ),
@@ -727,7 +873,11 @@ fn canary(args: &[String]) -> ExitCode {
         },
     };
     let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
-    let options = Options { timeout: Some(Duration::from_secs_f64(timeout)), capture: Some(capture.clone()), ..Options::default() };
+    let options = Options {
+        timeout: Some(Duration::from_secs_f64(timeout)),
+        capture: Some(capture.clone()),
+        ..Options::default()
+    };
     let start = Instant::now();
     let mut partials = 0u32;
     let result = gtscribe_core::recognize(&audio[..], true, &options, |_| partials += 1);
@@ -737,12 +887,25 @@ fn canary(args: &[String]) -> ExitCode {
     let same = |a: &str, b: &str| score::normalize(a) == score::normalize(b);
     let (class, detail, text) = match &result {
         Ok(t) if same(&t.text, &expect) => ("ok", String::new(), t.text.clone()),
-        Ok(t) if t.text.is_empty() => ("wrong-transcript", "empty transcript for known audio".to_owned(), String::new()),
-        Ok(t) => ("wrong-transcript", "transcript differs from the expected text".to_owned(), t.text.clone()),
+        Ok(t) if t.text.is_empty() => (
+            "wrong-transcript",
+            "empty transcript for known audio".to_owned(),
+            String::new(),
+        ),
+        Ok(t) => (
+            "wrong-transcript",
+            "transcript differs from the expected text".to_owned(),
+            t.text.clone(),
+        ),
         Err(e) => (e.drift_class(), e.to_string(), String::new()),
     };
     let new_fields: Vec<String> = match &known_fields {
-        Some(k) => cap.unused_fields.iter().filter(|f| !k.contains(f)).map(|(l, n, w)| format!("\"{l} {n} {w}\"")).collect(),
+        Some(k) => cap
+            .unused_fields
+            .iter()
+            .filter(|f| !k.contains(f))
+            .map(|(l, n, w)| format!("\"{l} {n} {w}\""))
+            .collect(),
         None => Vec::new(),
     };
     println!(
@@ -763,7 +926,11 @@ fn canary(args: &[String]) -> ExitCode {
             std::fs::write(d.join("up-request.bin"), &cap.up_request)?;
             std::fs::write(d.join("up-response.bin"), &cap.up_response)?;
             std::fs::write(d.join("down-response.bin"), &cap.down_response)?;
-            let fields: String = cap.unused_fields.iter().map(|(l, n, w)| format!("{l} {n} {w}\n")).collect();
+            let fields: String = cap
+                .unused_fields
+                .iter()
+                .map(|(l, n, w)| format!("{l} {n} {w}\n"))
+                .collect();
             std::fs::write(d.join("unused-fields.txt"), fields)
         };
         if let Err(e) = write() {
@@ -786,7 +953,14 @@ fn main() -> ExitCode {
         Some("bench") => bench(&args[1..]),
         Some("canary") => canary(&args[1..]),
         Some("score") => {
-            let mut a = score::ScoreArgs { manifest: String::new(), results: String::new(), by: None, worst: 0, confusions: 0, compare: score::Compare::default() };
+            let mut a = score::ScoreArgs {
+                manifest: String::new(),
+                results: String::new(),
+                by: None,
+                worst: 0,
+                confusions: 0,
+                compare: score::Compare::default(),
+            };
             let mut pos = Vec::new();
             let mut it = args[1..].iter();
             while let Some(arg) = it.next() {
@@ -794,17 +968,27 @@ fn main() -> ExitCode {
                     "--by" => a.by = it.next().cloned(),
                     "--plain" => a.compare.plain = true,
                     "--no-brackets" => a.compare.no_brackets = true,
-                    "--numbers" => match it.next().and_then(|l| numbers::LANGUAGES.iter().find(|k| **k == l.as_str())) {
+                    "--numbers" => match it
+                        .next()
+                        .and_then(|l| numbers::LANGUAGES.iter().find(|k| **k == l.as_str()))
+                    {
                         Some(language) => {
                             a.compare.numbers = Some(language);
                             a.compare.plain = true;
                         }
-                        None => return usage_error(&format!("--numbers needs one of: {}", numbers::LANGUAGES.join(" "))),
+                        None => {
+                            return usage_error(&format!(
+                                "--numbers needs one of: {}",
+                                numbers::LANGUAGES.join(" ")
+                            ))
+                        }
                     },
                     "--fold" => a.compare.fold = true,
                     "--chars" => a.compare.chars = true,
                     "--worst" => a.worst = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
-                    "--confusions" => a.confusions = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+                    "--confusions" => {
+                        a.confusions = it.next().and_then(|v| v.parse().ok()).unwrap_or(0)
+                    }
                     s if s.starts_with("--") => return usage_error(&format!("unknown option {s}")),
                     s => pos.push(s.to_owned()),
                 }

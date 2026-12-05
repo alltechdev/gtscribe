@@ -53,7 +53,9 @@ fn upgrade_at(port: u16, query: &str, origin: Option<&str>) -> Result<Client, St
     let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(90))).unwrap();
     let mut reader = BufReader::new(s);
-    let origin = origin.map(|o| format!("Origin: {o}\r\n")).unwrap_or_default();
+    let origin = origin
+        .map(|o| format!("Origin: {o}\r\n"))
+        .unwrap_or_default();
     write!(
         reader.get_mut(),
         "GET /ws{query} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{origin}\r\n"
@@ -67,7 +69,9 @@ fn upgrade_at(port: u16, query: &str, origin: Option<&str>) -> Result<Client, St
         }
         head.push_str(&line);
     }
-    if head.starts_with("HTTP/1.1 101") && head.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") {
+    if head.starts_with("HTTP/1.1 101")
+        && head.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+    {
         Ok(Client { reader })
     } else {
         Err(head)
@@ -80,17 +84,26 @@ fn pages_health_and_errors() {
     assert!(http(port, "GET /health HTTP/1.1\r\n\r\n").ends_with("ok\n"));
     let page = http(port, "GET / HTTP/1.1\r\n\r\n");
     assert!(page.starts_with("HTTP/1.1 200") && page.contains("<title>gtscribe test page</title>"));
-    assert!(http(port, "GET /gtscribe.js HTTP/1.1\r\n\r\n").contains("root.Gtscribe = { start, transcribeFile }"));
+    assert!(http(port, "GET /gtscribe.js HTTP/1.1\r\n\r\n")
+        .contains("root.Gtscribe = { start, transcribeFile }"));
     assert!(http(port, "GET /nope HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 404"));
     assert!(http(port, "POST / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 405"));
     assert!(http(port, "GET /ws HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 400"));
-    assert_eq!(http(port, "garbage\r\n\r\n").len(), http(port, "garbage\r\n\r\n").len());
+    assert_eq!(
+        http(port, "garbage\r\n\r\n").len(),
+        http(port, "garbage\r\n\r\n").len()
+    );
 }
 
 #[test]
 fn origin_allow_list() {
-    let port = start(Config { allowed_origins: vec!["https://forum.example".into()], ..Config::default() });
-    assert!(upgrade(port, Some("https://evil.example")).unwrap_err().starts_with("HTTP/1.1 403"));
+    let port = start(Config {
+        allowed_origins: vec!["https://forum.example".into()],
+        ..Config::default()
+    });
+    assert!(upgrade(port, Some("https://evil.example"))
+        .unwrap_err()
+        .starts_with("HTTP/1.1 403"));
     assert!(upgrade(port, None).unwrap_err().starts_with("HTTP/1.1 403"));
     let mut ok = upgrade(port, Some("https://forum.example")).unwrap();
     ws::write_text(&mut ok, "cancel", true).unwrap();
@@ -98,7 +111,10 @@ fn origin_allow_list() {
 
 #[test]
 fn session_limit_and_release() {
-    let port = start(Config { max_sessions: 1, ..Config::default() });
+    let port = start(Config {
+        max_sessions: 1,
+        ..Config::default()
+    });
     let mut first = upgrade(port, None).unwrap();
     assert!(upgrade(port, None).unwrap_err().starts_with("HTTP/1.1 503"));
     ws::write_text(&mut first, "cancel", true).unwrap();
@@ -110,7 +126,9 @@ fn session_limit_and_release() {
                 ws::write_text(&mut c, "cancel", true).unwrap();
                 break;
             }
-            Err(_) if t.elapsed() < Duration::from_secs(5) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) if t.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
             Err(e) => panic!("slot never released: {e}"),
         }
     }
@@ -121,7 +139,11 @@ fn live() -> bool {
 }
 
 fn pcm() -> Vec<u8> {
-    std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm")).unwrap()
+    std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/public-jfk.pcm"
+    ))
+    .unwrap()
 }
 
 fn run_session(port: u16, realtime: bool) -> (Vec<String>, String) {
@@ -166,9 +188,16 @@ fn live_browser_style_session_in_real_time() {
     let (partials, last) = run_session(port, true);
     eprintln!("{} partials, final: {last}", partials.len());
     // The service also gives its confidence, which follows the text.
-    assert!(last.starts_with(&format!("{{\"type\":\"final\",\"text\":\"{EXPECTED}\",\"confidence\":0.")), "{last}");
+    assert!(
+        last.starts_with(&format!(
+            "{{\"type\":\"final\",\"text\":\"{EXPECTED}\",\"confidence\":0."
+        )),
+        "{last}"
+    );
     assert!(partials.len() > 5);
-    assert!(partials.iter().all(|p| p.starts_with("{\"type\":\"partial\",\"text\":\"")));
+    assert!(partials
+        .iter()
+        .all(|p| p.starts_with("{\"type\":\"partial\",\"text\":\"")));
 }
 
 #[test]
@@ -176,12 +205,23 @@ fn live_formatted_results_and_parallel_clients() {
     if !live() {
         return;
     }
-    let port = start(Config { format: true, ..Config::default() });
-    let clients: Vec<_> = (0..3).map(|_| std::thread::spawn(move || run_session(port, false))).collect();
+    let port = start(Config {
+        format: true,
+        ..Config::default()
+    });
+    let clients: Vec<_> = (0..3)
+        .map(|_| std::thread::spawn(move || run_session(port, false)))
+        .collect();
     for c in clients {
         let (_, last) = c.join().unwrap();
-        assert!(last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{last}");
-        assert!(last.contains("\"text\":\"And so my fellow Americans"), "{last}");
+        assert!(
+            last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")),
+            "{last}"
+        );
+        assert!(
+            last.contains("\"text\":\"And so my fellow Americans"),
+            "{last}"
+        );
     }
 }
 
@@ -190,7 +230,10 @@ fn live_client_disconnect_cancels_upstream() {
     if !live() {
         return;
     }
-    let port = start(Config { max_sessions: 1, ..Config::default() });
+    let port = start(Config {
+        max_sessions: 1,
+        ..Config::default()
+    });
     let mut c = upgrade(port, None).unwrap();
     ws::write_frame(&mut c, 0x2, &pcm()[..64_000], true).unwrap();
     drop(c);
@@ -202,7 +245,9 @@ fn live_client_disconnect_cancels_upstream() {
                 ws::write_text(&mut c, "cancel", true).unwrap();
                 break;
             }
-            Err(_) if t.elapsed() < Duration::from_secs(5) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) if t.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
             Err(e) => panic!("session not released after disconnect: {e}"),
         }
     }
@@ -213,17 +258,29 @@ fn live_punctuated_final_result() {
     if !live() {
         return;
     }
-    let port = start(Config { punctuate: true, ..Config::default() });
+    let port = start(Config {
+        punctuate: true,
+        ..Config::default()
+    });
     let (partials, last) = run_session(port, false);
     eprintln!("punctuated: {last}");
     // Partials and the final result are punctuated and still carry the
     // raw words.
     assert!(partials.iter().all(|p| p.contains("\"raw_text\":")));
-    assert!(last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{last}");
-    assert!(last.contains("for your country.\",\"confidence\":0."), "{last}");
+    assert!(
+        last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")),
+        "{last}"
+    );
+    assert!(
+        last.contains("for your country.\",\"confidence\":0."),
+        "{last}"
+    );
     // Sent much faster than spoken, and still with the comma the pause
     // after "Americans" gives.
-    assert!(last.contains("\"text\":\"And so my fellow Americans, ask not"), "{last}");
+    assert!(
+        last.contains("\"text\":\"And so my fellow Americans, ask not"),
+        "{last}"
+    );
 }
 
 #[test]
@@ -231,14 +288,23 @@ fn live_punctuation_uses_pauses_when_audio_arrives_as_spoken() {
     if !live() {
         return;
     }
-    let port = start(Config { punctuate: true, ..Config::default() });
+    let port = start(Config {
+        punctuate: true,
+        ..Config::default()
+    });
     let (_, last) = run_session(port, true);
     eprintln!("punctuated with pauses: {last}");
     // The speaker pauses after "Americans": a comma, placed by where the
     // pause is in the audio.
-    assert!(last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{last}");
+    assert!(
+        last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")),
+        "{last}"
+    );
     assert!(last.contains("my fellow Americans, ask not"), "{last}");
-    assert!(last.contains("for your country.\",\"confidence\":0."), "{last}");
+    assert!(
+        last.contains("for your country.\",\"confidence\":0."),
+        "{last}"
+    );
 }
 
 #[test]
@@ -248,16 +314,23 @@ fn live_auto_stop_finishes_without_being_asked() {
     }
     // The page keeps sending (silence) after the speaker stops and never
     // sends "finish": the relay must deliver the final result by itself.
-    let port = start(Config { auto_stop_seconds: 2.0, ..Config::default() });
+    let port = start(Config {
+        auto_stop_seconds: 2.0,
+        ..Config::default()
+    });
     let mut c = upgrade(port, None).unwrap();
     let audio = pcm();
     let silence = vec![0u8; 1600];
     let start = Instant::now();
     let reader = {
-        let mut clone = Client { reader: BufReader::new(c.reader.get_ref().try_clone().unwrap()) };
+        let mut clone = Client {
+            reader: BufReader::new(c.reader.get_ref().try_clone().unwrap()),
+        };
         std::thread::spawn(move || loop {
             match ws::read_message(&mut clone, false) {
-                Ok(ws::Message::Text(t)) if t.contains("\"type\":\"final\"") => break Some((t, Instant::now())),
+                Ok(ws::Message::Text(t)) if t.contains("\"type\":\"final\"") => {
+                    break Some((t, Instant::now()))
+                }
                 Ok(ws::Message::Text(_)) => {}
                 _ => break None,
             }
@@ -277,8 +350,16 @@ fn live_auto_stop_finishes_without_being_asked() {
     let took = at.duration_since(start);
     eprintln!("auto-stop final after {took:?}: {last}");
     // The service also gives its confidence, which follows the text.
-    assert!(last.starts_with(&format!("{{\"type\":\"final\",\"text\":\"{EXPECTED}\",\"confidence\":0.")), "{last}");
-    assert!(took > Duration::from_secs(12) && took < Duration::from_secs(15), "{took:?}");
+    assert!(
+        last.starts_with(&format!(
+            "{{\"type\":\"final\",\"text\":\"{EXPECTED}\",\"confidence\":0."
+        )),
+        "{last}"
+    );
+    assert!(
+        took > Duration::from_secs(12) && took < Duration::from_secs(15),
+        "{took:?}"
+    );
 }
 
 fn blob(n: u64, b: &[u8]) -> Vec<u8> {
@@ -288,11 +369,18 @@ fn blob(n: u64, b: &[u8]) -> Vec<u8> {
 }
 
 fn partial_event(text: &str) -> Vec<u8> {
-    gtscribe_core::wire::frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, text.as_bytes())))))).unwrap()
+    gtscribe_core::wire::frame(&blob(
+        1_253_625,
+        &blob(1, &blob(4, &blob(1, &blob(1, text.as_bytes())))),
+    ))
+    .unwrap()
 }
 
 fn final_event(text: &str) -> Vec<u8> {
-    let mut message = blob(1_253_625, &blob(1, &blob(3, &blob(3, &blob(1, text.as_bytes())))));
+    let mut message = blob(
+        1_253_625,
+        &blob(1, &blob(3, &blob(3, &blob(1, text.as_bytes())))),
+    );
     gtscribe_core::wire::put_integer(&mut message, 1, 1);
     gtscribe_core::wire::frame(&message).unwrap()
 }
@@ -359,7 +447,12 @@ fn scripted_upstream(event: Vec<u8>, finish: bool) -> gtscribe_core::Options {
         }
     });
     gtscribe_core::Options {
-        endpoint: gtscribe_core::Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
+        endpoint: gtscribe_core::Endpoint {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+            extra_roots: Vec::new(),
+        },
         proxy: gtscribe_core::Proxy::Direct,
         retries: 0,
         read_timeout: Duration::from_secs(1),
@@ -370,7 +463,11 @@ fn scripted_upstream(event: Vec<u8>, finish: bool) -> gtscribe_core::Options {
 #[test]
 fn stall_after_partials_reports_the_last_partial_with_the_error() {
     for (format, shown) in [(false, "hello there"), (true, "Hello there")] {
-        let port = start(Config { upstream: stalling_upstream("hello there"), format, ..Config::default() });
+        let port = start(Config {
+            upstream: stalling_upstream("hello there"),
+            format,
+            ..Config::default()
+        });
         let mut c = upgrade(port, None).unwrap();
         ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
         let started = Instant::now();
@@ -389,26 +486,50 @@ fn stall_after_partials_reports_the_last_partial_with_the_error() {
                 ws::Message::Binary(_) => panic!("unexpected binary"),
             }
         }
-        assert!(started.elapsed() < Duration::from_secs(8), "the stall must end in an error, not hang");
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "the stall must end in an error, not hang"
+        );
         assert_eq!(records.len(), 2, "{records:?}");
-        assert!(records[0].contains(&format!("\"text\":\"{shown}\"")), "{records:?}");
+        assert!(
+            records[0].contains(&format!("\"text\":\"{shown}\"")),
+            "{records:?}"
+        );
         let error = &records[1];
-        assert!(error.starts_with("{\"type\":\"error\",\"message\":"), "{error}");
-        assert!(error.ends_with(&format!(",\"partial\":\"{shown}\"}}")), "{error}");
+        assert!(
+            error.starts_with("{\"type\":\"error\",\"message\":"),
+            "{error}"
+        );
+        assert!(
+            error.ends_with(&format!(",\"partial\":\"{shown}\"}}")),
+            "{error}"
+        );
     }
 }
 
 #[test]
 fn error_before_any_partial_has_no_partial_field() {
     // Nothing listens on this port: the session cannot start.
-    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let free = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let upstream = gtscribe_core::Options {
-        endpoint: gtscribe_core::Endpoint { host: "127.0.0.1".into(), port: free, tls: false, extra_roots: Vec::new() },
+        endpoint: gtscribe_core::Endpoint {
+            host: "127.0.0.1".into(),
+            port: free,
+            tls: false,
+            extra_roots: Vec::new(),
+        },
         proxy: gtscribe_core::Proxy::Direct,
         retries: 0,
         ..gtscribe_core::Options::default()
     };
-    let port = start(Config { upstream, ..Config::default() });
+    let port = start(Config {
+        upstream,
+        ..Config::default()
+    });
     let mut c = upgrade(port, None).unwrap();
     ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
     ws::write_text(&mut c, "finish", true).unwrap();
@@ -417,15 +538,26 @@ fn error_before_any_partial_has_no_partial_field() {
         records.push(t);
     }
     assert_eq!(records.len(), 1, "{records:?}");
-    assert!(records[0].starts_with("{\"type\":\"error\"") && !records[0].contains("partial"), "{records:?}");
+    assert!(
+        records[0].starts_with("{\"type\":\"error\"") && !records[0].contains("partial"),
+        "{records:?}"
+    );
 }
 
 #[test]
 fn punctuated_partials_settle_instead_of_flickering() {
-    let words: Vec<&str> = "what time is it i think we should leave now".split_whitespace().collect();
-    let mut events: Vec<u8> = (1..=words.len()).flat_map(|n| partial_event(&words[..n].join(" "))).collect();
+    let words: Vec<&str> = "what time is it i think we should leave now"
+        .split_whitespace()
+        .collect();
+    let mut events: Vec<u8> = (1..=words.len())
+        .flat_map(|n| partial_event(&words[..n].join(" ")))
+        .collect();
     events.extend(final_event(&words.join(" ")));
-    let port = start(Config { upstream: scripted_upstream(events, true), punctuate: true, ..Config::default() });
+    let port = start(Config {
+        upstream: scripted_upstream(events, true),
+        punctuate: true,
+        ..Config::default()
+    });
     let mut c = upgrade(port, None).unwrap();
     ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
     ws::write_text(&mut c, "finish", true).unwrap();
@@ -441,7 +573,10 @@ fn punctuated_partials_settle_instead_of_flickering() {
         let text = p["text"].as_str().unwrap();
         assert!(!text.ends_with(['.', '?', ',']), "{text}");
     }
-    assert_eq!(partials.last().unwrap()["text"], "What time is it? I think we should leave now");
+    assert_eq!(
+        partials.last().unwrap()["text"],
+        "What time is it? I think we should leave now"
+    );
     assert_eq!(partials.last().unwrap()["raw_text"], words.join(" "));
 }
 
@@ -505,13 +640,29 @@ fn upgrade_with(port: u16, query: &str) -> Result<Client, String> {
 fn locale_per_session_and_text_options_for_english_only() {
     // The relay punctuates; a Spanish session gets capitals only.
     let event = final_event("hola que tal");
-    let port = start(Config { upstream: scripted_upstream(event.clone(), true), punctuate: true, grammar: true, ..Config::default() });
+    let port = start(Config {
+        upstream: scripted_upstream(event.clone(), true),
+        punctuate: true,
+        grammar: true,
+        ..Config::default()
+    });
     for (query, expected) in [
-        ("?locale=es_ES", "{\"type\":\"final\",\"raw_text\":\"hola que tal\",\"text\":\"Hola que tal\"}"),
-        ("?x=1&locale=es-MX", "{\"type\":\"final\",\"raw_text\":\"hola que tal\",\"text\":\"Hola que tal\"}"),
+        (
+            "?locale=es_ES",
+            "{\"type\":\"final\",\"raw_text\":\"hola que tal\",\"text\":\"Hola que tal\"}",
+        ),
+        (
+            "?x=1&locale=es-MX",
+            "{\"type\":\"final\",\"raw_text\":\"hola que tal\",\"text\":\"Hola que tal\"}",
+        ),
     ] {
         let port = if query.contains("MX") {
-            start(Config { upstream: scripted_upstream(event.clone(), true), punctuate: true, grammar: true, ..Config::default() })
+            start(Config {
+                upstream: scripted_upstream(event.clone(), true),
+                punctuate: true,
+                grammar: true,
+                ..Config::default()
+            })
         } else {
             port
         };
@@ -525,7 +676,11 @@ fn locale_per_session_and_text_options_for_english_only() {
         assert_eq!(last, expected, "{query}");
     }
     // English, the default, is punctuated.
-    let port = start(Config { upstream: scripted_upstream(final_event("hello there"), true), punctuate: true, ..Config::default() });
+    let port = start(Config {
+        upstream: scripted_upstream(final_event("hello there"), true),
+        punctuate: true,
+        ..Config::default()
+    });
     let mut c = upgrade_with(port, "?locale=en_GB").unwrap();
     ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
     ws::write_text(&mut c, "finish", true).unwrap();
@@ -533,9 +688,18 @@ fn locale_per_session_and_text_options_for_english_only() {
     while let ws::Message::Text(t) = ws::read_message(&mut c, false).unwrap() {
         last = t;
     }
-    assert_eq!(last, "{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there.\"}");
+    assert_eq!(
+        last,
+        "{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there.\"}"
+    );
     // A locale that could not be one is refused before any session starts.
-    for bad in ["?locale=../../etc", "?locale=en_US%0d%0aX", "?locale=toolonglanguage", "?locale=e", "?locale=en_GB_x_y"] {
+    for bad in [
+        "?locale=../../etc",
+        "?locale=en_US%0d%0aX",
+        "?locale=toolonglanguage",
+        "?locale=e",
+        "?locale=en_GB_x_y",
+    ] {
         let refusal = upgrade_with(port, bad).unwrap_err();
         assert!(refusal.starts_with("HTTP/1.1 400"), "{bad}: {refusal}");
     }
@@ -553,14 +717,24 @@ fn live_locale_asked_by_the_client_reaches_the_service() {
     let (_, spanish) = run_session_at(port, "?locale=es_ES", false);
     let (_, british) = run_session_at(port, "?locale=en-GB", false);
     eprintln!("es_ES: {spanish}\nen_GB: {british}");
-    assert!(spanish.starts_with("{\"type\":\"final\"") && !spanish.contains("fellow Americans"), "{spanish}");
+    assert!(
+        spanish.starts_with("{\"type\":\"final\"") && !spanish.contains("fellow Americans"),
+        "{spanish}"
+    );
     assert!(british.contains("my fellow Americans"), "{british}");
 }
 
 fn post(port: u16, path: &str, headers: &str, body: &[u8]) -> String {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
-    s.write_all(format!("POST {path} HTTP/1.1\r\nHost: x\r\n{headers}Content-Length: {}\r\n\r\n", body.len()).as_bytes()).unwrap();
+    s.write_all(
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: x\r\n{headers}Content-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .as_bytes(),
+    )
+    .unwrap();
     s.write_all(body).unwrap();
     let mut out = String::new();
     let _ = s.read_to_string(&mut out);
@@ -585,12 +759,22 @@ fn stereo_wav(pcm: &[u8]) -> Vec<u8> {
 fn post_a_recording_and_get_the_final_record() {
     // The scripted service answers one session, so each request gets its
     // own relay.
-    let config = |punctuate| Config { upstream: scripted_upstream(final_event("hello there"), true), punctuate, ..Config::default() };
+    let config = |punctuate| Config {
+        upstream: scripted_upstream(final_event("hello there"), true),
+        punctuate,
+        ..Config::default()
+    };
     // Raw PCM and a WAV file alike.
     for body in [vec![0u8; 6400], stereo_wav(&[0u8; 6400])] {
         let answer = post(start(config(false)), "/transcribe", "", &body);
-        assert!(answer.starts_with("HTTP/1.1 200 OK\r\nContent-Type: application/json"), "{answer}");
-        assert!(answer.ends_with("\r\n\r\n{\"type\":\"final\",\"text\":\"hello there\"}\n"), "{answer}");
+        assert!(
+            answer.starts_with("HTTP/1.1 200 OK\r\nContent-Type: application/json"),
+            "{answer}"
+        );
+        assert!(
+            answer.ends_with("\r\n\r\n{\"type\":\"final\",\"text\":\"hello there\"}\n"),
+            "{answer}"
+        );
     }
     // A WAV file with something after its audio is whole all the same.
     let mut tailed = stereo_wav(&[0u8; 6400]);
@@ -599,32 +783,101 @@ fn post_a_recording_and_get_the_final_record() {
     // Punctuated when the relay is set up for it; another language is
     // capitalized only.
     let answer = post(start(config(true)), "/transcribe", "", &[0u8; 3200]);
-    assert!(answer.ends_with("{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there.\"}\n"), "{answer}");
-    let answer = post(start(config(true)), "/transcribe?locale=es_ES", "", &[0u8; 3200]);
-    assert!(answer.ends_with("{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there\"}\n"), "{answer}");
+    assert!(
+        answer.ends_with(
+            "{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there.\"}\n"
+        ),
+        "{answer}"
+    );
+    let answer = post(
+        start(config(true)),
+        "/transcribe?locale=es_ES",
+        "",
+        &[0u8; 3200],
+    );
+    assert!(
+        answer.ends_with(
+            "{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there\"}\n"
+        ),
+        "{answer}"
+    );
 
     // What cannot be served says why, as JSON.
     let refused = |answer: String, status: &str, message: &str| {
-        assert!(answer.starts_with(&format!("HTTP/1.1 {status}")), "{answer}");
-        assert!(answer.contains("{\"type\":\"error\",\"message\":\"") && answer.contains(message), "{answer}");
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {status}")),
+            "{answer}"
+        );
+        assert!(
+            answer.contains("{\"type\":\"error\",\"message\":\"") && answer.contains(message),
+            "{answer}"
+        );
     };
     let port = start(config(false));
-    refused(post(port, "/transcribe?locale=../x", "", &[0u8; 320]), "400", "locale must look like en_GB");
-    refused(http(port, "POST /transcribe HTTP/1.1\r\nHost: x\r\n\r\n"), "411", "Content-Length");
+    refused(
+        post(port, "/transcribe?locale=../x", "", &[0u8; 320]),
+        "400",
+        "locale must look like en_GB",
+    );
+    refused(
+        http(port, "POST /transcribe HTTP/1.1\r\nHost: x\r\n\r\n"),
+        "411",
+        "Content-Length",
+    );
     // Other paths still take GET only.
     assert!(post(port, "/", "", b"x").starts_with("HTTP/1.1 405"));
     let mut adpcm = stereo_wav(&[0u8; 640]);
     adpcm[20] = 2;
-    refused(post(start(config(false)), "/transcribe", "", &adpcm), "400", "unsupported WAV encoding");
-    refused(post(start(config(false)), "/transcribe", "", &[0u8; 321]), "400", "16-bit");
-    let small = start(Config { max_upload_bytes: 1000, ..config(false) });
-    refused(post(small, "/transcribe", "", &[0u8; 1002]), "413", "larger than 1000 bytes");
-    let guarded = start(Config { allowed_origins: vec!["https://forum.example".into()], ..config(false) });
-    refused(post(guarded, "/transcribe", "", &[0u8; 320]), "403", "origin not allowed");
-    refused(post(guarded, "/transcribe", "Origin: https://evil.example\r\n", &[0u8; 320]), "403", "origin not allowed");
-    assert!(post(guarded, "/transcribe", "Origin: https://forum.example\r\n", &[0u8; 320]).starts_with("HTTP/1.1 200"));
+    refused(
+        post(start(config(false)), "/transcribe", "", &adpcm),
+        "400",
+        "unsupported WAV encoding",
+    );
+    refused(
+        post(start(config(false)), "/transcribe", "", &[0u8; 321]),
+        "400",
+        "16-bit",
+    );
+    let small = start(Config {
+        max_upload_bytes: 1000,
+        ..config(false)
+    });
+    refused(
+        post(small, "/transcribe", "", &[0u8; 1002]),
+        "413",
+        "larger than 1000 bytes",
+    );
+    let guarded = start(Config {
+        allowed_origins: vec!["https://forum.example".into()],
+        ..config(false)
+    });
+    refused(
+        post(guarded, "/transcribe", "", &[0u8; 320]),
+        "403",
+        "origin not allowed",
+    );
+    refused(
+        post(
+            guarded,
+            "/transcribe",
+            "Origin: https://evil.example\r\n",
+            &[0u8; 320],
+        ),
+        "403",
+        "origin not allowed",
+    );
+    assert!(post(
+        guarded,
+        "/transcribe",
+        "Origin: https://forum.example\r\n",
+        &[0u8; 320]
+    )
+    .starts_with("HTTP/1.1 200"));
     // The service failing is a gateway error, with its reason.
-    let down = start(Config { upstream: stalling_upstream("hello"), ..Config::default() });
+    let down = start(Config {
+        upstream: stalling_upstream("hello"),
+        ..Config::default()
+    });
     refused(post(down, "/transcribe", "", &[0u8; 3200]), "502", "");
 }
 
@@ -633,15 +886,33 @@ fn live_post_a_recording() {
     if !live() {
         return;
     }
-    let pcm = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm")).unwrap();
-    let port = start(Config { punctuate: true, ..Config::default() });
+    let pcm = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/public-jfk.pcm"
+    ))
+    .unwrap();
+    let port = start(Config {
+        punctuate: true,
+        ..Config::default()
+    });
     for body in [pcm.clone(), stereo_wav(&pcm)] {
         let started = std::time::Instant::now();
         let answer = post(port, "/transcribe", "", &body);
-        eprintln!("{:.1} s: {}", started.elapsed().as_secs_f64(), answer.lines().last().unwrap_or(""));
+        eprintln!(
+            "{:.1} s: {}",
+            started.elapsed().as_secs_f64(),
+            answer.lines().last().unwrap_or("")
+        );
         assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
-        assert!(answer.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{answer}");
-        assert!(answer.contains("\"text\":\"And so my fellow Americans, ask not") && answer.contains("\"confidence\":0."), "{answer}");
+        assert!(
+            answer.contains(&format!("\"raw_text\":\"{EXPECTED}\"")),
+            "{answer}"
+        );
+        assert!(
+            answer.contains("\"text\":\"And so my fellow Americans, ask not")
+                && answer.contains("\"confidence\":0."),
+            "{answer}"
+        );
     }
 }
 
@@ -650,29 +921,46 @@ fn live_post_a_recording() {
 /// if it were the whole.
 #[test]
 fn post_that_stops_sending() {
-    let config = || Config { upstream: scripted_upstream(final_event("hello there"), true), idle_seconds: 1, ..Config::default() };
+    let config = || Config {
+        upstream: scripted_upstream(final_event("hello there"), true),
+        idle_seconds: 1,
+        ..Config::default()
+    };
     // Stalls: the relay gives up after the idle limit.
     let port = start(config());
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-    s.write_all(b"POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: 10000\r\n\r\n").unwrap();
+    s.write_all(b"POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: 10000\r\n\r\n")
+        .unwrap();
     s.write_all(&[0u8; 3200]).unwrap();
     let started = std::time::Instant::now();
     let mut answer = String::new();
     let _ = s.read_to_string(&mut answer);
-    assert!(started.elapsed() < Duration::from_secs(6), "{:?}", started.elapsed());
-    assert!(answer.starts_with("HTTP/1.1 502") && answer.contains("\"type\":\"error\""), "{answer}");
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        answer.starts_with("HTTP/1.1 502") && answer.contains("\"type\":\"error\""),
+        "{answer}"
+    );
 
     // Hangs up its sending side early: told so, not given a transcript.
     let port = start(config());
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-    s.write_all(b"POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: 10000\r\n\r\n").unwrap();
+    s.write_all(b"POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: 10000\r\n\r\n")
+        .unwrap();
     s.write_all(&[0u8; 3200]).unwrap();
     s.shutdown(std::net::Shutdown::Write).unwrap();
     let mut answer = String::new();
     let _ = s.read_to_string(&mut answer);
-    assert!(answer.starts_with("HTTP/1.1 400") && answer.contains("recording ended after 3200 of 10000 bytes"), "{answer}");
+    assert!(
+        answer.starts_with("HTTP/1.1 400")
+            && answer.contains("recording ended after 3200 of 10000 bytes"),
+        "{answer}"
+    );
 }
 
 /// A page on an allowed origin may post a recording with fetch(): the
@@ -685,22 +973,59 @@ fn post_from_a_page() {
         ..Config::default()
     };
     let port = start(config());
-    let ask = |origin: &str| http(port, &format!("OPTIONS /transcribe HTTP/1.1\r\nHost: x\r\nOrigin: {origin}\r\nAccess-Control-Request-Method: POST\r\n\r\n"));
+    let ask = |origin: &str| {
+        http(port, &format!("OPTIONS /transcribe HTTP/1.1\r\nHost: x\r\nOrigin: {origin}\r\nAccess-Control-Request-Method: POST\r\n\r\n"))
+    };
     let yes = ask("https://forum.example");
     assert!(yes.starts_with("HTTP/1.1 204"), "{yes}");
-    assert!(yes.contains("Access-Control-Allow-Origin: https://forum.example\r\n") && yes.contains("Access-Control-Allow-Methods: POST\r\n"), "{yes}");
+    assert!(
+        yes.contains("Access-Control-Allow-Origin: https://forum.example\r\n")
+            && yes.contains("Access-Control-Allow-Methods: POST\r\n"),
+        "{yes}"
+    );
     let no = ask("https://evil.example");
-    assert!(no.starts_with("HTTP/1.1 403") && !no.contains("Access-Control"), "{no}");
-    assert!(http(port, "OPTIONS /transcribe HTTP/1.1\r\nHost: x\r\n\r\n").starts_with("HTTP/1.1 403"));
+    assert!(
+        no.starts_with("HTTP/1.1 403") && !no.contains("Access-Control"),
+        "{no}"
+    );
+    assert!(
+        http(port, "OPTIONS /transcribe HTTP/1.1\r\nHost: x\r\n\r\n").starts_with("HTTP/1.1 403")
+    );
     assert!(http(port, "OPTIONS / HTTP/1.1\r\nHost: x\r\n\r\n").starts_with("HTTP/1.1 405"));
 
-    let answer = post(port, "/transcribe", "Origin: https://forum.example\r\n", &[0u8; 3200]);
-    assert!(answer.starts_with("HTTP/1.1 200") && answer.contains("Access-Control-Allow-Origin: https://forum.example\r\n"), "{answer}");
-    assert!(answer.ends_with("{\"type\":\"final\",\"text\":\"hello there\"}\n"), "{answer}");
-    let refused = post(port, "/transcribe", "Origin: https://evil.example\r\n", &[0u8; 320]);
-    assert!(refused.starts_with("HTTP/1.1 403") && !refused.contains("Access-Control"), "{refused}");
+    let answer = post(
+        port,
+        "/transcribe",
+        "Origin: https://forum.example\r\n",
+        &[0u8; 3200],
+    );
+    assert!(
+        answer.starts_with("HTTP/1.1 200")
+            && answer.contains("Access-Control-Allow-Origin: https://forum.example\r\n"),
+        "{answer}"
+    );
+    assert!(
+        answer.ends_with("{\"type\":\"final\",\"text\":\"hello there\"}\n"),
+        "{answer}"
+    );
+    let refused = post(
+        port,
+        "/transcribe",
+        "Origin: https://evil.example\r\n",
+        &[0u8; 320],
+    );
+    assert!(
+        refused.starts_with("HTTP/1.1 403") && !refused.contains("Access-Control"),
+        "{refused}"
+    );
     // No list: any page, and callers without an origin get no such header.
-    let open = start(Config { upstream: scripted_upstream(final_event("hello there"), true), ..Config::default() });
+    let open = start(Config {
+        upstream: scripted_upstream(final_event("hello there"), true),
+        ..Config::default()
+    });
     let answer = post(open, "/transcribe", "", &[0u8; 3200]);
-    assert!(answer.starts_with("HTTP/1.1 200") && !answer.contains("Access-Control"), "{answer}");
+    assert!(
+        answer.starts_with("HTTP/1.1 200") && !answer.contains("Access-Control"),
+        "{answer}"
+    );
 }

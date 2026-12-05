@@ -11,7 +11,9 @@ use gtscribe_punct::{Model, TableSpec, TABLES};
 
 fn load(path: &str) -> Vec<(Vec<f32>, f32)> {
     let data = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    Model::from_bytes(&data).unwrap_or_else(|e| panic!("{path}: {e}")).logit_tables()
+    Model::from_bytes(&data)
+        .unwrap_or_else(|e| panic!("{path}: {e}"))
+        .logit_tables()
 }
 
 fn fold(w: &[f32], n: usize) -> Vec<f32> {
@@ -29,7 +31,11 @@ fn main() {
         std::process::exit(2);
     }
     let a: f32 = args[3].parse().expect("A between 0 and 1");
-    let wbits = args.iter().position(|x| x == "--wbits").and_then(|i| args.get(i + 1)).map_or(8, |v| v.parse().expect("--wbits"));
+    let wbits = args
+        .iter()
+        .position(|x| x == "--wbits")
+        .and_then(|i| args.get(i + 1))
+        .map_or(8, |v| v.parse().expect("--wbits"));
     let (first, second) = (load(&args[1]), load(&args[2]));
     let merged: Vec<(Vec<f32>, f32)> = first
         .iter()
@@ -37,10 +43,20 @@ fn main() {
         .map(|((w1, t1), (w2, t2))| {
             let n = w1.len().min(w2.len());
             let (w1, w2) = (fold(w1, n), fold(w2, n));
-            (w1.iter().zip(&w2).map(|(x, y)| a * x + (1.0 - a) * y).collect(), a * t1 + (1.0 - a) * t2)
+            (
+                w1.iter()
+                    .zip(&w2)
+                    .map(|(x, y)| a * x + (1.0 - a) * y)
+                    .collect(),
+                a * t1 + (1.0 - a) * t2,
+            )
         })
         .collect();
-    let specs: [TableSpec; TABLES] = std::array::from_fn(|t| TableSpec { weights: &merged[t].0, threshold: merged[t].1, weight_bits: wbits });
+    let specs: [TableSpec; TABLES] = std::array::from_fn(|t| TableSpec {
+        weights: &merged[t].0,
+        threshold: merged[t].1,
+        weight_bits: wbits,
+    });
     let bytes = Model::quantize(specs);
     Model::from_bytes(&bytes).expect("merged model loads");
     std::fs::write(&args[4], &bytes).expect("write model");

@@ -145,7 +145,10 @@ pub fn check_one(text: &str, s: &Suggestion) -> Result<(), Refusal> {
 /// result does not keep the numbers and negations of the input, the input
 /// is returned unchanged.
 pub fn apply_safe(text: &str, candidates: &[Suggestion]) -> (String, Vec<Suggestion>) {
-    let mut ok: Vec<&Suggestion> = candidates.iter().filter(|s| check_one(text, s).is_ok()).collect();
+    let mut ok: Vec<&Suggestion> = candidates
+        .iter()
+        .filter(|s| check_one(text, s).is_ok())
+        .collect();
     ok.sort_by_key(|s| (s.start, s.end));
     // Drop every suggestion that overlaps another candidate, including
     // candidates that were refused for other reasons: two engines or rules
@@ -163,7 +166,11 @@ pub fn apply_safe(text: &str, candidates: &[Suggestion]) -> (String, Vec<Suggest
     let chosen: Vec<&Suggestion> = ok
         .iter()
         .copied()
-        .filter(|s| !candidates.iter().any(|o| !std::ptr::eq(*s, o) && o != *s && overlaps(s, o)))
+        .filter(|s| {
+            !candidates
+                .iter()
+                .any(|o| !std::ptr::eq(*s, o) && o != *s && overlaps(s, o))
+        })
         .collect();
     let mut out = String::with_capacity(text.len() + 16);
     let mut at = 0;
@@ -248,7 +255,11 @@ pub(crate) fn words(text: &str) -> Vec<Word<'_>> {
                 // that matters: numbers are never corrected.
                 gap = Gap::Sentence;
             } else if !c.is_whitespace() && gap != Gap::Sentence {
-                gap = if matches!(c, '-' | '/') && gap == Gap::Space { Gap::Join } else { Gap::Break };
+                gap = if matches!(c, '-' | '/') && gap == Gap::Space {
+                    Gap::Join
+                } else {
+                    Gap::Break
+                };
             }
             i += 1;
             continue;
@@ -294,7 +305,10 @@ fn protected_ranges(text: &str) -> Vec<(usize, usize)> {
         }
     }
     let mut start = None;
-    for (i, c) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
+    for (i, c) in text
+        .char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+    {
         if c.is_whitespace() {
             if let Some(s) = start.take() {
                 let chunk = &text[s..i];
@@ -311,9 +325,15 @@ fn protected_ranges(text: &str) -> Vec<(usize, usize)> {
 
 fn touches_protected(text: &str, start: usize, end: usize) -> bool {
     // Widen to the surrounding whitespace-separated chunk.
-    let a = text[..start].rfind(char::is_whitespace).map_or(0, |i| i + 1);
-    let b = text[end..].find(char::is_whitespace).map_or(text.len(), |i| end + i);
-    protected_ranges(text).iter().any(|&(x, y)| x < b.max(a + 1) && a < y)
+    let a = text[..start]
+        .rfind(char::is_whitespace)
+        .map_or(0, |i| i + 1);
+    let b = text[end..]
+        .find(char::is_whitespace)
+        .map_or(text.len(), |i| end + i);
+    protected_ranges(text)
+        .iter()
+        .any(|&(x, y)| x < b.max(a + 1) && a < y)
 }
 
 /// Numbers, number words and negations, in order. A safe edit never
@@ -325,8 +345,14 @@ pub fn invariants(text: &str) -> Vec<String> {
         if w.has_digit() || lexicon::NUMBER_WORDS.contains(&l.as_str()) {
             out.push(l.clone());
         } else if lexicon::NEGATIONS.contains(&l.as_str()) {
-            out.push(if l == "cannot" { "n't".into() } else { l.clone() });
-        } else if l.ends_with("n't") || (lexicon::contraction(l).is_some_and(|c| c.ends_with("n't"))) {
+            out.push(if l == "cannot" {
+                "n't".into()
+            } else {
+                l.clone()
+            });
+        } else if l.ends_with("n't")
+            || (lexicon::contraction(l).is_some_and(|c| c.ends_with("n't")))
+        {
             out.push("n't".into());
         }
     }
@@ -347,7 +373,9 @@ enum Shape {
 
 fn shape(w: &str) -> Shape {
     let letters: Vec<char> = w.chars().filter(|c| c.is_alphabetic()).collect();
-    let Some(&first) = letters.first() else { return Shape::NoLetters };
+    let Some(&first) = letters.first() else {
+        return Shape::NoLetters;
+    };
     let upper = letters.iter().filter(|c| c.is_uppercase()).count();
     if upper == 0 {
         Shape::Lower
@@ -362,7 +390,11 @@ fn shape(w: &str) -> Shape {
 
 /// The pronoun "I" and its contractions are always capitalized.
 fn is_pronoun_i(w: &str) -> bool {
-    let l: String = w.to_lowercase().chars().filter(|c| c.is_alphabetic()).collect();
+    let l: String = w
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphabetic())
+        .collect();
     matches!(l.as_str(), "i" | "im" | "ive" | "id" | "ill")
 }
 
@@ -379,13 +411,37 @@ fn same_case(text: &str, start: usize, original: &str, replacement: &str) -> boo
     if ow.is_empty() && rw.is_empty() {
         return true;
     }
-    let o: Vec<Shape> = ow.iter().map(|w| if is_pronoun_i(w.text) { Shape::Title } else { shape(w.text) }).collect();
-    let r: Vec<Shape> = rw.iter().map(|w| if is_pronoun_i(w.text) { Shape::Title } else { shape(w.text) }).collect();
+    let o: Vec<Shape> = ow
+        .iter()
+        .map(|w| {
+            if is_pronoun_i(w.text) {
+                Shape::Title
+            } else {
+                shape(w.text)
+            }
+        })
+        .collect();
+    let r: Vec<Shape> = rw
+        .iter()
+        .map(|w| {
+            if is_pronoun_i(w.text) {
+                Shape::Title
+            } else {
+                shape(w.text)
+            }
+        })
+        .collect();
     // A lower-case "im" becoming "I'm" is the pronoun rule, not a case change.
     let o: Vec<Shape> = o
         .iter()
         .zip(&ow)
-        .map(|(s, w)| if is_pronoun_i(w.text) && w.text.chars().any(|c| c == 'i') && w.text.len() <= 3 { Shape::Title } else { *s })
+        .map(|(s, w)| {
+            if is_pronoun_i(w.text) && w.text.chars().any(|c| c == 'i') && w.text.len() <= 3 {
+                Shape::Title
+            } else {
+                *s
+            }
+        })
         .collect();
     let shapes_ok = match (o.first(), r.first()) {
         (Some(a), Some(b)) if a == b => {
@@ -394,7 +450,9 @@ fn same_case(text: &str, start: usize, original: &str, replacement: &str) -> boo
             } else if r.len() < o.len() {
                 is_subsequence(&r, &o)
             } else {
-                is_subsequence(&o, &r) && r.iter().skip(1).filter(|s| **s != Shape::Lower).count() <= o.iter().skip(1).filter(|s| **s != Shape::Lower).count()
+                is_subsequence(&o, &r)
+                    && r.iter().skip(1).filter(|s| **s != Shape::Lower).count()
+                        <= o.iter().skip(1).filter(|s| **s != Shape::Lower).count()
             }
         }
         (None, None) => true,
@@ -436,7 +494,10 @@ mod tests {
     #[test]
     fn needs_exactly_one_replacement() {
         let t = "she go yesterday";
-        assert_eq!(check_one(t, &sug(t, "go", &["goes", "went"])), Err(Refusal::NotSingle));
+        assert_eq!(
+            check_one(t, &sug(t, "go", &["goes", "went"])),
+            Err(Refusal::NotSingle)
+        );
         assert_eq!(check_one(t, &sug(t, "go", &[])), Err(Refusal::NotSingle));
         assert_eq!(apply_safe(t, &[sug(t, "go", &["goes", "went"])]).0, t);
     }
@@ -454,7 +515,11 @@ mod tests {
 
     #[test]
     fn protected_spans_are_never_touched() {
-        for t in ["see www.the.com the", "mail the@the.com now", "run `the the` now"] {
+        for t in [
+            "see www.the.com the",
+            "mail the@the.com now",
+            "run `the the` now",
+        ] {
             let s = sug(t, "the", &["a"]);
             assert_eq!(check_one(t, &s), Err(Refusal::Protected), "{t}");
         }
@@ -474,7 +539,11 @@ mod tests {
             ("I can go", "can", "cannot"),
             ("I dont care", "dont", "do"),
         ] {
-            assert_eq!(check_one(t, &sug(t, f, &[r])), Err(Refusal::NumbersOrNegations), "{t}");
+            assert_eq!(
+                check_one(t, &sug(t, f, &[r])),
+                Err(Refusal::NumbersOrNegations),
+                "{t}"
+            );
         }
         let t = "I dont care";
         assert!(check_one(t, &sug(t, "dont", &["don't"])).is_ok());
@@ -485,18 +554,30 @@ mod tests {
     #[test]
     fn capitalization_and_names_are_kept() {
         let t = "I met paris hilton";
-        assert_eq!(check_one(t, &sug(t, "paris", &["Paris"])), Err(Refusal::Capitalization));
+        assert_eq!(
+            check_one(t, &sug(t, "paris", &["Paris"])),
+            Err(Refusal::Capitalization)
+        );
         let t = "I met Jon today";
-        assert_eq!(check_one(t, &sug(t, "Jon", &["John"])), Err(Refusal::Capitalization));
+        assert_eq!(
+            check_one(t, &sug(t, "Jon", &["John"])),
+            Err(Refusal::Capitalization)
+        );
         let t = "Its a day";
-        assert_eq!(check_one(t, &sug(t, "Its", &["it's"])), Err(Refusal::Capitalization));
+        assert_eq!(
+            check_one(t, &sug(t, "Its", &["it's"])),
+            Err(Refusal::Capitalization)
+        );
         assert!(check_one(t, &sug(t, "Its", &["It's"])).is_ok());
         let t = "im here";
         assert!(check_one(t, &sug(t, "im", &["I'm"])).is_ok());
         let t = "The the end";
         assert!(check_one(t, &sug(t, "The the", &["The"])).is_ok());
         let t = "we saw the The";
-        assert_eq!(check_one(t, &sug(t, "the The", &["the"])), Err(Refusal::Capitalization));
+        assert_eq!(
+            check_one(t, &sug(t, "the The", &["the"])),
+            Err(Refusal::Capitalization)
+        );
     }
 
     #[test]
@@ -521,7 +602,11 @@ mod tests {
             category: Category::Other,
         };
         assert_eq!(check_one(t, &s), Err(Refusal::BadOffsets));
-        let s = Suggestion { start: 0, end: 99, ..s };
+        let s = Suggestion {
+            start: 0,
+            end: 99,
+            ..s
+        };
         assert_eq!(check_one(t, &s), Err(Refusal::BadOffsets));
     }
 

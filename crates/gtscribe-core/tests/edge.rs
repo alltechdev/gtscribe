@@ -1,7 +1,9 @@
 //! Edge cases on real sockets: HTTP quirks, TLS, proxies, session lifecycle.
 
 use gtscribe_core::wire::{blobs, fields, frame, put_blob, put_integer, END_FRAME};
-use gtscribe_core::{recognize, CancelToken, Channel, Endpoint, Error, Options, Proxy, StreamingSession};
+use gtscribe_core::{
+    recognize, CancelToken, Channel, Endpoint, Error, Options, Proxy, StreamingSession,
+};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -14,7 +16,10 @@ fn blob(n: u64, b: &[u8]) -> Vec<u8> {
 }
 
 fn fin(text: &str) -> Vec<u8> {
-    let mut m = blob(1_253_625, &blob(1, &blob(3, &blob(3, &blob(1, text.as_bytes())))));
+    let mut m = blob(
+        1_253_625,
+        &blob(1, &blob(3, &blob(3, &blob(1, text.as_bytes())))),
+    );
     put_integer(&mut m, 1, 1);
     frame(&m).unwrap()
 }
@@ -59,7 +64,9 @@ fn chunked_body<R: BufRead>(r: &mut R) -> Vec<u8> {
         if r.read_line(&mut line).unwrap_or(0) == 0 {
             return body;
         }
-        let Ok(size) = usize::from_str_radix(line.trim(), 16) else { return body };
+        let Ok(size) = usize::from_str_radix(line.trim(), 16) else {
+            return body;
+        };
         let mut data = vec![0u8; size + 2];
         if r.read_exact(&mut data).is_err() || size == 0 {
             return body;
@@ -81,7 +88,13 @@ fn take_one(left: &std::sync::atomic::AtomicUsize) -> bool {
     false
 }
 
-fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, head_read: std::sync::mpsc::Sender<()>) {
+fn handle<S: Read + Write>(
+    stream: S,
+    up: Act,
+    down: Act,
+    log: Arc<Mutex<Log>>,
+    head_read: std::sync::mpsc::Sender<()>,
+) {
     let mut r = BufReader::new(stream);
     let mut first = String::new();
     loop {
@@ -100,7 +113,16 @@ fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, 
     {
         let mut l = log.lock().unwrap();
         l.order.push(if is_up { "up" } else { "down" }.into());
-        l.pairs.push(first.split("pair=").nth(1).unwrap_or("").split(' ').next().unwrap_or("").into());
+        l.pairs.push(
+            first
+                .split("pair=")
+                .nth(1)
+                .unwrap_or("")
+                .split(' ')
+                .next()
+                .unwrap_or("")
+                .into(),
+        );
     }
     let _ = head_read.send(());
     let drain = |r: &mut BufReader<S>| {
@@ -137,7 +159,9 @@ fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, 
             log.lock().unwrap().closed += 1;
         }
         Act::Early(status) => {
-            let _ = r.get_mut().write_all(format!("HTTP/1.1 {status} X\r\nContent-Length: 0\r\n\r\n").as_bytes());
+            let _ = r
+                .get_mut()
+                .write_all(format!("HTTP/1.1 {status} X\r\nContent-Length: 0\r\n\r\n").as_bytes());
             drain(&mut r);
         }
         act => {
@@ -158,7 +182,11 @@ fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, 
             let bytes = match act {
                 Act::Raw(b) => b,
                 Act::Reply(status, body) => {
-                    let mut out = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
+                    let mut out = format!(
+                        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\n\r\n",
+                        body.len()
+                    )
+                    .into_bytes();
                     out.extend(body);
                     out
                 }
@@ -171,7 +199,9 @@ fn handle<S: Read + Write>(stream: S, up: Act, down: Act, log: Arc<Mutex<Log>>, 
     }
 }
 
-fn tls_server_config(versions: &[&'static rustls::SupportedProtocolVersion]) -> (Arc<rustls::ServerConfig>, Vec<u8>) {
+fn tls_server_config(
+    versions: &[&'static rustls::SupportedProtocolVersion],
+) -> (Arc<rustls::ServerConfig>, Vec<u8>) {
     let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
     let cert = ck.cert.der().to_vec();
     let key = rustls::pki_types::PrivateKeyDer::try_from(ck.key_pair.serialize_der()).unwrap();
@@ -190,7 +220,12 @@ fn spawn(up: Act, down: Act, tls: Option<Arc<rustls::ServerConfig>>) -> (u16, Ar
     spawn_on(TcpListener::bind("127.0.0.1:0").unwrap(), up, down, tls)
 }
 
-fn spawn_on(listener: TcpListener, up: Act, down: Act, tls: Option<Arc<rustls::ServerConfig>>) -> (u16, Arc<Mutex<Log>>) {
+fn spawn_on(
+    listener: TcpListener,
+    up: Act,
+    down: Act,
+    tls: Option<Arc<rustls::ServerConfig>>,
+) -> (u16, Arc<Mutex<Log>>) {
     let port = listener.local_addr().unwrap().port();
     let log = Arc::new(Mutex::new(Log::default()));
     let log2 = log.clone();
@@ -213,7 +248,12 @@ fn spawn_on(listener: TcpListener, up: Act, down: Act, tls: Option<Arc<rustls::S
 
 fn plain(port: u16) -> Options {
     Options {
-        endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
+        endpoint: Endpoint {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+            extra_roots: Vec::new(),
+        },
         proxy: Proxy::Direct,
         retries: 0,
         trailing_silence: Duration::ZERO,
@@ -247,7 +287,11 @@ fn body_delimited_by_connection_close() {
 #[test]
 fn interim_100_continue_and_lowercase_headers() {
     let body = fin("continued");
-    let mut raw = format!("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len()).into_bytes();
+    let mut raw = format!(
+        "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
     raw.extend(body);
     let (o, _) = serve(empty(), Act::Raw(raw));
     assert_eq!(recognize(PCM, false, &o, |_| {}).unwrap().text, "continued");
@@ -269,7 +313,12 @@ fn lowercase_chunked_with_chunk_extensions_and_trailers() {
 
 #[test]
 fn garbage_instead_of_http() {
-    for raw in [&b"garbage\r\n\r\n"[..], b"\x00\x01\x02\xff\r\n\r\n", b"HTTP/1.1 abc OK\r\n\r\n", b""] {
+    for raw in [
+        &b"garbage\r\n\r\n"[..],
+        b"\x00\x01\x02\xff\r\n\r\n",
+        b"HTTP/1.1 abc OK\r\n\r\n",
+        b"",
+    ] {
         let (o, _) = serve(empty(), Act::Raw(raw.to_vec()));
         let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
         assert!(matches!(e, Error::Protocol(_)), "{raw:?}: {e:?}");
@@ -281,7 +330,8 @@ fn garbage_instead_of_http() {
 
 #[test]
 fn bad_chunk_size_is_an_error() {
-    let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nabc\r\n0\r\n\r\n".to_vec();
+    let raw =
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nabc\r\n0\r\n\r\n".to_vec();
     let (o, _) = serve(empty(), Act::Raw(raw));
     assert!(recognize(PCM, false, &o, |_| {}).is_err());
 }
@@ -291,7 +341,16 @@ fn server_answers_early_while_audio_uploads() {
     let (o, _) = serve(Act::Early(403), hello());
     let pcm = vec![0u8; 320_000];
     let e = recognize(&pcm[..], false, &o, |_| {}).unwrap_err();
-    assert!(matches!(e, Error::Http { route: "up", status: 403 }), "{e:?}");
+    assert!(
+        matches!(
+            e,
+            Error::Http {
+                route: "up",
+                status: 403
+            }
+        ),
+        "{e:?}"
+    );
 }
 
 #[test]
@@ -308,13 +367,26 @@ fn dns_failure() {
 fn failed_connect_is_retried_after_a_pause() {
     // Nothing listens on the port at first (connection refused), as while a
     // phone changes networks; the server comes up 300 ms later.
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
-        spawn_on(TcpListener::bind(("127.0.0.1", port)).unwrap(), empty(), hello(), None);
+        spawn_on(
+            TcpListener::bind(("127.0.0.1", port)).unwrap(),
+            empty(),
+            hello(),
+            None,
+        );
     });
     let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
-    let o = Options { retries: 2, capture: Some(capture.clone()), ..plain(port) };
+    let o = Options {
+        retries: 2,
+        capture: Some(capture.clone()),
+        ..plain(port)
+    };
     let start = Instant::now();
     assert_eq!(recognize(PCM, false, &o, |_| {}).unwrap().text, "hello");
     let c = capture.lock().unwrap();
@@ -328,7 +400,12 @@ fn failed_connect_is_retried_after_a_pause() {
         return;
     }
     assert_eq!(c.attempts, 2);
-    assert!(c.retried_after[0].starts_with("network: ") && c.retried_after[0].contains("cannot connect"), "{:?}", c.retried_after);
+    assert!(
+        c.retried_after[0].starts_with("network: ")
+            && c.retried_after[0].contains("cannot connect"),
+        "{:?}",
+        c.retried_after
+    );
 }
 
 #[test]
@@ -345,13 +422,20 @@ fn pair_and_request_ids_are_fresh_v4() {
         // Every pair appears exactly twice: once per connection.
         let header = &up[14..14 + 225];
         let _ = header;
-        let pair = log.pairs.iter().find(|p| log.pairs.iter().filter(|q| q == p).count() == 2 && !ids.contains(*p)).unwrap();
+        let pair = log
+            .pairs
+            .iter()
+            .find(|p| log.pairs.iter().filter(|q| q == p).count() == 2 && !ids.contains(*p))
+            .unwrap();
         assert_eq!(pair.len(), 32);
         assert!(pair.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
         assert_eq!(&pair[12..13], "4");
         assert!(matches!(&pair[16..17], "8" | "9" | "a" | "b"));
         let header = &up[14..14 + 225];
-        let id = blobs(&fields(blobs(&fields(header).unwrap(), 27_423_252)[0]).unwrap(), 1)[0];
+        let id = blobs(
+            &fields(blobs(&fields(header).unwrap(), 27_423_252)[0]).unwrap(),
+            1,
+        )[0];
         let id = std::str::from_utf8(id).unwrap().to_owned();
         assert_eq!(id.len(), 36);
         assert_eq!(id.matches('-').count(), 4);
@@ -396,12 +480,18 @@ fn one_byte_reader_conserves_pcm() {
     recognize(OneByte(&data), false, &o, |_| {}).unwrap();
     assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]), data);
     let odd = &data[..4999];
-    assert!(matches!(recognize(OneByte(odd), false, &o, |_| {}), Err(Error::Protocol(_))));
+    assert!(matches!(
+        recognize(OneByte(odd), false, &o, |_| {}),
+        Err(Error::Protocol(_))
+    ));
 }
 
 #[test]
 fn results_on_both_channels_are_never_merged() {
-    let (o, _) = serve(Act::Reply(200, fin("from up")), Act::Reply(200, fin("from down")));
+    let (o, _) = serve(
+        Act::Reply(200, fin("from up")),
+        Act::Reply(200, fin("from down")),
+    );
     let mut partials = Vec::new();
     let r = recognize(PCM, false, &o, |t| partials.push(t.to_owned())).unwrap();
     assert_eq!((r.channel, r.text.as_str()), (Channel::Up, "from up"));
@@ -411,7 +501,12 @@ fn results_on_both_channels_are_never_merged() {
 
 fn tls_opts(port: u16, host: &str, roots: Vec<Vec<u8>>) -> Options {
     Options {
-        endpoint: Endpoint { host: host.into(), port, tls: true, extra_roots: roots },
+        endpoint: Endpoint {
+            host: host.into(),
+            port,
+            tls: true,
+            extra_roots: roots,
+        },
         proxy: Proxy::Direct,
         retries: 0,
         trailing_silence: Duration::ZERO,
@@ -421,11 +516,20 @@ fn tls_opts(port: u16, host: &str, roots: Vec<Vec<u8>>) -> Options {
 
 #[test]
 fn full_session_over_tls13_and_tls12() {
-    for versions in [&[&rustls::version::TLS13][..], &[&rustls::version::TLS12][..]] {
+    for versions in [
+        &[&rustls::version::TLS13][..],
+        &[&rustls::version::TLS12][..],
+    ] {
         let (cfg, cert) = tls_server_config(versions);
         let (port, log) = spawn(empty(), hello(), Some(cfg));
         let data: Vec<u8> = (0..20_000usize).map(|i| (i % 249) as u8).collect();
-        let r = recognize(&data[..], false, &tls_opts(port, "localhost", vec![cert]), |_| {}).unwrap();
+        let r = recognize(
+            &data[..],
+            false,
+            &tls_opts(port, "localhost", vec![cert]),
+            |_| {},
+        )
+        .unwrap();
         assert_eq!(r.text, "hello");
         assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]), data);
     }
@@ -433,13 +537,19 @@ fn full_session_over_tls13_and_tls12() {
 
 #[test]
 fn later_sessions_resume_the_tls_session() {
-    for versions in [&[&rustls::version::TLS13][..], &[&rustls::version::TLS12][..]] {
+    for versions in [
+        &[&rustls::version::TLS13][..],
+        &[&rustls::version::TLS12][..],
+    ] {
         let (cfg, cert) = tls_server_config(versions);
         let (port, _) = spawn(empty(), hello(), Some(cfg));
         let mut seen = Vec::new();
         for _ in 0..3 {
             let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
-            let opts = Options { capture: Some(capture.clone()), ..tls_opts(port, "localhost", vec![cert.clone()]) };
+            let opts = Options {
+                capture: Some(capture.clone()),
+                ..tls_opts(port, "localhost", vec![cert.clone()])
+            };
             assert_eq!(recognize(PCM, false, &opts, |_| {}).unwrap().text, "hello");
             let c = capture.lock().unwrap();
             seen.push((c.down_tls_resumed, c.up_tls_resumed));
@@ -448,7 +558,11 @@ fn later_sessions_resume_the_tls_session() {
         // session exists to resume; if one happens to finish its handshake
         // before the other begins, that other may already resume (seen on
         // Windows). Every later connection resumes.
-        assert!(seen[0] != (Some(true), Some(true)) && seen[0].0.is_some() && seen[0].1.is_some(), "{versions:?}: {:?}", seen[0]);
+        assert!(
+            seen[0] != (Some(true), Some(true)) && seen[0].0.is_some() && seen[0].1.is_some(),
+            "{versions:?}: {:?}",
+            seen[0]
+        );
         assert_eq!(seen[1..], [(Some(true), Some(true)); 2], "{versions:?}");
     }
 }
@@ -457,11 +571,17 @@ fn later_sessions_resume_the_tls_session() {
 fn preconnected_tls_connections_are_used() {
     // A TLS 1.3 server sends session tickets after the handshake; they are
     // waiting on the pre-opened connections and must not make them look used.
-    for versions in [&[&rustls::version::TLS13][..], &[&rustls::version::TLS12][..]] {
+    for versions in [
+        &[&rustls::version::TLS13][..],
+        &[&rustls::version::TLS12][..],
+    ] {
         let (cfg, cert) = tls_server_config(versions);
         let (port, _) = spawn(empty(), hello(), Some(cfg));
         let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
-        let opts = Options { capture: Some(capture.clone()), ..tls_opts(port, "localhost", vec![cert.clone()]) };
+        let opts = Options {
+            capture: Some(capture.clone()),
+            ..tls_opts(port, "localhost", vec![cert.clone()])
+        };
         gtscribe_core::preconnect(&opts).unwrap();
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(recognize(PCM, false, &opts, |_| {}).unwrap().text, "hello");
@@ -476,7 +596,10 @@ fn untrusted_certificate_rejected() {
     let (port, log) = spawn(empty(), hello(), Some(cfg));
     let e = recognize(PCM, false, &tls_opts(port, "localhost", vec![]), |_| {}).unwrap_err();
     assert!(matches!(e, Error::Tls(_)), "{e:?}");
-    assert!(log.lock().unwrap().ups.is_empty(), "no audio may be sent to an untrusted server");
+    assert!(
+        log.lock().unwrap().ups.is_empty(),
+        "no audio may be sent to an untrusted server"
+    );
 }
 
 #[test]
@@ -492,7 +615,10 @@ fn wrong_hostname_certificate_rejected() {
 fn plaintext_server_on_tls_endpoint_fails_cleanly() {
     let (port, _) = spawn(empty(), hello(), None);
     let e = recognize(PCM, false, &tls_opts(port, "localhost", vec![]), |_| {}).unwrap_err();
-    assert!(matches!(e, Error::Tls(_) | Error::Io(_) | Error::Protocol(_)), "{e:?}");
+    assert!(
+        matches!(e, Error::Tls(_) | Error::Io(_) | Error::Protocol(_)),
+        "{e:?}"
+    );
 }
 
 // ----------------------------------------------------------------- proxy
@@ -536,14 +662,21 @@ fn fake_proxy(reply: Option<&'static str>) -> (u16, Arc<Mutex<Vec<String>>>) {
 
 #[test]
 fn proxy_refusal_is_a_clear_error() {
-    for (reply, code) in [("HTTP/1.1 403 Forbidden\r\n\r\n", "403"), ("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", "407")] {
+    for (reply, code) in [
+        ("HTTP/1.1 403 Forbidden\r\n\r\n", "403"),
+        ("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", "407"),
+    ] {
         let (port, seen) = fake_proxy(Some(reply));
         let mut o = tls_opts(443, "www.google.com", vec![]);
         o.proxy = Proxy::Url(format!("http://127.0.0.1:{port}"));
         let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
         assert!(matches!(&e, Error::Proxy(m) if m.contains(code)), "{e:?}");
         let seen = seen.lock().unwrap();
-        assert!(seen[0].starts_with("CONNECT www.google.com:443 HTTP/1.1\r\nHost: www.google.com:443\r\n"), "{seen:?}");
+        assert!(
+            seen[0]
+                .starts_with("CONNECT www.google.com:443 HTTP/1.1\r\nHost: www.google.com:443\r\n"),
+            "{seen:?}"
+        );
         assert!(!seen[0].contains("Proxy-Authorization"));
     }
 }
@@ -553,14 +686,23 @@ fn proxy_basic_auth_header() {
     let (port, seen) = fake_proxy(Some("HTTP/1.1 403 Forbidden\r\n\r\n"));
     let mut o = tls_opts(443, "www.google.com", vec![]);
     o.proxy = Proxy::Url(format!("http://user:p@ss:word@127.0.0.1:{port}/"));
-    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Proxy(_))));
+    assert!(matches!(
+        recognize(PCM, false, &o, |_| {}),
+        Err(Error::Proxy(_))
+    ));
     // base64("user:p@ss:word")
     assert!(seen.lock().unwrap()[0].contains("Proxy-Authorization: Basic dXNlcjpwQHNzOndvcmQ=\r\n"));
 }
 
 #[test]
 fn malformed_proxy_urls_rejected() {
-    for url in ["socks5://127.0.0.1:1080", "https://127.0.0.1:8080", "127.0.0.1:8080", "http://", "http://host:notaport"] {
+    for url in [
+        "socks5://127.0.0.1:1080",
+        "https://127.0.0.1:8080",
+        "127.0.0.1:8080",
+        "http://",
+        "http://host:notaport",
+    ] {
         let mut o = tls_opts(443, "www.google.com", vec![]);
         o.proxy = Proxy::Url(url.into());
         let e = recognize(PCM, false, &o, |_| {}).unwrap_err();
@@ -590,13 +732,21 @@ fn proxy_from_env_is_used_and_direct_ignores_it() {
     let mut o = tls_opts(port, "localhost", vec![cert]);
     o.proxy = Proxy::Direct;
     assert_eq!(recognize(PCM, false, &o, |_| {}).unwrap().text, "hello");
-    assert!(seen.lock().unwrap().is_empty(), "Direct must not touch the proxy");
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "Direct must not touch the proxy"
+    );
     o.proxy = Proxy::FromEnv;
-    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Proxy(_))));
+    assert!(matches!(
+        recognize(PCM, false, &o, |_| {}),
+        Err(Error::Proxy(_))
+    ));
     // Both connections are opened in parallel, so one or two CONNECTs arrive.
     let seen = seen.lock().unwrap();
     assert!((1..=2).contains(&seen.len()), "{seen:?}");
-    assert!(seen.iter().all(|c| c.starts_with(&format!("CONNECT localhost:{port} "))));
+    assert!(seen
+        .iter()
+        .all(|c| c.starts_with(&format!("CONNECT localhost:{port} "))));
 }
 
 // ---------------------------------------------- cancel, deadline, callbacks
@@ -605,7 +755,10 @@ fn proxy_from_env_is_used_and_direct_ignores_it() {
 fn zero_timeout_rejected() {
     let (mut o, log) = serve(empty(), hello());
     o.timeout = Some(Duration::ZERO);
-    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Protocol(_))));
+    assert!(matches!(
+        recognize(PCM, false, &o, |_| {}),
+        Err(Error::Protocol(_))
+    ));
     assert!(log.lock().unwrap().order.is_empty());
 }
 
@@ -620,8 +773,14 @@ fn cancel_during_paced_wait() {
     });
     let pcm = vec![0u8; 32_000 * 10];
     let t = Instant::now();
-    assert!(recognize(&pcm[..], true, &o, |_| {}).unwrap_err().is_cancelled());
-    assert!(t.elapsed() < Duration::from_millis(1500), "{:?}", t.elapsed());
+    assert!(recognize(&pcm[..], true, &o, |_| {})
+        .unwrap_err()
+        .is_cancelled());
+    assert!(
+        t.elapsed() < Duration::from_millis(1500),
+        "{:?}",
+        t.elapsed()
+    );
 }
 
 #[test]
@@ -705,9 +864,15 @@ fn queue_full_backpressure_and_cancel_of_blocked_write() {
     });
     let t = Instant::now();
     // The worker may still take an item or two; keep writing until blocked.
-    let e = (0..200).find_map(|_| s.write(&big).err()).expect("write never blocked until cancel");
+    let e = (0..200)
+        .find_map(|_| s.write(&big).err())
+        .expect("write never blocked until cancel");
     assert!(e.is_cancelled(), "{e:?}");
-    assert!(t.elapsed() >= Duration::from_millis(250) && t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    assert!(
+        t.elapsed() >= Duration::from_millis(250) && t.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        t.elapsed()
+    );
     // After the end, further writes keep failing and finish reports it too.
     assert!(s.write(PCM).is_err());
     assert!(s.try_write(PCM).is_err());
@@ -719,8 +884,16 @@ fn finish_returns_promptly_on_cancel_while_the_session_thread_is_stuck() {
     // The session thread is held in the partial callback, where closing the
     // sockets cannot reach it (as a socket call that ignores shutdown would
     // hold it on some systems): finish still returns soon after the cancel.
-    let partial = frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, b"hel")))))).unwrap();
-    let mut raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n", partial.len()).into_bytes();
+    let partial = frame(&blob(
+        1_253_625,
+        &blob(1, &blob(4, &blob(1, &blob(1, b"hel")))),
+    ))
+    .unwrap();
+    let mut raw = format!(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+        partial.len()
+    )
+    .into_bytes();
     raw.extend(partial);
     raw.extend(b"\r\n");
     let (mut o, _) = serve(Act::Hang, Act::Raw(raw));
@@ -732,7 +905,9 @@ fn finish_returns_promptly_on_cancel_while_the_session_thread_is_stuck() {
     })
     .unwrap();
     s.write(PCM).unwrap();
-    entered.recv_timeout(Duration::from_secs(5)).expect("partial delivered");
+    entered
+        .recv_timeout(Duration::from_secs(5))
+        .expect("partial delivered");
     let token = s.cancel_token();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(100));
@@ -746,8 +921,16 @@ fn finish_returns_promptly_on_cancel_while_the_session_thread_is_stuck() {
 
 #[test]
 fn finish_returns_promptly_at_the_deadline_while_the_session_thread_is_stuck() {
-    let partial = frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, b"hel")))))).unwrap();
-    let mut raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n", partial.len()).into_bytes();
+    let partial = frame(&blob(
+        1_253_625,
+        &blob(1, &blob(4, &blob(1, &blob(1, b"hel")))),
+    ))
+    .unwrap();
+    let mut raw = format!(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+        partial.len()
+    )
+    .into_bytes();
     raw.extend(partial);
     raw.extend(b"\r\n");
     let (mut o, _) = serve(Act::Hang, Act::Raw(raw));
@@ -771,7 +954,10 @@ fn dropped_session_is_cancelled_and_closes_connections() {
     drop(s);
     let t = Instant::now();
     while log.lock().unwrap().closed < 2 {
-        assert!(t.elapsed() < Duration::from_secs(3), "connections not closed after drop");
+        assert!(
+            t.elapsed() < Duration::from_secs(3),
+            "connections not closed after drop"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -811,7 +997,14 @@ fn flaky(drops: usize, then: Act) -> (Act, Arc<std::sync::atomic::AtomicUsize>) 
 /// The server records requests on its own threads, so wait for the expected
 /// count and then a little longer to catch any extra attempt.
 fn attempts(log: &Arc<Mutex<Log>>, expected: usize) -> usize {
-    let count = || log.lock().unwrap().order.iter().filter(|r| *r == "down").count();
+    let count = || {
+        log.lock()
+            .unwrap()
+            .order
+            .iter()
+            .filter(|r| *r == "down")
+            .count()
+    };
     let t = Instant::now();
     while count() < expected && t.elapsed() < Duration::from_secs(3) {
         std::thread::sleep(Duration::from_millis(5));
@@ -841,7 +1034,11 @@ fn dropped_startup_is_retried_with_a_fresh_pair_and_full_audio() {
         let unique: std::collections::HashSet<_> = log.pairs.iter().collect();
         assert_eq!(unique.len(), drops + 1, "each attempt needs its own pair");
         assert_eq!(log.ups.len(), 1);
-        assert_eq!(upload_pcm(&log.ups[0]), data, "replayed audio must be complete and not duplicated");
+        assert_eq!(
+            upload_pcm(&log.ups[0]),
+            data,
+            "replayed audio must be complete and not duplicated"
+        );
     }
 }
 
@@ -850,8 +1047,17 @@ fn connection_lost_partway_through_a_real_time_upload_is_recovered() {
     // The first session's /up is cut after about a second of audio, before
     // any result; /down stays silent. The session starts again, replays
     // everything written so far, and the rest follows on the new pair.
-    let first = |a: Act, b: Act| Act::First(Arc::new(std::sync::atomic::AtomicUsize::new(1)), Box::new(a), Box::new(b));
-    let (mut o, log) = serve(first(Act::CutAfter(40_000), empty()), first(Act::Hang, hello()));
+    let first = |a: Act, b: Act| {
+        Act::First(
+            Arc::new(std::sync::atomic::AtomicUsize::new(1)),
+            Box::new(a),
+            Box::new(b),
+        )
+    };
+    let (mut o, log) = serve(
+        first(Act::CutAfter(40_000), empty()),
+        first(Act::Hang, hello()),
+    );
     o.retries = 2;
     o.read_timeout = Duration::from_secs(10);
     let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
@@ -867,12 +1073,24 @@ fn connection_lost_partway_through_a_real_time_upload_is_recovered() {
     assert_eq!(r.text, "hello");
     assert_eq!(attempts(&log, 2), 2);
     let log = log.lock().unwrap();
-    assert_eq!(log.ups.len(), 1, "only the second session's upload completes");
-    assert_eq!(upload_pcm(&log.ups[0]), data, "every sample reaches the new session, once");
+    assert_eq!(
+        log.ups.len(),
+        1,
+        "only the second session's upload completes"
+    );
+    assert_eq!(
+        upload_pcm(&log.ups[0]),
+        data,
+        "every sample reaches the new session, once"
+    );
     let c = capture.lock().unwrap();
     assert_eq!(c.attempts, 2);
     assert_eq!(c.retried_after.len(), 1, "{:?}", c.retried_after);
-    assert!(c.retried_after[0].starts_with("network: "), "{:?}", c.retried_after);
+    assert!(
+        c.retried_after[0].starts_with("network: "),
+        "{:?}",
+        c.retried_after
+    );
 }
 
 #[test]
@@ -895,8 +1113,16 @@ fn retries_can_be_disabled_and_are_bounded() {
 #[test]
 fn no_retry_once_a_partial_was_delivered() {
     // /down delivers a partial and then the connection dies.
-    let partial = frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, b"hel")))))).unwrap();
-    let mut raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n", partial.len()).into_bytes();
+    let partial = frame(&blob(
+        1_253_625,
+        &blob(1, &blob(4, &blob(1, &blob(1, b"hel")))),
+    ))
+    .unwrap();
+    let mut raw = format!(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+        partial.len()
+    )
+    .into_bytes();
     raw.extend(partial);
     raw.extend(b"\r\n");
     let (mut o, log) = serve(empty(), Act::Raw(raw));
@@ -911,14 +1137,20 @@ fn no_retry_once_a_partial_was_delivered() {
 fn no_retry_for_http_errors_bad_audio_or_cancel() {
     let (mut o, log) = serve(Act::Reply(403, vec![]), Act::Reply(403, vec![]));
     o.retries = 5;
-    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Http { .. })));
+    assert!(matches!(
+        recognize(PCM, false, &o, |_| {}),
+        Err(Error::Http { .. })
+    ));
     assert_eq!(attempts(&log, 1), 1);
 
     let (up, _) = flaky(100, empty());
     let (down, _) = flaky(100, hello());
     let (mut o, log) = serve(up, down);
     o.retries = 5;
-    assert!(matches!(recognize(&[1u8, 2, 3][..], false, &o, |_| {}), Err(Error::Protocol(_))));
+    assert!(matches!(
+        recognize(&[1u8, 2, 3][..], false, &o, |_| {}),
+        Err(Error::Protocol(_))
+    ));
     assert!(attempts(&log, 1) <= 1, "odd PCM must not be retried");
 
     // Endless drops with a deadline: the deadline is what gets reported.
@@ -963,14 +1195,22 @@ fn paced_retry_resumes_pacing_after_the_replayed_audio() {
     let data = sample(32_000);
     let t = Instant::now();
     recognize(&data[..], true, &o, |_| {}).unwrap();
-    assert!(t.elapsed() < Duration::from_millis(2600), "{:?}", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_millis(2600),
+        "{:?}",
+        t.elapsed()
+    );
     assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]), data);
 }
 
 // ------------------------------------------- a real-time session that is lost
 
 fn first(n: usize, first: Act, then: Act) -> Act {
-    Act::First(Arc::new(std::sync::atomic::AtomicUsize::new(n)), Box::new(first), Box::new(then))
+    Act::First(
+        Arc::new(std::sync::atomic::AtomicUsize::new(n)),
+        Box::new(first),
+        Box::new(then),
+    )
 }
 
 #[test]
@@ -986,10 +1226,17 @@ fn silent_down_restarts_a_real_time_session_early() {
     let took = t.elapsed();
     assert_eq!(r.text, "hello");
     // Three seconds of audio in real time, plus well under a second lost.
-    assert!(took >= Duration::from_millis(2900) && took < Duration::from_millis(4200), "{took:?}");
+    assert!(
+        took >= Duration::from_millis(2900) && took < Duration::from_millis(4200),
+        "{took:?}"
+    );
     assert_eq!(attempts(&log, 2), 2);
     let log = log.lock().unwrap();
-    assert_eq!(upload_pcm(log.ups.last().unwrap()), data, "every sample must reach the second session");
+    assert_eq!(
+        upload_pcm(log.ups.last().unwrap()),
+        data,
+        "every sample must reach the second session"
+    );
 }
 
 #[test]
@@ -999,7 +1246,12 @@ fn silent_down_is_tolerated_within_the_limit_and_after_results() {
     let (mut o, log) = serve(empty(), hello());
     o.retries = 3;
     o.down_ready_timeout = Duration::from_secs(5);
-    assert_eq!(recognize(&sample(32_000)[..], true, &o, |_| {}).unwrap().text, "hello");
+    assert_eq!(
+        recognize(&sample(32_000)[..], true, &o, |_| {})
+            .unwrap()
+            .text,
+        "hello"
+    );
     assert_eq!(attempts(&log, 1), 1);
 }
 
@@ -1011,8 +1263,15 @@ fn dropped_down_restarts_at_once_but_an_http_error_on_down_does_not() {
     o.retries = 1;
     let data = sample(32_000 * 2);
     let t = Instant::now();
-    assert_eq!(recognize(&data[..], true, &o, |_| {}).unwrap().text, "hello");
-    assert!(t.elapsed() < Duration::from_millis(3200), "{:?}", t.elapsed());
+    assert_eq!(
+        recognize(&data[..], true, &o, |_| {}).unwrap().text,
+        "hello"
+    );
+    assert!(
+        t.elapsed() < Duration::from_millis(3200),
+        "{:?}",
+        t.elapsed()
+    );
     assert_eq!(attempts(&log, 2), 2);
 
     // HTTP error on /down: the result can still arrive on /up, so carry on.
@@ -1026,7 +1285,10 @@ fn dropped_down_restarts_at_once_but_an_http_error_on_down_does_not() {
 #[test]
 fn server_error_at_the_end_is_recovered_by_replaying_the_audio() {
     // The first session swallows all the audio and then fails with 500.
-    let (mut o, log) = serve(first(1, Act::Reply(500, vec![]), empty()), first(1, Act::Hang, hello()));
+    let (mut o, log) = serve(
+        first(1, Act::Reply(500, vec![]), empty()),
+        first(1, Act::Hang, hello()),
+    );
     o.retries = 1;
     let data = sample(20_000);
     let mut partials = Vec::new();
@@ -1038,10 +1300,22 @@ fn server_error_at_the_end_is_recovered_by_replaying_the_audio() {
 
     // With retries off, or for a 4xx, the error is reported as before.
     let (o, _) = serve(Act::Reply(500, vec![]), Act::Hang);
-    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Http { route: "up", status: 500 })));
+    assert!(matches!(
+        recognize(PCM, false, &o, |_| {}),
+        Err(Error::Http {
+            route: "up",
+            status: 500
+        })
+    ));
     let (mut o, log) = serve(Act::Reply(400, vec![]), Act::Hang);
     o.retries = 3;
-    assert!(matches!(recognize(PCM, false, &o, |_| {}), Err(Error::Http { route: "up", status: 400 })));
+    assert!(matches!(
+        recognize(PCM, false, &o, |_| {}),
+        Err(Error::Http {
+            route: "up",
+            status: 400
+        })
+    ));
     assert_eq!(attempts(&log, 1), 1);
 }
 
@@ -1086,7 +1360,10 @@ fn trailing_silence_is_replayed_once_after_a_dropped_start() {
     o.retries = 2;
     o.trailing_silence = Duration::from_millis(250);
     let data = sample(10_000);
-    assert_eq!(recognize(&data[..], false, &o, |_| {}).unwrap().text, "hello");
+    assert_eq!(
+        recognize(&data[..], false, &o, |_| {}).unwrap().text,
+        "hello"
+    );
     assert_eq!(attempts(&log, 2), 2);
     let log = log.lock().unwrap();
     let sent = upload_pcm(&log.ups[0]);
@@ -1105,16 +1382,26 @@ fn chunk(data: &[u8]) -> Vec<u8> {
 /// /down sends a partial every 100 ms for `partials` rounds and then the
 /// final result; /up answers `up_after` ms after the upload.
 fn slow_service(partials: usize, up_after: u64) -> (Options, Arc<Mutex<Log>>) {
-    let mut down = vec![(0, b"HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec())];
+    let mut down = vec![(
+        0,
+        b"HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec(),
+    )];
     for i in 0..partials {
         let text = format!("word{i}");
-        let partial = frame(&blob(1_253_625, &blob(1, &blob(4, &blob(1, &blob(1, text.as_bytes())))))).unwrap();
+        let partial = frame(&blob(
+            1_253_625,
+            &blob(1, &blob(4, &blob(1, &blob(1, text.as_bytes())))),
+        ))
+        .unwrap();
         down.push((100, chunk(&partial)));
     }
     let mut last = chunk(&fin("done"));
     last.extend_from_slice(b"0\r\n\r\n");
     down.push((100, last));
-    let up = Act::Timed(vec![(up_after, b"HTTP/1.1 200 X\r\nContent-Length: 0\r\n\r\n".to_vec())]);
+    let up = Act::Timed(vec![(
+        up_after,
+        b"HTTP/1.1 200 X\r\nContent-Length: 0\r\n\r\n".to_vec(),
+    )]);
     let (mut o, log) = serve(up, Act::Timed(down));
     o.read_timeout = Duration::from_millis(300);
     (o, log)
@@ -1141,7 +1428,11 @@ fn silence_on_both_connections_still_times_out() {
     let r = recognize(&sample(3200)[..], false, &o, |_| {});
     // The final result did arrive on /down; what matters is that the wait
     // on /up ended by itself well before its answer.
-    assert!(started.elapsed() < Duration::from_millis(2500), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_millis(2500),
+        "{:?}",
+        started.elapsed()
+    );
     match r {
         Ok(t) => assert_eq!(t.text, "done"),
         Err(e) => assert!(matches!(e, Error::Timeout(_)), "{e:?}"),
@@ -1171,8 +1462,14 @@ fn trailing_silence_is_not_paced() {
     let started = Instant::now();
     recognize(&sample(16_000)[..], true, &o, |_| {}).unwrap();
     let took = started.elapsed();
-    assert!(took >= Duration::from_millis(350) && took < Duration::from_millis(2000), "{took:?}");
-    assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]).len(), 16_000 + 96_000);
+    assert!(
+        took >= Duration::from_millis(350) && took < Duration::from_millis(2000),
+        "{took:?}"
+    );
+    assert_eq!(
+        upload_pcm(&log.lock().unwrap().ups[0]).len(),
+        16_000 + 96_000
+    );
 }
 
 /// A WAV file given to `recognize` through `Audio` reaches the service as
@@ -1190,10 +1487,18 @@ fn wav_through_audio_uploads_like_raw_pcm() {
     wav.extend_from_slice(&pcm);
 
     let (o, log) = serve(empty(), hello());
-    assert_eq!(recognize(&pcm[..], false, &o, |_| {}).unwrap().text, "hello");
+    assert_eq!(
+        recognize(&pcm[..], false, &o, |_| {}).unwrap().text,
+        "hello"
+    );
     let raw_upload = upload_pcm(&log.lock().unwrap().ups[0]);
     let (o, log) = serve(empty(), hello());
-    assert_eq!(recognize(gtscribe_core::Audio::new(&wav[..]), false, &o, |_| {}).unwrap().text, "hello");
+    assert_eq!(
+        recognize(gtscribe_core::Audio::new(&wav[..]), false, &o, |_| {})
+            .unwrap()
+            .text,
+        "hello"
+    );
     let wav_upload = upload_pcm(&log.lock().unwrap().ups[0]);
     assert_eq!(raw_upload, pcm);
     assert_eq!(wav_upload, raw_upload);
@@ -1203,12 +1508,17 @@ fn wav_through_audio_uploads_like_raw_pcm() {
     wav[20] = 2;
     let (o, _) = serve(empty(), hello());
     let error = recognize(gtscribe_core::Audio::new(&wav[..]), false, &o, |_| {}).unwrap_err();
-    assert!(error.to_string().contains("unsupported WAV encoding"), "{error}");
+    assert!(
+        error.to_string().contains("unsupported WAV encoding"),
+        "{error}"
+    );
 }
 
 /// Speech-like audio: a tone, loud enough to count as speech.
 fn loud(samples: usize) -> Vec<u8> {
-    (0..samples).flat_map(|i| (if (i / 20) % 2 == 0 { 8000i16 } else { -8000 }).to_le_bytes()).collect()
+    (0..samples)
+        .flat_map(|i| (if (i / 20) % 2 == 0 { 8000i16 } else { -8000 }).to_le_bytes())
+        .collect()
 }
 
 /// The service ends a session five minutes after it began. A live session
@@ -1221,17 +1531,20 @@ fn long_live_session_continues_in_a_new_upstream_session() {
     o.trailing_silence = Duration::ZERO;
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let seen_by_callback = seen.clone();
-    let mut s = StreamingSession::start(o.clone(), move |t| seen_by_callback.lock().unwrap().push(t.to_owned())).unwrap();
+    let mut s = StreamingSession::start(o.clone(), move |t| {
+        seen_by_callback.lock().unwrap().push(t.to_owned())
+    })
+    .unwrap();
     // Speech, a pause, speech: too early to continue.
     s.write(&loud(4800)).unwrap();
-    s.write(&vec![0u8; 12_800]).unwrap();
+    s.write(&vec![0u8; 25_600]).unwrap();
     s.write(&loud(4800)).unwrap();
     std::thread::sleep(Duration::from_millis(400));
     // Old enough now, but in mid-speech: it goes on in the same session.
     s.write(&loud(4800)).unwrap();
     assert_eq!(log.lock().unwrap().ups.len(), 0, "no session has ended yet");
     // The next pause is where it continues.
-    s.write(&vec![0u8; 12_800]).unwrap();
+    s.write(&vec![0u8; 25_600]).unwrap();
     let second = loud(3200);
     s.write(&second).unwrap();
     s.write(&loud(1600)).unwrap();
@@ -1247,18 +1560,30 @@ fn long_live_session_continues_in_a_new_upstream_session() {
     }
     // Every byte of audio went to exactly one of them, in order: the first
     // up to and including the pause, the second from where speech resumed.
-    assert_eq!(first.len(), (4800 * 3 + 6400 * 2) * 2);
-    assert_eq!(last.len(), 4800 * 2);
-    assert_eq!(&last[..second.len()], &second[..]);
+    assert_eq!(first.len(), (4800 * 3 + 12_800 * 2) * 2);
+    // (after the half second of silence every later session begins with).
+    assert_eq!(last.len(), 16_000 + 4800 * 2);
+    assert!(last[..16_000].iter().all(|b| *b == 0));
+    assert!(last[16_000..16_000 + second.len()] == second[..]);
     // What the caller was shown never lost the first part's words.
     let seen = seen.lock().unwrap();
     assert!(seen.iter().any(|t| t == "hello"), "{seen:?}");
-    assert_eq!(seen.last().map(String::as_str), Some("hello hello"), "{seen:?}");
+    assert_eq!(
+        seen.last().map(String::as_str),
+        Some("hello hello"),
+        "{seen:?}"
+    );
     let first_double = seen.iter().position(|t| t == "hello hello").unwrap();
-    assert!(seen[first_double..].iter().all(|t| t.starts_with("hello")), "{seen:?}");
+    assert!(
+        seen[first_double..].iter().all(|t| t.starts_with("hello")),
+        "{seen:?}"
+    );
     // A result of the first part that comes in after the second has begun
     // stays in its place: nothing is ever shown twice.
-    assert!(seen.iter().all(|t| t.split_whitespace().count() <= 2), "{seen:?}");
+    assert!(
+        seen.iter().all(|t| t.split_whitespace().count() <= 2),
+        "{seen:?}"
+    );
 }
 
 /// Without a pause the session still continues, 45 s after it was due; with
@@ -1288,16 +1613,162 @@ fn continued_session_counts_from_its_beginning() {
     o.audio_micros = Some(reach.clone());
     let positions = Arc::new(Mutex::new(Vec::<(String, u64)>::new()));
     let (p, r) = (positions.clone(), reach.clone());
-    let mut s = StreamingSession::start(o, move |t| p.lock().unwrap().push((t.to_owned(), r.load(std::sync::atomic::Ordering::SeqCst)))).unwrap();
+    let mut s = StreamingSession::start(o, move |t| {
+        p.lock()
+            .unwrap()
+            .push((t.to_owned(), r.load(std::sync::atomic::Ordering::SeqCst)))
+    })
+    .unwrap();
     s.write(&loud(8000)).unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    s.write(&vec![0u8; 16_000]).unwrap();
+    s.write(&vec![0u8; 25_600]).unwrap();
     s.write(&loud(8000)).unwrap();
     let result = s.finish().unwrap();
     assert_eq!(result.text, "hello hello");
     let positions = positions.lock().unwrap();
     // A result of the second part is at least a second into the audio
-    // (0.5 s of speech and 0.5 s of pause went to the first).
-    let (_, at) = positions.iter().find(|(t, _)| t == "hello hello").expect("a result of the second part");
+    // (0.5 s of speech and 0.8 s of pause went to the first).
+    let (_, at) = positions
+        .iter()
+        .find(|(t, _)| t == "hello hello")
+        .expect("a result of the second part");
     assert!(*at >= 1_000_000, "{positions:?}");
+}
+
+// ------------------------- a live session whose upstream session is lost
+
+/// `/down` delivers "hel", reaching 0.1 s into the audio, and then dies.
+fn partial_then_lost() -> Act {
+    partial_at_then_lost(100_000)
+}
+
+fn partial_at_then_lost(micros: u64) -> Act {
+    let mut draft = blob(1, &blob(1, b"hel"));
+    put_integer(&mut draft, 3, micros);
+    let partial = frame(&blob(1_253_625, &blob(1, &blob(4, &draft)))).unwrap();
+    let mut raw = format!(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+        partial.len()
+    )
+    .into_bytes();
+    raw.extend(partial);
+    raw.extend(b"\r\n");
+    Act::Raw(raw)
+}
+
+/// Results had begun when the connection was lost: what was shown stays,
+/// and a new upstream session takes over from the audio that no result had
+/// covered yet. The caller's writes and `finish` succeed.
+#[test]
+fn live_session_goes_on_after_its_upstream_session_is_lost() {
+    let (mut o, log) = serve(empty(), first(1, partial_then_lost(), hello()));
+    o.retries = 1;
+    o.trailing_silence = Duration::ZERO;
+    let reach = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    o.audio_micros = Some(reach.clone());
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let by_callback = seen.clone();
+    let data = sample(20_000);
+    let mut s = StreamingSession::start(o, move |t| by_callback.lock().unwrap().push(t.to_owned()))
+        .unwrap();
+    s.write(&data[..16_000]).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    // The upstream session is gone by now; this write starts the next.
+    s.write(&data[16_000..]).unwrap();
+    let result = s.finish().unwrap();
+    assert_eq!(result.text, "hel hello");
+    assert_eq!(*seen.lock().unwrap(), ["hel", "hel hello"]);
+    // The first 0.1 s (3200 bytes) had been covered by "hel"; the new
+    // session was given everything after it, once.
+    let log = log.lock().unwrap();
+    let replayed = upload_pcm(log.ups.last().unwrap());
+    assert_eq!(replayed.len(), 16_000 + data.len() - 3200);
+    assert!(replayed[..16_000].iter().all(|b| *b == 0));
+    assert!(replayed[16_000..] == data[3200..]);
+    // Positions go on from where the lost session's results had come.
+    assert!(reach.load(std::sync::atomic::Ordering::SeqCst) >= 100_000);
+}
+
+/// The same when the loss is only noticed at `finish`.
+#[test]
+fn live_session_lost_before_finish_is_finished_by_a_new_one() {
+    let (mut o, log) = serve(empty(), first(1, partial_then_lost(), hello()));
+    o.retries = 1;
+    o.trailing_silence = Duration::ZERO;
+    let data = sample(16_000);
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    s.write(&data).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(s.finish().unwrap().text, "hel hello");
+    let replayed = upload_pcm(log.lock().unwrap().ups.last().unwrap());
+    assert_eq!(replayed.len(), 16_000 + data.len() - 3200);
+    assert!(replayed[..16_000].iter().all(|b| *b == 0));
+    assert!(replayed[16_000..] == data[3200..]);
+}
+
+/// A session that keeps being lost ends with the error as soon as one of
+/// them is lost before any result; and with retries or continuation off
+/// nothing is started again at all.
+#[test]
+fn lost_live_session_is_an_error_when_it_cannot_go_on() {
+    for (retries, continued, downs) in [(0, true, 1), (2, false, 1)] {
+        let (mut o, log) = serve(empty(), partial_then_lost());
+        o.retries = retries;
+        if !continued {
+            o.continue_after = None;
+        }
+        o.trailing_silence = Duration::ZERO;
+        let mut s = StreamingSession::start(o, |_| {}).unwrap();
+        s.write(&sample(16_000)).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(s.finish().is_err());
+        assert_eq!(attempts(&log, downs), downs);
+    }
+    // Always lost, each time after a result: every new one shows "hel"
+    // once more; the session ends when the caller stops.
+    // (0.7 s into what each was sent, which for the later ones begins
+    // with half a second of silence).
+    let (mut o, _) = serve(empty(), first(3, partial_at_then_lost(700_000), hello()));
+    o.retries = 1;
+    o.trailing_silence = Duration::ZERO;
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    for _ in 0..4 {
+        s.write(&sample(16_000)).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    assert_eq!(s.finish().unwrap().text, "hel hel hel hello");
+}
+
+// ------------------------------------------------- silence before the audio
+
+/// Leading silence goes out before the first audio, once, and no position
+/// or time counts it.
+#[test]
+fn leading_silence_goes_in_front_and_is_not_counted() {
+    // A committed segment from 0.30 s to 0.90 s of what the service was
+    // sent, then the end.
+    let mut segment = blob(3, &blob(1, b"hello"));
+    put_integer(&mut segment, 1, 300_000);
+    put_integer(&mut segment, 2, 900_000);
+    let mut m = blob(1_253_625, &blob(1, &blob(3, &segment)));
+    put_integer(&mut m, 1, 1);
+    let (mut o, log) = serve(empty(), Act::Reply(200, frame(&m).unwrap()));
+    o.leading_silence = Duration::from_millis(250);
+    let reach = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    o.audio_micros = Some(reach.clone());
+    let data = sample(6_000);
+    let result = recognize(&data[..], false, &o, |_| {}).unwrap();
+    assert_eq!(result.text, "hello");
+    let sent = upload_pcm(&log.lock().unwrap().ups[0]);
+    assert_eq!(sent.len(), 8000 + data.len());
+    assert!(sent[..8000].iter().all(|b| *b == 0));
+    assert!(sent[8000..] == data[..]);
+    assert_eq!(result.segments[0].start, Some(Duration::from_millis(50)));
+    assert_eq!(result.segments[0].end, Some(Duration::from_millis(650)));
+    assert_eq!(reach.load(std::sync::atomic::Ordering::SeqCst), 650_000);
+    // No audio, no silence either.
+    let (mut o, log) = serve(empty(), hello());
+    o.leading_silence = Duration::from_millis(250);
+    recognize(&[][..], false, &o, |_| {}).unwrap();
+    assert!(upload_pcm(&log.lock().unwrap().ups[0]).is_empty());
 }

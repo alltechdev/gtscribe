@@ -40,17 +40,29 @@ fn main() -> ExitCode {
     let mut locale: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        let mut number = |name: &str| args.next().and_then(|v| v.parse::<u64>().ok()).ok_or(format!("{name} needs a number"));
+        let mut number = |name: &str| {
+            args.next()
+                .and_then(|v| v.parse::<u64>().ok())
+                .ok_or(format!("{name} needs a number"))
+        };
         let result = match arg.as_str() {
-            "--listen" => args.next().map(|v| listen = v).ok_or("--listen needs an address".to_owned()),
+            "--listen" => args
+                .next()
+                .map(|v| listen = v)
+                .ok_or("--listen needs an address".to_owned()),
             "--allow-origin" => args
                 .next()
-                .map(|v| config.allowed_origins.push(v.trim_end_matches('/').to_owned()))
+                .map(|v| {
+                    config
+                        .allowed_origins
+                        .push(v.trim_end_matches('/').to_owned())
+                })
                 .ok_or("--allow-origin needs an origin".to_owned()),
             "--max-sessions" => number("--max-sessions").map(|n| config.max_sessions = n as usize),
             "--max-seconds" => number("--max-seconds").map(|n| config.max_seconds = n),
             "--idle-seconds" => number("--idle-seconds").map(|n| config.idle_seconds = n),
-            "--max-upload-mb" => number("--max-upload-mb").map(|n| config.max_upload_bytes = n.saturating_mul(1 << 20)),
+            "--max-upload-mb" => number("--max-upload-mb")
+                .map(|n| config.max_upload_bytes = n.saturating_mul(1 << 20)),
             "--format" => {
                 config.format = true;
                 Ok(())
@@ -64,13 +76,20 @@ fn main() -> ExitCode {
             "--locale" => match args.next() {
                 Some(l) if !l.is_empty() => {
                     config.upstream.profile.locale = l.clone();
-                    config.upstream.fallback_profiles.iter_mut().for_each(|p| p.locale = l.clone());
+                    config
+                        .upstream
+                        .fallback_profiles
+                        .iter_mut()
+                        .for_each(|p| p.locale = l.clone());
                     locale = Some(l);
                     Ok(())
                 }
                 _ => Err("--locale needs a value such as en_GB".to_owned()),
             },
-            "--profile" => match args.next().map(|path| (std::fs::read_to_string(&path), path)) {
+            "--profile" => match args
+                .next()
+                .map(|path| (std::fs::read_to_string(&path), path))
+            {
                 Some((Ok(text), path)) => match gtscribe_core::wire::Profile::parse_list(&text) {
                     Ok(mut profiles) => {
                         // --locale wins over the file, whichever comes first.

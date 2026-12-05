@@ -58,8 +58,12 @@ fn mp3_frame_length(bytes: &[u8]) -> Option<usize> {
     let version1 = b & 0x18 == 0x18;
     let bitrate = match (version1, c >> 4) {
         (_, 0 | 15) => return None,
-        (true, i) => [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320][usize::from(i) - 1],
-        (false, i) => [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][usize::from(i) - 1],
+        (true, i) => [
+            32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+        ][usize::from(i) - 1],
+        (false, i) => {
+            [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][usize::from(i) - 1]
+        }
     };
     let rate = match (b & 0x18, (c >> 2) & 3) {
         (_, 3) => return None,
@@ -96,8 +100,12 @@ fn sample(bytes: &[u8], encoding: Encoding) -> f32 {
     match encoding {
         Encoding::Unsigned8 => (f32::from(bytes[0]) - 128.0) / 128.0,
         Encoding::Int(16) => f32::from(i16::from_le_bytes([bytes[0], bytes[1]])) / 32768.0,
-        Encoding::Int(24) => (i32::from_le_bytes([0, bytes[0], bytes[1], bytes[2]]) >> 8) as f32 / 8_388_608.0,
-        Encoding::Int(_) => i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f32 / 2_147_483_648.0,
+        Encoding::Int(24) => {
+            (i32::from_le_bytes([0, bytes[0], bytes[1], bytes[2]]) >> 8) as f32 / 8_388_608.0
+        }
+        Encoding::Int(_) => {
+            i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f32 / 2_147_483_648.0
+        }
         Encoding::Float32 => f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
         Encoding::Float64 => f64::from_le_bytes(bytes[..8].try_into().expect("eight bytes")) as f32,
         Encoding::ALaw => alaw(bytes[0]),
@@ -145,8 +153,22 @@ impl Resampler {
         let g = gcd(u64::from(rate), u64::from(RATE));
         let (up, down) = (u64::from(rate) / g, u64::from(RATE) / g);
         let cutoff = (down as f64 / up as f64).min(1.0) * 0.94;
-        let kernels = if down <= MAX_KERNELS { vec![None; down as usize] } else { Vec::new() };
-        Resampler { up, down, cutoff, reach: (ZEROS / cutoff).ceil() as usize, kernels, window: Vec::new(), base: 0, received: 0, next: 0 }
+        let kernels = if down <= MAX_KERNELS {
+            vec![None; down as usize]
+        } else {
+            Vec::new()
+        };
+        Resampler {
+            up,
+            down,
+            cutoff,
+            reach: (ZEROS / cutoff).ceil() as usize,
+            kernels,
+            window: Vec::new(),
+            base: 0,
+            received: 0,
+            next: 0,
+        }
     }
 
     /// The filter for a position `fraction` of the way from one input
@@ -163,7 +185,11 @@ impl Resampler {
                     return 0.0;
                 }
                 let phase = std::f64::consts::PI * self.cutoff * x;
-                let sinc = if phase.abs() < 1e-9 { 1.0 } else { phase.sin() / phase };
+                let sinc = if phase.abs() < 1e-9 {
+                    1.0
+                } else {
+                    phase.sin() / phase
+                };
                 sinc * (0.5 + 0.5 * (std::f64::consts::PI * t).cos())
             })
             .collect();
@@ -180,7 +206,11 @@ impl Resampler {
         if first >= self.base && last <= self.received {
             // The usual case: every tap inside the window.
             let from = (first - self.base) as usize;
-            kernel.iter().zip(&self.window[from..from + kernel.len()]).map(|(w, x)| w * x).sum()
+            kernel
+                .iter()
+                .zip(&self.window[from..from + kernel.len()])
+                .map(|(w, x)| w * x)
+                .sum()
         } else {
             // At the start and the end there is silence outside.
             kernel
@@ -217,9 +247,13 @@ impl Resampler {
                 self.apply(&self.kernel(phase as f64 / self.down as f64), centre)
             } else {
                 if self.kernels[phase as usize].is_none() {
-                    self.kernels[phase as usize] = Some(self.kernel(phase as f64 / self.down as f64));
+                    self.kernels[phase as usize] =
+                        Some(self.kernel(phase as f64 / self.down as f64));
                 }
-                self.apply(self.kernels[phase as usize].as_deref().expect("just made"), centre)
+                self.apply(
+                    self.kernels[phase as usize].as_deref().expect("just made"),
+                    centre,
+                )
             };
             out.push(value);
             self.next += 1;
@@ -239,7 +273,12 @@ enum Kind {
     Unknown,
     /// Raw PCM in the service's form already.
     Raw,
-    Wav { format: Format, left: Option<u64>, resampler: Option<Resampler>, carry: Vec<u8> },
+    Wav {
+        format: Format,
+        left: Option<u64>,
+        resampler: Option<Resampler>,
+        carry: Vec<u8>,
+    },
 }
 
 /// A reader that gives 16 kHz mono 16-bit PCM whatever it wraps: a WAV file
@@ -257,7 +296,15 @@ pub struct Audio<R> {
 
 impl<R: Read> Audio<R> {
     pub fn new(inner: R) -> Audio<R> {
-        Audio { inner, kind: Kind::Unknown, ready: Vec::new(), taken: 0, ended: false, failed: None, format: None }
+        Audio {
+            inner,
+            kind: Kind::Unknown,
+            ready: Vec::new(),
+            taken: 0,
+            ended: false,
+            failed: None,
+            format: None,
+        }
     }
 
     /// The format of the WAV file being converted; `None` for raw PCM, and
@@ -357,24 +404,46 @@ impl<R: Read> Audio<R> {
                         (3, 64) => Encoding::Float64,
                         (6, 8) => Encoding::ALaw,
                         (7, 8) => Encoding::MuLaw,
-                        _ => return Err(invalid(format!("unsupported WAV encoding (format {tag}, {bits} bits)"))),
+                        _ => {
+                            return Err(invalid(format!(
+                                "unsupported WAV encoding (format {tag}, {bits} bits)"
+                            )))
+                        }
                     };
                     if channels == 0 || channels > 64 {
                         return Err(invalid(format!("unsupported WAV channel count {channels}")));
                     }
                     if !(4_000..=384_000).contains(&sample_rate) {
-                        return Err(invalid(format!("unsupported WAV sample rate {sample_rate}")));
+                        return Err(invalid(format!(
+                            "unsupported WAV sample rate {sample_rate}"
+                        )));
                     }
-                    format = Some(Format { sample_rate, channels, bits, encoding });
+                    format = Some(Format {
+                        sample_rate,
+                        channels,
+                        bits,
+                        encoding,
+                    });
                 }
                 b"data" => {
-                    let format = format.ok_or_else(|| invalid("WAV audio data comes before its format"))?;
+                    let format =
+                        format.ok_or_else(|| invalid("WAV audio data comes before its format"))?;
                     // Writers that stream do not know the size: they leave
                     // zero or all ones, and the data runs to the end.
-                    let left = if size == 0 || size >= 0xFFFF_FFF0 { None } else { Some(size) };
-                    let resampler = (format.sample_rate != RATE).then(|| Resampler::new(format.sample_rate));
+                    let left = if size == 0 || size >= 0xFFFF_FFF0 {
+                        None
+                    } else {
+                        Some(size)
+                    };
+                    let resampler =
+                        (format.sample_rate != RATE).then(|| Resampler::new(format.sample_rate));
                     self.format = Some(format);
-                    self.kind = Kind::Wav { format, left, resampler, carry: Vec::new() };
+                    self.kind = Kind::Wav {
+                        format,
+                        left,
+                        resampler,
+                        carry: Vec::new(),
+                    };
                     return Ok(());
                 }
                 _ => self.skip(size + (size & 1))?,
@@ -392,7 +461,9 @@ impl<R: Read> Audio<R> {
         }
         let mut input = [0u8; 16_384];
         let want = match &self.kind {
-            Kind::Wav { left: Some(left), .. } => (*left).min(input.len() as u64) as usize,
+            Kind::Wav {
+                left: Some(left), ..
+            } => (*left).min(input.len() as u64) as usize,
             _ => input.len(),
         };
         let got = if want == 0 {
@@ -405,7 +476,13 @@ impl<R: Read> Audio<R> {
                 }
             }
         };
-        let Kind::Wav { format, left, resampler, carry } = &mut self.kind else {
+        let Kind::Wav {
+            format,
+            left,
+            resampler,
+            carry,
+        } = &mut self.kind
+        else {
             self.ready.extend_from_slice(&input[..got]);
             return Ok(got > 0);
         };
@@ -419,7 +496,10 @@ impl<R: Read> Audio<R> {
         let width = usize::from(format.bits / 8);
         let mut mono = Vec::with_capacity(frames);
         for f in carry[..frames * frame].chunks_exact(frame) {
-            let sum: f32 = f.chunks_exact(width).map(|s| sample(s, format.encoding)).sum();
+            let sum: f32 = f
+                .chunks_exact(width)
+                .map(|s| sample(s, format.encoding))
+                .sum();
             mono.push(sum / f32::from(format.channels));
         }
         carry.drain(..frames * frame);

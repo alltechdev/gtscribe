@@ -16,43 +16,158 @@
 
 use crate::Mark;
 
-const QUESTION_WORDS: &[&str] = &["what", "where", "when", "why", "how", "which", "who", "whom", "whose", "whether", "if"];
+const QUESTION_WORDS: &[&str] = &[
+    "what", "where", "when", "why", "how", "which", "who", "whom", "whose", "whether", "if",
+];
 
 /// Words that open a question when they come first ("do you", "is it").
 const AUXILIARIES: &[&str] = &[
-    "is", "are", "was", "were", "am", "do", "does", "did", "can", "could", "will", "would", "should", "shall", "may",
-    "might", "must", "have", "has", "had", "isn't", "aren't", "wasn't", "weren't", "don't", "doesn't", "didn't",
-    "can't", "couldn't", "won't", "wouldn't", "shouldn't", "haven't", "hasn't", "hadn't", "what's", "where's",
-    "who's", "how's", "when's", "why's",
+    "is",
+    "are",
+    "was",
+    "were",
+    "am",
+    "do",
+    "does",
+    "did",
+    "can",
+    "could",
+    "will",
+    "would",
+    "should",
+    "shall",
+    "may",
+    "might",
+    "must",
+    "have",
+    "has",
+    "had",
+    "isn't",
+    "aren't",
+    "wasn't",
+    "weren't",
+    "don't",
+    "doesn't",
+    "didn't",
+    "can't",
+    "couldn't",
+    "won't",
+    "wouldn't",
+    "shouldn't",
+    "haven't",
+    "hasn't",
+    "hadn't",
+    "what's",
+    "where's",
+    "who's",
+    "how's",
+    "when's",
+    "why's",
 ];
 
 /// Words that may stand before the real start of a sentence.
-const OPENERS: &[&str] = &["and", "but", "so", "well", "okay", "ok", "oh", "hey", "please", "now", "then", "also"];
+const OPENERS: &[&str] = &[
+    "and", "but", "so", "well", "okay", "ok", "oh", "hey", "please", "now", "then", "also",
+];
 
 /// Verbs and phrases that take a clause opened by a question word.
 const TAKES_CLAUSE: &[&str] = &[
-    "ask", "asks", "asked", "asking", "tell", "tells", "told", "telling", "wonder", "wonders", "wondered",
-    "wondering", "know", "knows", "knew", "knowing", "sure", "idea", "explain", "explains", "explained",
-    "understand", "understands", "understood", "remember", "remembers", "remembered", "decide", "decides",
-    "decided", "show", "shows", "showed", "learn", "learned", "see", "check", "matter", "forgot", "forget",
-    "clear", "certain", "depends", "figure", "figured", "find", "found",
+    "ask",
+    "asks",
+    "asked",
+    "asking",
+    "tell",
+    "tells",
+    "told",
+    "telling",
+    "wonder",
+    "wonders",
+    "wondered",
+    "wondering",
+    "know",
+    "knows",
+    "knew",
+    "knowing",
+    "sure",
+    "idea",
+    "explain",
+    "explains",
+    "explained",
+    "understand",
+    "understands",
+    "understood",
+    "remember",
+    "remembers",
+    "remembered",
+    "decide",
+    "decides",
+    "decided",
+    "show",
+    "shows",
+    "showed",
+    "learn",
+    "learned",
+    "see",
+    "check",
+    "matter",
+    "forgot",
+    "forget",
+    "clear",
+    "certain",
+    "depends",
+    "figure",
+    "figured",
+    "find",
+    "found",
 ];
 
 /// The surer ones: only after these is a sentence end taken back.
 const SURELY_TAKES_CLAUSE: &[&str] = &[
-    "ask", "asks", "asked", "asking", "tell", "tells", "told", "telling", "wonder", "wonders", "wondered",
-    "wondering", "know", "knows", "knew", "sure", "idea", "explain", "explains", "explained", "understand",
-    "understands", "understood", "remember", "remembers", "remembered", "figure", "figured",
+    "ask",
+    "asks",
+    "asked",
+    "asking",
+    "tell",
+    "tells",
+    "told",
+    "telling",
+    "wonder",
+    "wonders",
+    "wondered",
+    "wondering",
+    "know",
+    "knows",
+    "knew",
+    "sure",
+    "idea",
+    "explain",
+    "explains",
+    "explained",
+    "understand",
+    "understands",
+    "understood",
+    "remember",
+    "remembers",
+    "remembered",
+    "figure",
+    "figured",
 ];
 
 /// Subjects that follow an auxiliary when a question is asked ("are they").
-const SUBJECTS: &[&str] = &["i", "you", "he", "she", "it", "we", "they", "there", "this", "that", "these", "those", "anyone", "anybody", "someone"];
+const SUBJECTS: &[&str] = &[
+    "i", "you", "he", "she", "it", "we", "they", "there", "this", "that", "these", "those",
+    "anyone", "anybody", "someone",
+];
 
 /// Words that may stand between such a verb and the question word.
-const BETWEEN: &[&str] = &["me", "us", "him", "her", "them", "you", "not", "out", "on", "about", "exactly"];
+const BETWEEN: &[&str] = &[
+    "me", "us", "him", "her", "them", "you", "not", "out", "on", "about", "exactly",
+];
 
 fn lower(word: &str) -> String {
-    word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().replace('\u{2019}', "'")
+    word.trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase()
+        .replace('\u{2019}', "'")
 }
 
 fn is(list: &[&str], word: &str) -> bool {
@@ -72,14 +187,24 @@ fn real_start(words: &[String], start: usize, end: usize) -> usize {
 /// said to "you" ("you know what I mean?").
 fn built_as_question(words: &[String], start: usize, end: usize) -> bool {
     // A sentence of openers only ("and so.") has no real start.
-    let Some(first) = words.get(real_start(words, start, end)).filter(|_| start < end) else { return false };
-    is(AUXILIARIES, first) || is(QUESTION_WORDS, first) || first == "you" || first == "anyone" || first == "anybody"
+    let Some(first) = words
+        .get(real_start(words, start, end))
+        .filter(|_| start < end)
+    else {
+        return false;
+    };
+    is(AUXILIARIES, first)
+        || is(QUESTION_WORDS, first)
+        || first == "you"
+        || first == "anyone"
+        || first == "anybody"
 }
 
 /// Words in the order of a question: an auxiliary and then its subject
 /// ("can you", "are they"), anywhere in `words[start..end]`.
 fn inverted(words: &[String], start: usize, end: usize) -> bool {
-    (start..end.saturating_sub(1)).any(|k| is(AUXILIARIES, &words[k]) && is(SUBJECTS, &words[k + 1]))
+    (start..end.saturating_sub(1))
+        .any(|k| is(AUXILIARIES, &words[k]) && is(SUBJECTS, &words[k + 1]))
 }
 
 /// Does `words[at]` end a verb phrase that takes a question-word clause?
@@ -115,8 +240,18 @@ pub fn embedded_questions(words: &[&str], marks: &mut [Mark], pauses: Option<&[f
         if !matches!(marks[i], Mark::Period | Mark::Question) || paused(i) {
             continue;
         }
-        let start = marks[..i].iter().rposition(|m| matches!(m, Mark::Period | Mark::Question)).map_or(0, |p| p + 1);
-        if !is(QUESTION_WORDS, &words[i + 1]) || !takes_clause_before(&words, real_start(&words, start, i + 1), i, SURELY_TAKES_CLAUSE) {
+        let start = marks[..i]
+            .iter()
+            .rposition(|m| matches!(m, Mark::Period | Mark::Question))
+            .map_or(0, |p| p + 1);
+        if !is(QUESTION_WORDS, &words[i + 1])
+            || !takes_clause_before(
+                &words,
+                real_start(&words, start, i + 1),
+                i,
+                SURELY_TAKES_CLAUSE,
+            )
+        {
             continue;
         }
         // "What would you like to know? What place are they in?": the
@@ -133,7 +268,9 @@ pub fn embedded_questions(words: &[&str], marks: &mut [Mark], pauses: Option<&[f
         // words open other things ("I told her. When we arrived it was
         // late.", "I'm not sure. If it rains we stay."), and those it ends
         // with a full stop.
-        let next_end = (i + 1..n).find(|&k| matches!(marks[k], Mark::Period | Mark::Question)).unwrap_or(n - 1);
+        let next_end = (i + 1..n)
+            .find(|&k| matches!(marks[k], Mark::Period | Mark::Question))
+            .unwrap_or(n - 1);
         if marks[next_end] != Mark::Question {
             continue;
         }
@@ -143,7 +280,11 @@ pub fn embedded_questions(words: &[&str], marks: &mut [Mark], pauses: Option<&[f
             continue;
         }
         marks[i] = Mark::None;
-        marks[next_end] = if built_as_question(&words, start, i + 1) { Mark::Question } else { Mark::Period };
+        marks[next_end] = if built_as_question(&words, start, i + 1) {
+            Mark::Question
+        } else {
+            Mark::Period
+        };
     }
 
     // A question mark after a statement that only reports a question.
@@ -152,7 +293,10 @@ pub fn embedded_questions(words: &[&str], marks: &mut [Mark], pauses: Option<&[f
         if !matches!(marks[end], Mark::Period | Mark::Question) {
             continue;
         }
-        if marks[end] == Mark::Question && end > start + 2 && !built_as_question(&words, start, end + 1) {
+        if marks[end] == Mark::Question
+            && end > start + 2
+            && !built_as_question(&words, start, end + 1)
+        {
             let begin = real_start(&words, start, end + 1);
             // The clause needs a body: "guess what?" is left alone.
             let reports = (begin + 1..end.saturating_sub(1)).any(|k| {
@@ -165,8 +309,16 @@ pub fn embedded_questions(words: &[&str], marks: &mut [Mark], pauses: Option<&[f
                     && !(k + 2 <= end && is(AUXILIARIES, &words[k + 2]) && !is(SUBJECTS, &words[k + 1]))
             }) && !inverted(&words, start, end + 1);
             // A tag at the end makes it a question after all.
-            let tag = matches!(words[end].as_str(), "right" | "okay" | "ok" | "huh" | "yeah" | "no" | "correct" | "please")
-                || (end >= 1 && is(AUXILIARIES, &words[end - 1]) && marks[end - 1] == Mark::None && matches!(words[end].as_str(), "it" | "you" | "they" | "we" | "he" | "she" | "i"));
+            let tag = matches!(
+                words[end].as_str(),
+                "right" | "okay" | "ok" | "huh" | "yeah" | "no" | "correct" | "please"
+            ) || (end >= 1
+                && is(AUXILIARIES, &words[end - 1])
+                && marks[end - 1] == Mark::None
+                && matches!(
+                    words[end].as_str(),
+                    "it" | "you" | "they" | "we" | "he" | "she" | "i"
+                ));
             if reports && !tag {
                 marks[end] = Mark::Period;
             }
@@ -197,8 +349,12 @@ mod tests {
             words.push(word);
             marks.push(mark);
         }
-        let pauses: Option<Vec<f32>> =
-            pause_after.map(|(word, seconds)| words.iter().map(|w| if *w == word { seconds } else { 0.0 }).collect());
+        let pauses: Option<Vec<f32>> = pause_after.map(|(word, seconds)| {
+            words
+                .iter()
+                .map(|w| if *w == word { seconds } else { 0.0 })
+                .collect()
+        });
         embedded_questions(&words, &mut marks, pauses.as_deref());
         words
             .iter()
@@ -220,16 +376,31 @@ mod tests {
 
     #[test]
     fn sentence_ends_inside_a_reported_question_are_removed() {
-        assert_eq!(run("i am not sure. which one is better?"), "i am not sure which one is better.");
+        assert_eq!(
+            run("i am not sure. which one is better?"),
+            "i am not sure which one is better."
+        );
         assert_eq!(
             run("and so my fellow americans ask not. what your country can do for you? ask what you can do for your country."),
             "and so my fellow americans ask not what your country can do for you. ask what you can do for your country."
         );
-        assert_eq!(run("she asked me. where the keys were?"), "she asked me where the keys were.");
-        assert_eq!(run("we need to figure out. why it failed? and fix it."), "we need to figure out why it failed. and fix it.");
+        assert_eq!(
+            run("she asked me. where the keys were?"),
+            "she asked me where the keys were."
+        );
+        assert_eq!(
+            run("we need to figure out. why it failed? and fix it."),
+            "we need to figure out why it failed. and fix it."
+        );
         // The whole thing is a question when it opens like one.
-        assert_eq!(run("do you know. where the station is?"), "do you know where the station is?");
-        assert_eq!(run("can you tell me. how this works?"), "can you tell me how this works?");
+        assert_eq!(
+            run("do you know. where the station is?"),
+            "do you know where the station is?"
+        );
+        assert_eq!(
+            run("can you tell me. how this works?"),
+            "can you tell me how this works?"
+        );
     }
 
     #[test]
@@ -250,16 +421,34 @@ mod tests {
         // The speaker stopped there: two sentences.
         let text = "i am not sure. which one is better?";
         assert_eq!(run_timed(text, Some(("sure", 0.8))), text);
-        assert_eq!(run_timed(text, Some(("sure", 0.2))), "i am not sure which one is better.");
+        assert_eq!(
+            run_timed(text, Some(("sure", 0.2))),
+            "i am not sure which one is better."
+        );
     }
 
     #[test]
     fn question_marks_after_reported_questions_become_full_stops() {
-        assert_eq!(run("tell me what you think about the proposal?"), "tell me what you think about the proposal.");
-        assert_eq!(run("i wonder what time the meeting starts tomorrow?"), "i wonder what time the meeting starts tomorrow.");
-        assert_eq!(run("i was wondering if you could help me with this?"), "i was wondering if you could help me with this.");
-        assert_eq!(run("and so ask not, what your country can do for you? ask what you can do."), "and so ask not, what your country can do for you. ask what you can do.");
-        assert_eq!(run("okay. so i don't know why it broke?"), "okay. so i don't know why it broke.");
+        assert_eq!(
+            run("tell me what you think about the proposal?"),
+            "tell me what you think about the proposal."
+        );
+        assert_eq!(
+            run("i wonder what time the meeting starts tomorrow?"),
+            "i wonder what time the meeting starts tomorrow."
+        );
+        assert_eq!(
+            run("i was wondering if you could help me with this?"),
+            "i was wondering if you could help me with this."
+        );
+        assert_eq!(
+            run("and so ask not, what your country can do for you? ask what you can do."),
+            "and so ask not, what your country can do for you. ask what you can do."
+        );
+        assert_eq!(
+            run("okay. so i don't know why it broke?"),
+            "okay. so i don't know why it broke."
+        );
     }
 
     #[test]
@@ -285,7 +474,16 @@ mod tests {
 
     #[test]
     fn short_and_odd_input() {
-        for text in ["", "what?", "i know. why?", "know what", "sure. what. if?", "and so. now then also?", "so and but well okay", "tell me. what. and so?"] {
+        for text in [
+            "",
+            "what?",
+            "i know. why?",
+            "know what",
+            "sure. what. if?",
+            "and so. now then also?",
+            "so and but well okay",
+            "tell me. what. and so?",
+        ] {
             assert_eq!(run(text), text);
         }
         // More marks than words, or fewer: no panic.
@@ -296,7 +494,10 @@ mod tests {
         embedded_questions(&words, &mut marks, Some(&[0.1]));
         // Every arrangement of marks over words made of the rule's own
         // vocabulary: no panic, and the words are never touched.
-        let vocabulary = ["and", "so", "tell", "me", "what", "you", "know", "is", "sure", "not", "if", "out", "right", "it", "ask"];
+        let vocabulary = [
+            "and", "so", "tell", "me", "what", "you", "know", "is", "sure", "not", "if", "out",
+            "right", "it", "ask",
+        ];
         let mut state = 0x243f_6a88_85a3_08d3u64;
         let mut next = move || {
             state ^= state << 13;
@@ -306,10 +507,26 @@ mod tests {
         };
         for _ in 0..200_000 {
             let n = (next() % 9) as usize;
-            let words: Vec<&str> = (0..n).map(|_| vocabulary[(next() % vocabulary.len() as u64) as usize]).collect();
-            let mut marks: Vec<Mark> = (0..n).map(|_| [Mark::None, Mark::None, Mark::Comma, Mark::Period, Mark::Question][(next() % 5) as usize]).collect();
+            let words: Vec<&str> = (0..n)
+                .map(|_| vocabulary[(next() % vocabulary.len() as u64) as usize])
+                .collect();
+            let mut marks: Vec<Mark> = (0..n)
+                .map(|_| {
+                    [
+                        Mark::None,
+                        Mark::None,
+                        Mark::Comma,
+                        Mark::Period,
+                        Mark::Question,
+                    ][(next() % 5) as usize]
+                })
+                .collect();
             let pauses: Vec<f32> = (0..n).map(|_| (next() % 10) as f32 / 10.0).collect();
-            embedded_questions(&words, &mut marks, if next() % 2 == 0 { Some(&pauses) } else { None });
+            embedded_questions(
+                &words,
+                &mut marks,
+                if next() % 2 == 0 { Some(&pauses) } else { None },
+            );
             assert_eq!(marks.len(), n);
         }
     }

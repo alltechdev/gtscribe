@@ -31,7 +31,11 @@ fn throw(env: &mut JNIEnv, code: i32, message: &str) {
     }
     let thrown = (|| -> jni::errors::Result<()> {
         let msg = env.new_string(message)?;
-        let obj = env.new_object(EXCEPTION, "(ILjava/lang/String;)V", &[JValue::Int(code), JValue::Object(&msg)])?;
+        let obj = env.new_object(
+            EXCEPTION,
+            "(ILjava/lang/String;)V",
+            &[JValue::Int(code), JValue::Object(&msg)],
+        )?;
         env.throw(JThrowable::from(obj))
     })();
     if thrown.is_err() && !env.exception_check().unwrap_or(false) {
@@ -89,19 +93,25 @@ fn options(
 ) -> Result<Options, Failure> {
     let mut out = Options::default();
     if timeout.is_nan() || timeout < 0.0 || timeout.is_infinite() {
-        return Err(Failure::Argument("timeoutSeconds must be zero or a positive finite number".into()));
+        return Err(Failure::Argument(
+            "timeoutSeconds must be zero or a positive finite number".into(),
+        ));
     }
     if timeout > 0.0 {
         out.timeout = Some(Duration::from_secs_f64(timeout));
     }
     if !proxy.is_null() {
         let p: String = env.get_string(proxy)?.into();
-        out.proxy = if p.is_empty() { Proxy::Direct } else { Proxy::Url(p) };
+        out.proxy = if p.is_empty() {
+            Proxy::Direct
+        } else {
+            Proxy::Url(p)
+        };
     }
     if !profile.is_null() {
         let p: String = env.get_string(profile)?.into();
-        let mut list =
-            gtscribe_core::wire::Profile::parse_list(&p).map_err(|e| Failure::Argument(format!("profile: {e}")))?;
+        let mut list = gtscribe_core::wire::Profile::parse_list(&p)
+            .map_err(|e| Failure::Argument(format!("profile: {e}")))?;
         out.profile = list.remove(0);
         out.fallback_profiles = list;
     }
@@ -129,7 +139,12 @@ fn listener(env: &mut JNIEnv, l: &JObject) -> Result<Listener, Failure> {
     Ok(Box::new(move |text: &str| {
         let mut env = vm.attach_current_thread().expect("attach thread to JVM");
         let s = env.new_string(text).expect("allocate Java string");
-        let called = env.call_method(&global, "onPartial", "(Ljava/lang/String;)V", &[JValue::Object(&s)]);
+        let called = env.call_method(
+            &global,
+            "onPartial",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&s)],
+        );
         let _ = env.delete_local_ref(s);
         if called.is_err() || env.exception_check().unwrap_or(true) {
             let _ = env.exception_describe();
@@ -141,7 +156,12 @@ fn listener(env: &mut JNIEnv, l: &JObject) -> Result<Listener, Failure> {
     }))
 }
 
-fn bytes(env: &mut JNIEnv, pcm: &JByteArray, offset: jint, length: jint) -> Result<Vec<u8>, Failure> {
+fn bytes(
+    env: &mut JNIEnv,
+    pcm: &JByteArray,
+    offset: jint,
+    length: jint,
+) -> Result<Vec<u8>, Failure> {
     if pcm.is_null() {
         return Err(Failure::Argument("pcm is null".into()));
     }
@@ -162,7 +182,11 @@ struct Session {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeAudioSeconds<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) -> jdouble {
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeAudioSeconds<'l>(
+    _: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+) -> jdouble {
     match unsafe { (handle as *const Session).as_ref() } {
         Some(s) => s.reach.load(std::sync::atomic::Ordering::SeqCst) as f64 / 1e6,
         None => 0.0,
@@ -170,20 +194,34 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeAudioSeconds<'l>
 }
 
 #[no_mangle]
-pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeSettledWords<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) -> jint {
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeSettledWords<'l>(
+    _: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+) -> jint {
     match unsafe { (handle as *const Session).as_ref() } {
-        Some(s) => s.settled.load(std::sync::atomic::Ordering::SeqCst).min(jint::MAX as usize) as jint,
+        Some(s) => s
+            .settled
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .min(jint::MAX as usize) as jint,
         None => 0,
     }
 }
 
 unsafe fn session<'a>(handle: jlong) -> Result<&'a Session, Failure> {
-    (handle as *const Session).as_ref().ok_or_else(|| Failure::Argument("session is closed".into()))
+    (handle as *const Session)
+        .as_ref()
+        .ok_or_else(|| Failure::Argument("session is closed".into()))
 }
 
 #[no_mangle]
-pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeVersion<'l>(mut env: JNIEnv<'l>, _: JClass<'l>) -> jstring {
-    run(&mut env, std::ptr::null_mut(), |env| Ok(env.new_string(env!("CARGO_PKG_VERSION"))?.into_raw()))
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeVersion<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+) -> jstring {
+    run(&mut env, std::ptr::null_mut(), |env| {
+        Ok(env.new_string(env!("CARGO_PKG_VERSION"))?.into_raw())
+    })
 }
 
 #[no_mangle]
@@ -201,11 +239,24 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeRecognize<'l>(
 ) -> jstring {
     run(&mut env, std::ptr::null_mut(), |env| {
         let opts = options(env, timeout, &proxy, &locale, &profile)?;
-        let len = if pcm.is_null() { 0 } else { env.get_array_length(&pcm)? };
+        let len = if pcm.is_null() {
+            0
+        } else {
+            env.get_array_length(&pcm)?
+        };
         let data = bytes(env, &pcm, 0, len)?;
         let cb = listener(env, &on_partial)?;
-        let result = gtscribe_core::recognize(gtscribe_core::Audio::new(&data[..]), paced != JNI_FALSE, &opts, cb)?;
-        let out = if details != JNI_FALSE { result.to_json() } else { result.text };
+        let result = gtscribe_core::recognize(
+            gtscribe_core::Audio::new(&data[..]),
+            paced != JNI_FALSE,
+            &opts,
+            cb,
+        )?;
+        let out = if details != JNI_FALSE {
+            result.to_json()
+        } else {
+            result.text
+        };
         Ok(env.new_string(out)?.into_raw())
     })
 }
@@ -243,7 +294,12 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeStart<'l>(
         opts.audio_micros = Some(reach.clone());
         let cb = listener(env, &on_partial)?;
         let s = StreamingSession::start(opts, cb)?;
-        Ok(Box::into_raw(Box::new(Session { cancel, inner: Mutex::new(Some(s)), settled, reach })) as jlong)
+        Ok(Box::into_raw(Box::new(Session {
+            cancel,
+            inner: Mutex::new(Some(s)),
+            settled,
+            reach,
+        })) as jlong)
     })
 }
 
@@ -261,7 +317,9 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeWrite<'l>(
         let data = bytes(env, &pcm, offset, length)?;
         let session = unsafe { session(handle)? };
         let mut inner = session.inner.lock().unwrap_or_else(|p| p.into_inner());
-        let s = inner.as_mut().ok_or_else(|| Failure::Argument("session already finished".into()))?;
+        let s = inner
+            .as_mut()
+            .ok_or_else(|| Failure::Argument("session already finished".into()))?;
         let queued = if blocking != JNI_FALSE {
             s.write(&data)?;
             true
@@ -285,15 +343,23 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeDetectEndOfSpeec
         }
         let session = unsafe { session(handle)? };
         let mut inner = session.inner.lock().unwrap_or_else(|p| p.into_inner());
-        let s = inner.as_mut().ok_or_else(|| Failure::Argument("session already finished".into()))?;
+        let s = inner
+            .as_mut()
+            .ok_or_else(|| Failure::Argument("session already finished".into()))?;
         s.detect_end_of_speech(Duration::from_secs_f64(quiet_seconds));
         Ok(())
     })
 }
 
 #[no_mangle]
-pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeSpeechEnded<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) -> jboolean {
-    let Some(session) = (unsafe { (handle as *const Session).as_ref() }) else { return JNI_FALSE };
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeSpeechEnded<'l>(
+    _: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+) -> jboolean {
+    let Some(session) = (unsafe { (handle as *const Session).as_ref() }) else {
+        return JNI_FALSE;
+    };
     let inner = session.inner.lock().unwrap_or_else(|p| p.into_inner());
     if inner.as_ref().is_some_and(|s| s.speech_ended()) {
         JNI_TRUE
@@ -312,23 +378,39 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFinish<'l>(
     run(&mut env, std::ptr::null_mut(), |env| {
         let session = unsafe { session(handle)? };
         // Take the session out so cancel() never waits for this lock.
-        let taken = session.inner.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let taken = session
+            .inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
         let s = taken.ok_or_else(|| Failure::Argument("session already finished".into()))?;
         let result = s.finish()?;
-        let out = if details != JNI_FALSE { result.to_json() } else { result.text };
+        let out = if details != JNI_FALSE {
+            result.to_json()
+        } else {
+            result.text
+        };
         Ok(env.new_string(out)?.into_raw())
     })
 }
 
 #[no_mangle]
-pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeCancel<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) {
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeCancel<'l>(
+    _: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+) {
     if let Some(s) = unsafe { (handle as *const Session).as_ref() } {
         s.cancel.cancel();
     }
 }
 
 #[no_mangle]
-pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFree<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) {
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFree<'l>(
+    _: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+) {
     if handle != 0 {
         let s = unsafe { Box::from_raw(handle as *mut Session) };
         s.cancel.cancel();
@@ -354,7 +436,11 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFormat<'l>(
             3 => gtscribe_auto::auto_format_corrected(&raw),
             0 | 1 => gtscribe_text::format(
                 &raw,
-                gtscribe_text::Format { commands: mode == 1, identifier: false, sentence_start: sentence_start != JNI_FALSE },
+                gtscribe_text::Format {
+                    commands: mode == 1,
+                    identifier: false,
+                    sentence_start: sentence_start != JNI_FALSE,
+                },
             ),
             _ => return Err(Failure::Argument("unknown format mode".into())),
         };
@@ -365,7 +451,10 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFormat<'l>(
 // ---- settling punctuation for partial results (Gtscribe.LivePunctuation)
 
 #[no_mangle]
-pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveNew<'l>(_: JNIEnv<'l>, _: JClass<'l>) -> jlong {
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveNew<'l>(
+    _: JNIEnv<'l>,
+    _: JClass<'l>,
+) -> jlong {
     Box::into_raw(Box::new(Live {
         punctuator: Mutex::new(gtscribe_auto::LivePunctuator::new()),
         detector: Mutex::new(gtscribe_core::PauseDetector::new()),
@@ -394,11 +483,18 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveAudio<'l>(
         let data = bytes(env, &pcm, offset, length)?;
         // The Java class never passes a freed handle.
         let live = unsafe { &*(handle as *const Live) };
-        let pauses = live.detector.lock().unwrap_or_else(|p| p.into_inner()).push(&data);
+        let pauses = live
+            .detector
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(&data);
         if !pauses.is_empty() {
             let mut p = live.punctuator.lock().unwrap_or_else(|p| p.into_inner());
             for pause in pauses {
-                p.pause_at(pause.length.as_secs_f32(), (pause.start + pause.length).as_secs_f64());
+                p.pause_at(
+                    pause.length.as_secs_f32(),
+                    (pause.start + pause.length).as_secs_f64(),
+                );
             }
         }
         Ok(())
@@ -418,7 +514,8 @@ fn live_text(env: &mut JNIEnv, handle: jlong, text: &JString, finish: bool, reac
         let live = unsafe { &*(handle as *const Live) };
         let mut p = live.punctuator.lock().unwrap_or_else(|p| p.into_inner());
         let out = if finish {
-            *live.detector.lock().unwrap_or_else(|p| p.into_inner()) = gtscribe_core::PauseDetector::new();
+            *live.detector.lock().unwrap_or_else(|p| p.into_inner()) =
+                gtscribe_core::PauseDetector::new();
             p.finish(&raw)
         } else if reach.is_finite() {
             p.partial_at(&raw, reach)
@@ -451,7 +548,11 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveFinish<'l>(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveFree<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) {
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveFree<'l>(
+    _: JNIEnv<'l>,
+    _: JClass<'l>,
+    handle: jlong,
+) {
     if handle != 0 {
         drop(unsafe { Box::from_raw(handle as *mut Live) });
     }

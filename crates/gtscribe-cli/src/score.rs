@@ -7,10 +7,30 @@
 use std::collections::{BTreeMap, HashMap};
 
 const ONES: [&str; 20] = [
-    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
-    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
 ];
-const TENS: [&str; 8] = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const TENS: [&str; 8] = [
+    "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
 
 fn number_words(n: u64, out: &mut Vec<String>) {
     match n {
@@ -88,7 +108,11 @@ fn joins(c: char) -> bool {
 pub fn fold(word: &str) -> String {
     word.chars()
         .filter_map(|c| match c {
-            '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}' | '\u{0300}'..='\u{036F}' | '\u{093C}' => None,
+            '\u{064B}'..='\u{065F}'
+            | '\u{0670}'
+            | '\u{0640}'
+            | '\u{0300}'..='\u{036F}'
+            | '\u{093C}' => None,
             'أ' | 'إ' | 'آ' | 'ٱ' => Some('ا'),
             'ة' => Some('ه'),
             'ى' => Some('ي'),
@@ -139,9 +163,21 @@ impl Compare {
             Some(language) => crate::numbers::collapse(language, words),
             None => words,
         };
-        let words: Vec<String> = if self.fold { words.iter().map(|w| fold(w)).filter(|w| !w.is_empty()).collect() } else { words };
+        let words: Vec<String> = if self.fold {
+            words
+                .iter()
+                .map(|w| fold(w))
+                .filter(|w| !w.is_empty())
+                .collect()
+        } else {
+            words
+        };
         if self.chars {
-            words.iter().flat_map(|w| w.chars()).map(String::from).collect()
+            words
+                .iter()
+                .flat_map(|w| w.chars())
+                .map(String::from)
+                .collect()
         } else {
             words
         }
@@ -166,7 +202,10 @@ pub fn normalize_plain(text: &str) -> Vec<String> {
 }
 
 fn words_of(text: &str, years: bool, english: bool) -> Vec<String> {
-    let lower = text.to_lowercase().replace('\u{2019}', "'").replace('-', " ");
+    let lower = text
+        .to_lowercase()
+        .replace('\u{2019}', "'")
+        .replace('-', " ");
     let chars: Vec<char> = lower.chars().collect();
     // Drop thousands separators: 1,234 -> 1234.
     let mut clean = String::with_capacity(lower.len());
@@ -174,7 +213,9 @@ fn words_of(text: &str, years: bool, english: bool) -> Vec<String> {
         let sep = c == ','
             && i > 0
             && chars[i - 1].is_ascii_digit()
-            && chars.get(i + 1..i + 4).is_some_and(|d| d.len() == 3 && d.iter().all(char::is_ascii_digit));
+            && chars
+                .get(i + 1..i + 4)
+                .is_some_and(|d| d.len() == 3 && d.iter().all(char::is_ascii_digit));
         if !sep {
             clean.push(c);
         }
@@ -190,7 +231,11 @@ fn words_of(text: &str, years: bool, english: bool) -> Vec<String> {
                 words.push(v.into());
             } else if t.bytes().all(|b| b.is_ascii_digit()) && t.len() <= 9 {
                 let n: u64 = t.parse().unwrap_or(0);
-                if years && t.len() == 4 && (1100..=2099).contains(&n) && !(2000..=2009).contains(&n) {
+                if years
+                    && t.len() == 4
+                    && (1100..=2099).contains(&n)
+                    && !(2000..=2009).contains(&n)
+                {
                     number_words(n / 100, words);
                     match n % 100 {
                         0 => words.push("hundred".into()),
@@ -252,7 +297,9 @@ pub fn align(reference: &[String], hyp: &[String]) -> (usize, usize, usize, Vec<
         cost[i * w] = i as u32;
         for j in 1..=m {
             let sub = cost[(i - 1) * w + j - 1] + u32::from(reference[i - 1] != hyp[j - 1]);
-            cost[i * w + j] = sub.min(cost[(i - 1) * w + j] + 1).min(cost[i * w + j - 1] + 1);
+            cost[i * w + j] = sub
+                .min(cost[(i - 1) * w + j] + 1)
+                .min(cost[i * w + j - 1] + 1);
         }
     }
     let (mut i, mut j) = (n, m);
@@ -260,7 +307,10 @@ pub fn align(reference: &[String], hyp: &[String]) -> (usize, usize, usize, Vec<
     let mut pairs = Vec::new();
     while i > 0 || j > 0 {
         let here = cost[i * w + j];
-        if i > 0 && j > 0 && here == cost[(i - 1) * w + j - 1] + u32::from(reference[i - 1] != hyp[j - 1]) {
+        if i > 0
+            && j > 0
+            && here == cost[(i - 1) * w + j - 1] + u32::from(reference[i - 1] != hyp[j - 1])
+        {
             if reference[i - 1] != hyp[j - 1] {
                 s += 1;
                 pairs.push((reference[i - 1].clone(), hyp[j - 1].clone()));
@@ -306,7 +356,8 @@ fn percentile(v: &[f64], p: f64) -> f64 {
 
 pub fn score(args: &ScoreArgs) -> Result<String, String> {
     use std::fmt::Write;
-    let manifest = std::fs::read_to_string(&args.manifest).map_err(|e| format!("{}: {e}", args.manifest))?;
+    let manifest =
+        std::fs::read_to_string(&args.manifest).map_err(|e| format!("{}: {e}", args.manifest))?;
     let mut refs: HashMap<&str, (&str, &str)> = HashMap::new();
     for line in manifest.lines() {
         let f: Vec<&str> = line.split('\t').collect();
@@ -314,11 +365,13 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
             refs.insert(f[0], (f[2], f.get(3).copied().unwrap_or("")));
         }
     }
-    let results = std::fs::read_to_string(&args.results).map_err(|e| format!("{}: {e}", args.results))?;
+    let results =
+        std::fs::read_to_string(&args.results).map_err(|e| format!("{}: {e}", args.results))?;
     // The latest run of a clip wins.
     let mut latest: BTreeMap<String, serde_json::Value> = BTreeMap::new();
     for line in results.lines().filter(|l| !l.trim().is_empty()) {
-        let v: serde_json::Value = serde_json::from_str(line).map_err(|e| format!("bad result line: {e}"))?;
+        let v: serde_json::Value =
+            serde_json::from_str(line).map_err(|e| format!("bad result line: {e}"))?;
         if let Some(id) = v["id"].as_str() {
             latest.insert(id.to_owned(), v);
         }
@@ -332,7 +385,9 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
     let mut lags: Vec<f64> = Vec::new();
     let mut audio = 0.0;
     for (id, v) in &latest {
-        let Some(&(reference, tag)) = refs.get(id.as_str()) else { continue };
+        let Some(&(reference, tag)) = refs.get(id.as_str()) else {
+            continue;
+        };
         if let Some(e) = v["error"].as_str() {
             failed.push(format!("{id}: {e}"));
             continue;
@@ -341,7 +396,13 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         // A written number can be read two ways; score the reading that
         // matches the reference better.
         let cmp = args.compare;
-        let words = |t: &str| if cmp.plain { normalize_plain(t) } else { normalize(t) };
+        let words = |t: &str| {
+            if cmp.plain {
+                normalize_plain(t)
+            } else {
+                normalize(t)
+            }
+        };
         let unbracketed;
         let reference: &str = if cmp.no_brackets {
             unbracketed = without_brackets(reference);
@@ -351,8 +412,17 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         };
         let r = cmp.apply(words(reference));
         let plain = align(&r, &cmp.apply(words(text)));
-        let as_years = if cmp.plain { (usize::MAX / 4, 0, 0, Vec::new()) } else { align(&r, &cmp.apply(normalize_with(text, true))) };
-        let (s, d, i, pairs) = if as_years.0 + as_years.1 + as_years.2 < plain.0 + plain.1 + plain.2 { as_years } else { plain };
+        let as_years = if cmp.plain {
+            (usize::MAX / 4, 0, 0, Vec::new())
+        } else {
+            align(&r, &cmp.apply(normalize_with(text, true)))
+        };
+        let (s, d, i, pairs) = if as_years.0 + as_years.1 + as_years.2 < plain.0 + plain.1 + plain.2
+        {
+            as_years
+        } else {
+            plain
+        };
         for p in pairs {
             *confusions.entry(p).or_default() += 1;
         }
@@ -369,7 +439,9 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         // How far each partial is behind the audio it covers: when it
         // arrived, counted from the first audio sent, minus how far into the
         // audio it reaches (`bench --paced --partials`).
-        if let (Some(started), Some(list)) = (v["audio_start_s"].as_f64(), v["partial_times"].as_array()) {
+        if let (Some(started), Some(list)) =
+            (v["audio_start_s"].as_f64(), v["partial_times"].as_array())
+        {
             for p in list {
                 if let (Some(t), Some(reach)) = (p[0].as_f64(), p[2].as_f64()) {
                     lags.push(t - started - reach);
@@ -379,7 +451,14 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         let key = match args.by.as_deref() {
             Some("speaker") => id.split('-').next().unwrap_or("").to_owned(),
             Some("tag") => tag.to_owned(),
-            Some("length") => if seconds < 5.0 { "<5s" } else if seconds < 15.0 { "5-15s" } else { ">15s" }.to_owned(),
+            Some("length") => if seconds < 5.0 {
+                "<5s"
+            } else if seconds < 15.0 {
+                "5-15s"
+            } else {
+                ">15s"
+            }
+            .to_owned(),
             // The service's own confidence (`bench --segments`), weighted by
             // segment length: does it tell good results from bad ones?
             Some("confidence") => {
@@ -415,11 +494,27 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
             g.clips += 1;
             g.exact += usize::from(s + d + i == 0);
         }
-        rows.push(((s + d + i) as f64 / r.len().max(1) as f64, id.clone(), reference.to_lowercase(), text.to_owned()));
+        rows.push((
+            (s + d + i) as f64 / r.len().max(1) as f64,
+            id.clone(),
+            reference.to_lowercase(),
+            text.to_owned(),
+        ));
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "{:<12} {:>6} {:>8} {:>7} {:>6} {:>6} {:>6} {:>7}", "group", "clips", if args.compare.chars { "chars" } else { "words" }, if args.compare.chars { "CER%" } else { "WER%" }, "sub", "del", "ins", "exact%");
+    let _ = writeln!(
+        out,
+        "{:<12} {:>6} {:>8} {:>7} {:>6} {:>6} {:>6} {:>7}",
+        "group",
+        "clips",
+        if args.compare.chars { "chars" } else { "words" },
+        if args.compare.chars { "CER%" } else { "WER%" },
+        "sub",
+        "del",
+        "ins",
+        "exact%"
+    );
     let mut names: Vec<&String> = groups.keys().collect();
     names.sort_by_key(|n| (n.as_str() == "all", n.to_string()));
     for name in names {
@@ -427,7 +522,14 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         let _ = writeln!(
             out,
             "{:<12} {:>6} {:>8} {:>7.2} {:>6} {:>6} {:>6} {:>7.1}",
-            name, g.clips, g.words, g.wer(), g.subs, g.dels, g.ins, 100.0 * g.exact as f64 / g.clips.max(1) as f64
+            name,
+            g.clips,
+            g.words,
+            g.wer(),
+            g.subs,
+            g.dels,
+            g.ins,
+            100.0 * g.exact as f64 / g.clips.max(1) as f64
         );
     }
     let missing = refs.keys().filter(|k| !latest.contains_key(**k)).count();
@@ -435,13 +537,19 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
     let _ = writeln!(
         out,
         "\nclips ok {}, failed {}, not run {}; audio {:.2} h; median speed {:.1}x realtime",
-        rows.len(), failed.len(), missing, audio / 3600.0, median(&mut speed)
+        rows.len(),
+        failed.len(),
+        missing,
+        audio / 3600.0,
+        median(&mut speed)
     );
     if !first.is_empty() {
         let _ = writeln!(
             out,
             "first partial after start: median {:.2} s, p90 {:.2} s, max {:.2} s",
-            percentile(&first, 0.5), percentile(&first, 0.9), percentile(&first, 1.0)
+            percentile(&first, 0.5),
+            percentile(&first, 0.9),
+            percentile(&first, 1.0)
         );
     }
     // Real-time runs only: sent faster, a partial arrives before its audio
@@ -462,7 +570,9 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         let _ = writeln!(
             out,
             "final result after the end of audio: median {:.2} s, p90 {:.2} s, max {:.2} s",
-            percentile(&after, 0.5), percentile(&after, 0.9), percentile(&after, 1.0)
+            percentile(&after, 0.5),
+            percentile(&after, 0.9),
+            percentile(&after, 1.0)
         );
     }
     for f in failed.iter().take(20) {
@@ -473,13 +583,23 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         c.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         let _ = writeln!(out, "\nmost common differences (reference -> recognized):");
         for ((a, b), n) in c.into_iter().take(args.confusions) {
-            let show = |s: &str| if s.is_empty() { "(nothing)".to_owned() } else { s.to_owned() };
+            let show = |s: &str| {
+                if s.is_empty() {
+                    "(nothing)".to_owned()
+                } else {
+                    s.to_owned()
+                }
+            };
             let _ = writeln!(out, "{n:>5}  {} -> {}", show(&a), show(&b));
         }
     }
     rows.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     for (wer, id, reference, text) in rows.iter().take(args.worst) {
-        let _ = writeln!(out, "\n{id}  WER {:.0}%\n  ref: {reference}\n  got: {text}", 100.0 * wer);
+        let _ = writeln!(
+            out,
+            "\n{id}  WER {:.0}%\n  ref: {reference}\n  got: {text}",
+            100.0 * wer
+        );
     }
     Ok(out)
 }
@@ -495,9 +615,18 @@ mod tests {
     #[test]
     fn normalization() {
         assert_eq!(n("Hello, World!"), "hello world");
-        assert_eq!(n("it's the 2nd of 12 well-known items"), "it's the second of twelve well known items");
-        assert_eq!(n("1,234 and 305"), "one thousand two hundred thirty four and three hundred five");
-        assert_eq!(n("Mr. Smith & Dr. Jones 50%"), "mister smith and doctor jones fifty percent");
+        assert_eq!(
+            n("it's the 2nd of 12 well-known items"),
+            "it's the second of twelve well known items"
+        );
+        assert_eq!(
+            n("1,234 and 305"),
+            "one thousand two hundred thirty four and three hundred five"
+        );
+        assert_eq!(
+            n("Mr. Smith & Dr. Jones 50%"),
+            "mister smith and doctor jones fifty percent"
+        );
         assert_eq!(n("'quoted' don\u{2019}t"), "quoted don't");
         assert_eq!(n("TWENTY ONE"), n("21"));
         assert_eq!(normalize_with("in 1848 and 1900 and 1905 and 2005", true).join(" "),
@@ -521,16 +650,35 @@ mod tests {
         assert_eq!(fold("cafe\u{301}"), "cafe");
         assert_eq!(fold("ещё"), "еще");
         assert_eq!(fold("ज़्यादा"), "ज्यादा");
-        assert_eq!(normalize_plain("Dr. 2 & 1767年, 1,234"), ["dr", "2", "1767年", "1234"]);
+        assert_eq!(
+            normalize_plain("Dr. 2 & 1767年, 1,234"),
+            ["dr", "2", "1767年", "1234"]
+        );
         assert_eq!(normalize("2"), ["two"]);
-        assert_eq!(without_brackets("摩尔多瓦 (Moldova) 的（x）主要) a (b (c) d) e"), "摩尔多瓦  的主要 a  e");
+        assert_eq!(
+            without_brackets("摩尔多瓦 (Moldova) 的（x）主要) a (b (c) d) e"),
+            "摩尔多瓦  的主要 a  e"
+        );
         assert_eq!(fold("word"), "word");
-        let chars = Compare { plain: false, fold: false, chars: true, ..Compare::default() };
+        let chars = Compare {
+            plain: false,
+            fold: false,
+            chars: true,
+            ..Compare::default()
+        };
         assert_eq!(chars.apply(normalize("ab c")), ["a", "b", "c"]);
         // Word division does not count when characters are compared.
-        let (s, d, i, _) = align(&chars.apply(normalize("zee spiegel")), &chars.apply(normalize("zeespiegel")));
+        let (s, d, i, _) = align(
+            &chars.apply(normalize("zee spiegel")),
+            &chars.apply(normalize("zeespiegel")),
+        );
         assert_eq!((s, d, i), (0, 0, 0));
-        let both = Compare { plain: true, fold: true, chars: true, ..Compare::default() };
+        let both = Compare {
+            plain: true,
+            fold: true,
+            chars: true,
+            ..Compare::default()
+        };
         assert_eq!(both.apply(normalize("ة ى")), ["ه", "ي"]);
     }
 

@@ -20,7 +20,11 @@ use std::path::Path;
 fn tokens(text: &str) -> Vec<(String, char)> {
     text.split_whitespace()
         .map(|w| {
-            let mark = w.chars().last().filter(|c| matches!(c, '.' | '?' | ',' | '!')).unwrap_or(' ');
+            let mark = w
+                .chars()
+                .last()
+                .filter(|c| matches!(c, '.' | '?' | ',' | '!'))
+                .unwrap_or(' ');
             let word = w.trim_end_matches(['.', '?', ',', '!']).to_lowercase();
             (word, mark)
         })
@@ -60,7 +64,10 @@ impl Tally {
             }
         }
         for pair in shown.windows(2) {
-            let (a, b): (Vec<&str>, Vec<&str>) = (pair[0].split_whitespace().collect(), pair[1].split_whitespace().collect());
+            let (a, b): (Vec<&str>, Vec<&str>) = (
+                pair[0].split_whitespace().collect(),
+                pair[1].split_whitespace().collect(),
+            );
             let (ta, tb) = (tokens(&pair[0]), tokens(&pair[1]));
             for i in 0..a.len().min(b.len().saturating_sub(1)) {
                 let same_before = i == 0 || (ta[i - 1] == tb[i - 1]);
@@ -71,8 +78,14 @@ impl Tally {
             }
         }
         self.sequences_with_retraction += usize::from(any);
-        self.marks_shown += shown.iter().map(|s| tokens(s).iter().filter(|t| t.1 != ' ').count()).sum::<usize>();
-        let (last, fin) = (tokens(shown.last().map_or("", String::as_str)), tokens(final_text));
+        self.marks_shown += shown
+            .iter()
+            .map(|s| tokens(s).iter().filter(|t| t.1 != ' ').count())
+            .sum::<usize>();
+        let (last, fin) = (
+            tokens(shown.last().map_or("", String::as_str)),
+            tokens(final_text),
+        );
         for (i, t) in last.iter().enumerate() {
             if t.1 != ' ' && i + 1 < last.len() {
                 self.last_marks += 1;
@@ -88,7 +101,13 @@ impl Tally {
     }
 
     fn report(&self, name: &str) {
-        let pct = |a: usize, b: usize| if b == 0 { 0.0 } else { 100.0 * a as f64 / b as f64 };
+        let pct = |a: usize, b: usize| {
+            if b == 0 {
+                0.0
+            } else {
+                100.0 * a as f64 / b as f64
+            }
+        };
         println!(
             "  {name:<7} retractions {:>6} ({:>6.2} per 100 partials), sequences with one {:>5.1} %, marks per partial {:.2}, final marks already shown {:>5.1} %, shown marks the final contradicts {:>5.1} %, capital changes {}",
             self.retractions,
@@ -126,14 +145,24 @@ static HOLDS: std::sync::OnceLock<Vec<usize>> = std::sync::OnceLock::new();
 
 /// Hold values to compare: the arguments, or the default.
 fn holds() -> Vec<usize> {
-    let given: Vec<usize> = std::env::args().skip(1).filter_map(|a| a.parse().ok()).collect();
-    if given.is_empty() { vec![gtscribe_auto::LIVE_HOLD_WORDS] } else { given }
+    let given: Vec<usize> = std::env::args()
+        .skip(1)
+        .filter_map(|a| a.parse().ok())
+        .collect();
+    if given.is_empty() {
+        vec![gtscribe_auto::LIVE_HOLD_WORDS]
+    } else {
+        given
+    }
 }
 
 /// Partials that grow one word at a time.
 fn growing(text: &str) -> (Vec<String>, String) {
     let words: Vec<&str> = text.split_whitespace().collect();
-    ((1..=words.len()).map(|n| words[..n].join(" ")).collect(), text.to_owned())
+    (
+        (1..=words.len()).map(|n| words[..n].join(" ")).collect(),
+        text.to_owned(),
+    )
 }
 
 fn main() {
@@ -148,12 +177,20 @@ fn main() {
     .unwrap();
     run("JFK, real partials", &[(partials, final_text)]);
 
-    let lines = std::fs::read_to_string(root.join("docs/evidence/librispeech-test-clean.jsonl")).unwrap();
+    let lines =
+        std::fs::read_to_string(root.join("docs/evidence/librispeech-test-clean.jsonl")).unwrap();
     let texts: Vec<String> = lines
         .lines()
-        .filter_map(|l| l.split("\"text\": \"").nth(1).map(|t| t.trim_end_matches("\"}").to_owned()))
+        .filter_map(|l| {
+            l.split("\"text\": \"")
+                .nth(1)
+                .map(|t| t.trim_end_matches("\"}").to_owned())
+        })
         .collect();
-    run("LibriSpeech, one utterance", &texts.iter().map(|t| growing(t)).collect::<Vec<_>>());
+    run(
+        "LibriSpeech, one utterance",
+        &texts.iter().map(|t| growing(t)).collect::<Vec<_>>(),
+    );
     let joined: Vec<_> = texts.chunks(4).map(|c| growing(&c.join(" "))).collect();
     run("LibriSpeech, four in a row", &joined);
 
@@ -164,7 +201,10 @@ fn main() {
         .filter_map(|l| l.split('\t').nth(1))
         .filter(|t| t.matches(['.', '?', '!']).count() > 1)
         .map(|t| {
-            let raw: String = t.chars().filter(|c| !matches!(c, '.' | '?' | '!' | ',' | ';' | ':')).collect();
+            let raw: String = t
+                .chars()
+                .filter(|c| !matches!(c, '.' | '?' | '!' | ',' | ';' | ':'))
+                .collect();
             growing(&raw.to_lowercase())
         })
         .collect();

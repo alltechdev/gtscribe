@@ -154,8 +154,52 @@ caller notices nothing: partial results keep the earlier text in front,
 the counts of settled words and of audio covered go on from where they
 were, the final result is the whole text, and its segments keep their
 place in time. The audio before the pause goes to the old session, which
-finishes by itself; the audio after it to the new one. If an earlier part
-fails after its words were shown, they stay as last shown.
+finishes by itself; the audio after it to the new one, with half a second
+of silence in front (see below). If an earlier part fails after its words
+were shown, they stay as last shown.
+
+For the first 20 s after a session is due only a pause of 0.7 s or more
+is taken, then any of a quarter of a second: a short pause is often in the
+middle of a phrase.
+
+**What a new session does with a beginning in mid-speech.** The first
+330 s run that passed (30 repetitions of the JFK clip, real time, exit 0,
+no partial result ever longer than the text) had 658 of 660 words: the
+continuation fell at a quarter-second pause in "... what you can do for |
+your country", and the new session left out "your country" (it was among
+the other readings of its first segment). Sessions started at seven
+points near the end of the clip, each followed by the whole clip, at
+recording speed:
+
+| Session begins at | Without silence in front | With 0.5 s of silence in front |
+|---|---|---|
+| 9.0 s | first nine words left out | complete |
+| 9.3 s, 9.5 s | complete | not run |
+| 9.6 s | first eight words left out | complete |
+| 9.7 s, 9.8 s, 9.9 s | "your country" left out | complete (9.8 s; the others not run) |
+
+One second of silence gave the same as half a second. So every upstream
+session after the first is sent half a second of silence before its audio
+(`Options::leading_silence` does the same for the first; positions and
+times do not count it).
+
+For whole utterances at full speed, silence in front changes nothing: 300
+LibriSpeech test-clean utterances cut to begin exactly at the first speech
+gave 6.10 % word errors as they were, 6.22 % with 0.25 s of silence in
+front and 6.05 % with 0.5 s (44, 42 and 44 words deleted). So the first
+session gets none by default.
+
+## A connection lost in the middle of a live session
+
+Before results have begun, a lost session is started again with all its
+audio (above). After that it could not be: the text shown would have come
+twice. Now what was shown stays, and a new upstream session takes over
+from the audio that no result had covered yet (the client keeps that
+audio, at most 30 s of it). The caller's `write` and `finish` succeed.
+Seen live once: `/down` reset by the peer 71 s into the second upstream
+session of a 330 s run, which then ended with the error. With retries or
+continuation turned off nothing is started again. If the new session is
+lost before any result of its own, the session ends with that error.
 `Options::continue_after` sets the age (`None` turns it off). One-shot
 `recognize` is a single upstream session; at full speed the 330 s
 recording took 54.5 s of it. How long a recording fits in one is not
@@ -183,6 +227,7 @@ session thread held in a slow callback.
 | `fallback_profiles` | none | Request profiles tried in order when the service rejects the one before |
 | `read_timeout` | 18 s | Longest silence on a connection (on `/up` after the upload: on both connections) |
 | `trailing_silence` | 0.5 s | Silence sent after the last audio; 0 disables |
+| `leading_silence` | none | Silence sent before the first audio (every later upstream session of a live session gets 0.5 s regardless) |
 | `continue_after` | 240 s | Age at which a live session goes on in a new upstream session at the next pause; none disables |
 
 `Capture::attempts` counts the sessions started for one recognition and

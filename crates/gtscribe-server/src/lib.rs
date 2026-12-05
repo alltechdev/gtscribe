@@ -104,7 +104,11 @@ fn partial_text(raw: &str, format: bool, grammar: bool) -> String {
 
 fn error_record(message: &str, partial: Option<&str>) -> String {
     match partial {
-        Some(p) => format!("{{\"type\":\"error\",\"message\":{},\"partial\":{}}}", json_str(message), json_str(p)),
+        Some(p) => format!(
+            "{{\"type\":\"error\",\"message\":{},\"partial\":{}}}",
+            json_str(message),
+            json_str(p)
+        ),
         None => format!("{{\"type\":\"error\",\"message\":{}}}", json_str(message)),
     }
 }
@@ -118,9 +122,17 @@ fn record(kind: &str, raw: &str, format: bool, punctuate: bool, grammar: bool) -
         } else if punctuate {
             gtscribe_auto::auto_format_corrected(raw)
         } else {
-            gtscribe_grammar::correct(&gtscribe_text::format(raw, gtscribe_text::Format::default())).0
+            gtscribe_grammar::correct(&gtscribe_text::format(
+                raw,
+                gtscribe_text::Format::default(),
+            ))
+            .0
         };
-        format!("{{\"type\":\"{kind}\",\"raw_text\":{},\"text\":{}}}", json_str(raw), json_str(&text))
+        format!(
+            "{{\"type\":\"{kind}\",\"raw_text\":{},\"text\":{}}}",
+            json_str(raw),
+            json_str(&text)
+        )
     } else {
         format!("{{\"type\":\"{kind}\",\"text\":{}}}", json_str(raw))
     }
@@ -155,7 +167,9 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(config.idle_seconds.max(1))));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_nodelay(true);
-    let Ok(clone) = stream.try_clone() else { return };
+    let Ok(clone) = stream.try_clone() else {
+        return;
+    };
     let mut reader = BufReader::new(clone);
     let mut request = String::new();
     let (mut key, mut origin, mut upgrade) = (None, None, false);
@@ -189,7 +203,10 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
     if method == "OPTIONS" && path == "/transcribe" {
         // A browser asking whether its page may post a recording here.
-        let allowed = config.allowed_origins.is_empty() || origin.as_ref().is_some_and(|o| config.allowed_origins.contains(o));
+        let allowed = config.allowed_origins.is_empty()
+            || origin
+                .as_ref()
+                .is_some_and(|o| config.allowed_origins.contains(o));
         let _ = match (allowed, &origin) {
             (true, Some(o)) => write!(
                 stream,
@@ -200,33 +217,77 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         return;
     }
     if method == "POST" && path == "/transcribe" {
-        return transcribe_post(stream, reader, config, active, query, origin, content_length);
+        return transcribe_post(
+            stream,
+            reader,
+            config,
+            active,
+            query,
+            origin,
+            content_length,
+        );
     }
     if method != "GET" {
-        return respond(&mut stream, "405 Method Not Allowed", "text/plain", "GET only (POST for /transcribe)\n");
+        return respond(
+            &mut stream,
+            "405 Method Not Allowed",
+            "text/plain",
+            "GET only (POST for /transcribe)\n",
+        );
     }
     match path {
         "/" => return respond(&mut stream, "200 OK", "text/html; charset=utf-8", PAGE),
-        "/gtscribe.js" => return respond(&mut stream, "200 OK", "text/javascript; charset=utf-8", CLIENT_JS),
+        "/gtscribe.js" => {
+            return respond(
+                &mut stream,
+                "200 OK",
+                "text/javascript; charset=utf-8",
+                CLIENT_JS,
+            )
+        }
         "/health" => return respond(&mut stream, "200 OK", "text/plain", "ok\n"),
         "/ws" => {}
         _ => return respond(&mut stream, "404 Not Found", "text/plain", "not found\n"),
     }
     let Some(key) = key.filter(|_| upgrade) else {
-        return respond(&mut stream, "400 Bad Request", "text/plain", "WebSocket upgrade required\n");
+        return respond(
+            &mut stream,
+            "400 Bad Request",
+            "text/plain",
+            "WebSocket upgrade required\n",
+        );
     };
     // `/ws?locale=es_ES`: the recognition language for this session.
     let locale = match query.split('&').find_map(|p| p.strip_prefix("locale=")) {
         None | Some("") => None,
         Some(l) if valid_locale(l) => Some(l.replace('-', "_")),
-        Some(_) => return respond(&mut stream, "400 Bad Request", "text/plain", "locale must look like en_GB\n"),
+        Some(_) => {
+            return respond(
+                &mut stream,
+                "400 Bad Request",
+                "text/plain",
+                "locale must look like en_GB\n",
+            )
+        }
     };
-    if !config.allowed_origins.is_empty() && !origin.is_some_and(|o| config.allowed_origins.contains(&o)) {
-        return respond(&mut stream, "403 Forbidden", "text/plain", "origin not allowed\n");
+    if !config.allowed_origins.is_empty()
+        && !origin.is_some_and(|o| config.allowed_origins.contains(&o))
+    {
+        return respond(
+            &mut stream,
+            "403 Forbidden",
+            "text/plain",
+            "origin not allowed\n",
+        );
     }
     if active.fetch_add(1, Ordering::SeqCst) >= config.max_sessions {
         active.fetch_sub(1, Ordering::SeqCst);
-        return respond(&mut stream, "503 Service Unavailable", "text/plain", "too many sessions\n");
+        return respond(
+            &mut stream,
+            "503 Service Unavailable",
+            "text/plain",
+            "too many sessions\n",
+        );
     }
     let _slot = Slot(active);
     if write!(
@@ -253,11 +314,18 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     upstream.timeout = Some(upstream.timeout.map_or(limit, |t| t.min(limit)));
     if let Some(l) = &locale {
         upstream.profile.locale = l.clone();
-        upstream.fallback_profiles.iter_mut().for_each(|p| p.locale = l.clone());
+        upstream
+            .fallback_profiles
+            .iter_mut()
+            .for_each(|p| p.locale = l.clone());
     }
     // Punctuation and grammar are English only: any other language gets
     // capitals (sentence starts) instead.
-    let english = upstream.profile.locale.to_ascii_lowercase().starts_with("en");
+    let english = upstream
+        .profile
+        .locale
+        .to_ascii_lowercase()
+        .starts_with("en");
     let (punctuate, grammar) = (config.punctuate && english, config.grammar && english);
     let format = config.format || ((config.punctuate || config.grammar) && !english);
     // The last partial as shown to the client, for the error record.
@@ -277,14 +345,19 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         move |raw: &str| {
             let settled = settled.load(Ordering::SeqCst);
             let text = if punctuate {
-                live.lock().unwrap_or_else(|p| p.into_inner()).partial_at(raw, reach.load(Ordering::SeqCst) as f64 / 1e6)
+                live.lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .partial_at(raw, reach.load(Ordering::SeqCst) as f64 / 1e6)
             } else {
                 partial_text(raw, format, grammar)
             };
             let record = if format || punctuate || grammar {
                 format!("{{\"type\":\"partial\",\"raw_text\":{},\"text\":{},\"settled_words\":{settled}}}", json_str(raw), json_str(&text))
             } else {
-                format!("{{\"type\":\"partial\",\"text\":{},\"settled_words\":{settled}}}", json_str(raw))
+                format!(
+                    "{{\"type\":\"partial\",\"text\":{},\"settled_words\":{settled}}}",
+                    json_str(raw)
+                )
             };
             *shown.lock().unwrap_or_else(|p| p.into_inner()) = Some(text);
             send(record)
@@ -324,7 +397,10 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
                 }
                 if punctuate {
                     for pause in detector.push(&pcm) {
-                        live.lock().unwrap_or_else(|p| p.into_inner()).pause_at(pause.length.as_secs_f32(), (pause.start + pause.length).as_secs_f64());
+                        live.lock().unwrap_or_else(|p| p.into_inner()).pause_at(
+                            pause.length.as_secs_f32(),
+                            (pause.start + pause.length).as_secs_f64(),
+                        );
                     }
                 }
                 // The speaker stopped: deliver the final result unasked.
@@ -352,12 +428,26 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     };
     match outcome {
         Ok(t) if punctuate => {
-            let text = live.lock().unwrap_or_else(|p| p.into_inner()).finish(&t.text);
-            let text = if grammar { gtscribe_grammar::correct(&text).0 } else { text };
-            let record = format!("{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}", json_str(&t.text), json_str(&text));
+            let text = live
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .finish(&t.text);
+            let text = if grammar {
+                gtscribe_grammar::correct(&text).0
+            } else {
+                text
+            };
+            let record = format!(
+                "{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}",
+                json_str(&t.text),
+                json_str(&text)
+            );
             send(with_confidence(record, &t))
         }
-        Ok(t) => send(with_confidence(record("final", &t.text, format, punctuate, grammar), &t)),
+        Ok(t) => send(with_confidence(
+            record("final", &t.text, format, punctuate, grammar),
+            &t,
+        )),
         Err(message) => {
             let partial = shown.lock().unwrap_or_else(|p| p.into_inner()).take();
             send(error_record(&message, partial.as_deref()))
@@ -379,7 +469,10 @@ impl<R: Read> Read for Paused<R> {
         let n = self.inner.read(buf)?;
         if let Some(live) = &self.live {
             for pause in self.detector.push(&buf[..n]) {
-                live.lock().unwrap_or_else(|p| p.into_inner()).pause_at(pause.length.as_secs_f32(), (pause.start + pause.length).as_secs_f64());
+                live.lock().unwrap_or_else(|p| p.into_inner()).pause_at(
+                    pause.length.as_secs_f32(),
+                    (pause.start + pause.length).as_secs_f64(),
+                );
             }
         }
         Ok(n)
@@ -422,28 +515,51 @@ fn transcribe_post(
     content_length: Option<u64>,
 ) {
     // A page on an allowed origin may read the answer.
-    let allowed = config.allowed_origins.is_empty() || origin.as_ref().is_some_and(|o| config.allowed_origins.contains(o));
+    let allowed = config.allowed_origins.is_empty()
+        || origin
+            .as_ref()
+            .is_some_and(|o| config.allowed_origins.contains(o));
     let cors = match &origin {
         // Only what was checked against the list, or a plain origin, goes
         // into a header.
-        Some(o) if allowed && o.bytes().all(|b| b.is_ascii_graphic()) => format!("application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: {o}\r\nVary: Origin"),
+        Some(o) if allowed && o.bytes().all(|b| b.is_ascii_graphic()) => format!(
+            "application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: {o}\r\nVary: Origin"
+        ),
         _ => "application/json; charset=utf-8".to_owned(),
     };
     let json = cors.as_str();
-    let fail = |stream: &mut TcpStream, status: &str, message: &str| respond(stream, status, json, &(error_record(message, None) + "\n"));
+    let fail = |stream: &mut TcpStream, status: &str, message: &str| {
+        respond(stream, status, json, &(error_record(message, None) + "\n"))
+    };
     let locale = match query.split('&').find_map(|p| p.strip_prefix("locale=")) {
         None | Some("") => None,
         Some(l) if valid_locale(l) => Some(l.replace('-', "_")),
-        Some(_) => return fail(&mut stream, "400 Bad Request", "locale must look like en_GB"),
+        Some(_) => {
+            return fail(
+                &mut stream,
+                "400 Bad Request",
+                "locale must look like en_GB",
+            )
+        }
     };
-    if !config.allowed_origins.is_empty() && !origin.is_some_and(|o| config.allowed_origins.contains(&o)) {
+    if !config.allowed_origins.is_empty()
+        && !origin.is_some_and(|o| config.allowed_origins.contains(&o))
+    {
         return fail(&mut stream, "403 Forbidden", "origin not allowed");
     }
     let Some(length) = content_length else {
-        return fail(&mut stream, "411 Length Required", "send the recording with a Content-Length");
+        return fail(
+            &mut stream,
+            "411 Length Required",
+            "send the recording with a Content-Length",
+        );
     };
     if length > config.max_upload_bytes {
-        return fail(&mut stream, "413 Payload Too Large", &format!("recording larger than {} bytes", config.max_upload_bytes));
+        return fail(
+            &mut stream,
+            "413 Payload Too Large",
+            &format!("recording larger than {} bytes", config.max_upload_bytes),
+        );
     }
     if active.fetch_add(1, Ordering::SeqCst) >= config.max_sessions {
         active.fetch_sub(1, Ordering::SeqCst);
@@ -456,26 +572,44 @@ fn transcribe_post(
     upstream.timeout = Some(upstream.timeout.map_or(limit, |t| t.min(limit)));
     if let Some(l) = &locale {
         upstream.profile.locale = l.clone();
-        upstream.fallback_profiles.iter_mut().for_each(|p| p.locale = l.clone());
+        upstream
+            .fallback_profiles
+            .iter_mut()
+            .for_each(|p| p.locale = l.clone());
     }
-    let english = upstream.profile.locale.to_ascii_lowercase().starts_with("en");
+    let english = upstream
+        .profile
+        .locale
+        .to_ascii_lowercase()
+        .starts_with("en");
     let (punctuate, grammar) = (config.punctuate && english, config.grammar && english);
     let format = config.format || ((config.punctuate || config.grammar) && !english);
     // The recording is read from the socket as it is sent on.
     let received = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let cut_short = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let counted = Counted { inner: reader.take(length), announced: length, received: received.clone(), cut_short: cut_short.clone() };
+    let counted = Counted {
+        inner: reader.take(length),
+        announced: length,
+        received: received.clone(),
+        cut_short: cut_short.clone(),
+    };
     // Pauses in the recording, matched to the words by their place in
     // the audio, as for a live session.
     let live = Arc::new(Mutex::new(gtscribe_auto::LivePunctuator::new()));
     let reach = Arc::new(std::sync::atomic::AtomicU64::new(0));
     upstream.audio_micros = Some(reach.clone());
-    let audio = Paused { inner: gtscribe_core::Audio::new(counted), detector: gtscribe_core::PauseDetector::new(), live: punctuate.then(|| live.clone()) };
+    let audio = Paused {
+        inner: gtscribe_core::Audio::new(counted),
+        detector: gtscribe_core::PauseDetector::new(),
+        live: punctuate.then(|| live.clone()),
+    };
     let on_partial = {
         let live = live.clone();
         move |raw: &str| {
             if punctuate {
-                live.lock().unwrap_or_else(|p| p.into_inner()).partial_at(raw, reach.load(Ordering::SeqCst) as f64 / 1e6);
+                live.lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .partial_at(raw, reach.load(Ordering::SeqCst) as f64 / 1e6);
             }
         }
     };
@@ -484,13 +618,28 @@ fn transcribe_post(
         // recording is not answered as if it were the whole.
         Ok(_) if cut_short.load(Ordering::SeqCst) => {
             let got = received.load(Ordering::SeqCst);
-            fail(&mut stream, "400 Bad Request", &format!("recording ended after {got} of {length} bytes"))
+            fail(
+                &mut stream,
+                "400 Bad Request",
+                &format!("recording ended after {got} of {length} bytes"),
+            )
         }
         Ok(t) => {
             let mut body = if punctuate {
-                let text = live.lock().unwrap_or_else(|p| p.into_inner()).finish(&t.text);
-                let text = if grammar { gtscribe_grammar::correct(&text).0 } else { text };
-                format!("{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}", json_str(&t.text), json_str(&text))
+                let text = live
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .finish(&t.text);
+                let text = if grammar {
+                    gtscribe_grammar::correct(&text).0
+                } else {
+                    text
+                };
+                format!(
+                    "{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}",
+                    json_str(&t.text),
+                    json_str(&text)
+                )
             } else {
                 record("final", &t.text, format, punctuate, grammar)
             };
@@ -502,8 +651,12 @@ fn transcribe_post(
         }
         // A file that is not audio this can read is the caller's mistake;
         // anything else went wrong further on.
-        Err(gtscribe_core::Error::Io(e)) if e.kind() == std::io::ErrorKind::InvalidData => fail(&mut stream, "400 Bad Request", &e.to_string()),
-        Err(gtscribe_core::Error::Protocol(m)) if m.contains("half a 16-bit sample") => fail(&mut stream, "400 Bad Request", &m),
+        Err(gtscribe_core::Error::Io(e)) if e.kind() == std::io::ErrorKind::InvalidData => {
+            fail(&mut stream, "400 Bad Request", &e.to_string())
+        }
+        Err(gtscribe_core::Error::Protocol(m)) if m.contains("half a 16-bit sample") => {
+            fail(&mut stream, "400 Bad Request", &m)
+        }
         Err(e) => fail(&mut stream, "502 Bad Gateway", &e.to_string()),
     }
 }
@@ -514,7 +667,9 @@ pub fn serve(listener: TcpListener, config: Config) {
     let active = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming().flatten() {
         let (config, active) = (config.clone(), active.clone());
-        let _ = std::thread::Builder::new().name("gtscribe-client".into()).spawn(move || handle(stream, &config, &active));
+        let _ = std::thread::Builder::new()
+            .name("gtscribe-client".into())
+            .spawn(move || handle(stream, &config, &active));
     }
 }
 
@@ -526,23 +681,41 @@ mod tests {
 
     #[test]
     fn plain_records_carry_only_the_text() {
-        assert_eq!(record("final", RAW, false, false, false), format!("{{\"type\":\"final\",\"text\":\"{RAW}\"}}"));
+        assert_eq!(
+            record("final", RAW, false, false, false),
+            format!("{{\"type\":\"final\",\"text\":\"{RAW}\"}}")
+        );
     }
 
     #[test]
     fn partials_without_punctuate_are_only_capitalized() {
-        assert_eq!(partial_text(RAW, true, true), "They was late and I have went home");
+        assert_eq!(
+            partial_text(RAW, true, true),
+            "They was late and I have went home"
+        );
         assert_eq!(partial_text(RAW, false, false), RAW);
     }
 
     #[test]
     fn final_text_follows_the_options() {
         let punctuated = record("final", RAW, false, true, false);
-        assert!(punctuated.contains("\"text\":\"They was late and I have went home.\""), "{punctuated}");
+        assert!(
+            punctuated.contains("\"text\":\"They was late and I have went home.\""),
+            "{punctuated}"
+        );
         let corrected = record("final", RAW, false, true, true);
-        assert!(corrected.contains("\"text\":\"They were late and I have gone home.\""), "{corrected}");
+        assert!(
+            corrected.contains("\"text\":\"They were late and I have gone home.\""),
+            "{corrected}"
+        );
         let grammar_only = record("final", RAW, false, false, true);
-        assert!(grammar_only.contains("\"text\":\"They were late and I have gone home\""), "{grammar_only}");
-        assert!(corrected.contains(&format!("\"raw_text\":\"{RAW}\"")), "{corrected}");
+        assert!(
+            grammar_only.contains("\"text\":\"They were late and I have gone home\""),
+            "{grammar_only}"
+        );
+        assert!(
+            corrected.contains(&format!("\"raw_text\":\"{RAW}\"")),
+            "{corrected}"
+        );
     }
 }

@@ -17,19 +17,33 @@ fn live() -> bool {
 }
 
 fn pcm() -> Vec<u8> {
-    let path = std::env::var("GTSCRIBE_FIXTURE")
-        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm").into());
+    let path = std::env::var("GTSCRIBE_FIXTURE").unwrap_or_else(|_| {
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/public-jfk.pcm"
+        )
+        .into()
+    });
     std::fs::read(path).unwrap()
 }
 
 fn opts() -> Options {
-    Options { timeout: Some(Duration::from_secs(60)), ..Options::default() }
+    Options {
+        timeout: Some(Duration::from_secs(60)),
+        ..Options::default()
+    }
 }
 
 fn check_partials(partials: &[String]) {
-    assert!(partials.len() > 5, "expected live partials, got {partials:?}");
+    assert!(
+        partials.len() > 5,
+        "expected live partials, got {partials:?}"
+    );
     assert_eq!(partials.last().map(String::as_str), Some(EXPECTED));
-    assert!(partials.windows(2).all(|w| w[0] != w[1]), "duplicates not suppressed");
+    assert!(
+        partials.windows(2).all(|w| w[0] != w[1]),
+        "duplicates not suppressed"
+    );
 }
 
 #[test]
@@ -40,7 +54,12 @@ fn live_paced_file() {
     let mut partials = Vec::new();
     let t = Instant::now();
     let r = recognize(&pcm()[..], true, &opts(), |p| partials.push(p.to_owned())).unwrap();
-    eprintln!("paced: {:?} in {:?}, {} partials", r.channel, t.elapsed(), partials.len());
+    eprintln!(
+        "paced: {:?} in {:?}, {} partials",
+        r.channel,
+        t.elapsed(),
+        partials.len()
+    );
     assert_eq!(r.text, EXPECTED);
     // Usually `/down`; with silence after the speech the service has been
     // seen to put the whole result on `/up` instead. Either is complete.
@@ -66,7 +85,8 @@ fn live_streaming_session_realtime() {
     }
     let partials = Arc::new(Mutex::new(Vec::new()));
     let p2 = partials.clone();
-    let mut s = StreamingSession::start(opts(), move |p| p2.lock().unwrap().push(p.to_owned())).unwrap();
+    let mut s =
+        StreamingSession::start(opts(), move |p| p2.lock().unwrap().push(p.to_owned())).unwrap();
     let start = Instant::now();
     // Simulate a microphone: 50 ms buffers delivered in real time.
     for (i, chunk) in pcm().chunks(1600).enumerate() {
@@ -114,9 +134,15 @@ fn cancel_once() -> Option<()> {
         return None;
     }
     assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
-    assert!(cancelled_after < Duration::from_millis(1500), "{cancelled_after:?}");
+    assert!(
+        cancelled_after < Duration::from_millis(1500),
+        "{cancelled_after:?}"
+    );
     std::thread::sleep(Duration::from_millis(500));
-    assert!(*late.lock().unwrap() <= 1, "callbacks continued after cancel");
+    assert!(
+        *late.lock().unwrap() <= 1,
+        "callbacks continued after cancel"
+    );
     Some(())
 }
 
@@ -125,7 +151,10 @@ fn live_cancel_mid_stream() {
     if !live() {
         return;
     }
-    assert!((0..3).any(|_| cancel_once().is_some()), "no session streamed partials in three tries");
+    assert!(
+        (0..3).any(|_| cancel_once().is_some()),
+        "no session streamed partials in three tries"
+    );
 }
 
 #[test]
@@ -133,7 +162,10 @@ fn live_deadline() {
     if !live() {
         return;
     }
-    let o = Options { timeout: Some(Duration::from_secs(3)), ..Options::default() };
+    let o = Options {
+        timeout: Some(Duration::from_secs(3)),
+        ..Options::default()
+    };
     let t = Instant::now();
     let r = recognize(&pcm()[..], true, &o, |_| {});
     eprintln!("deadline: {:?} after {:?}", r.as_ref().err(), t.elapsed());
@@ -196,15 +228,29 @@ fn live_longer_than_30_and_60_seconds() {
     }
     for times in [3usize, 6] {
         let (audio, expected) = repeated(times, 0);
-        let o = Options { timeout: Some(Duration::from_secs(180)), ..Options::default() };
+        let o = Options {
+            timeout: Some(Duration::from_secs(180)),
+            ..Options::default()
+        };
         let t = Instant::now();
         let mut partials = 0;
         let r = recognize(&audio[..], true, &o, |_| partials += 1).unwrap();
-        eprintln!("{} s of audio: {:?}, {partials} partials: {}", audio.len() / 32_000, t.elapsed(), r.text);
+        eprintln!(
+            "{} s of audio: {:?}, {partials} partials: {}",
+            audio.len() / 32_000,
+            t.elapsed(),
+            r.text
+        );
         // The recognizer may hear a word differently at a splice, so check
         // that the whole length came back, not every word.
-        let (got, want) = (r.text.split_whitespace().count(), expected.split_whitespace().count());
-        assert!(got.abs_diff(want) <= 2, "{got} words, expected about {want}");
+        let (got, want) = (
+            r.text.split_whitespace().count(),
+            expected.split_whitespace().count(),
+        );
+        assert!(
+            got.abs_diff(want) <= 2,
+            "{got} words, expected about {want}"
+        );
         assert!(r.text.starts_with(EXPECTED));
         assert!(r.text.ends_with("what you can do for your country"));
         assert!(t.elapsed() >= Duration::from_secs(audio.len() as u64 / 32_000));
@@ -228,7 +274,10 @@ fn live_many_sessions_back_to_back() {
         return;
     }
     let audio = pcm();
-    let o = Options { retries: 0, ..opts() };
+    let o = Options {
+        retries: 0,
+        ..opts()
+    };
     let mut dropped = 0;
     for i in 0..30 {
         match recognize(&audio[..], false, &o, |_| {}) {
@@ -242,7 +291,11 @@ fn live_many_sessions_back_to_back() {
     eprintln!("back to back without retry: {dropped} of 30 dropped");
     // With the default retry every one of them must succeed.
     for i in 0..30 {
-        assert_eq!(recognize(&audio[..], false, &opts(), |_| {}).unwrap().text, EXPECTED, "retry session {i}");
+        assert_eq!(
+            recognize(&audio[..], false, &opts(), |_| {}).unwrap().text,
+            EXPECTED,
+            "retry session {i}"
+        );
     }
 }
 
@@ -258,13 +311,23 @@ fn live_tls_resumption_between_sessions() {
     let mut seen = Vec::new();
     for i in 0..5 {
         let capture = std::sync::Arc::new(std::sync::Mutex::new(gtscribe_core::Capture::default()));
-        let o = Options { capture: Some(capture.clone()), ..opts() };
-        assert_eq!(recognize(&audio[..], false, &o, |_| {}).unwrap().text, EXPECTED, "session {i}");
+        let o = Options {
+            capture: Some(capture.clone()),
+            ..opts()
+        };
+        assert_eq!(
+            recognize(&audio[..], false, &o, |_| {}).unwrap().text,
+            EXPECTED,
+            "session {i}"
+        );
         let c = capture.lock().unwrap();
         seen.push((c.down_tls_resumed, c.up_tls_resumed));
     }
     eprintln!("TLS resumed (down, up) per session: {seen:?}");
-    assert!(seen.iter().all(|(d, u)| d.is_some() && u.is_some()), "every connection is TLS");
+    assert!(
+        seen.iter().all(|(d, u)| d.is_some() && u.is_some()),
+        "every connection is TLS"
+    );
 }
 
 /// Pre-connect takes the connection set-up out of the session. Reports how
@@ -277,18 +340,30 @@ fn live_preconnect() {
         return;
     }
     let audio = pcm();
-    let (mut with, mut without, mut opening, mut used) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut with, mut without, mut opening, mut used) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for i in 0..4 {
         let capture = std::sync::Arc::new(std::sync::Mutex::new(gtscribe_core::Capture::default()));
-        let o = Options { capture: Some(capture.clone()), ..opts() };
+        let o = Options {
+            capture: Some(capture.clone()),
+            ..opts()
+        };
         let start = Instant::now();
-        assert_eq!(recognize(&audio[..], false, &o, |_| {}).unwrap().text, EXPECTED, "round {i} without");
+        assert_eq!(
+            recognize(&audio[..], false, &o, |_| {}).unwrap().text,
+            EXPECTED,
+            "round {i} without"
+        );
         without.push(start.elapsed().as_millis());
         let start = Instant::now();
         gtscribe_core::preconnect(&o).unwrap();
         opening.push(start.elapsed().as_millis());
         let start = Instant::now();
-        assert_eq!(recognize(&audio[..], false, &o, |_| {}).unwrap().text, EXPECTED, "round {i} with");
+        assert_eq!(
+            recognize(&audio[..], false, &o, |_| {}).unwrap().text,
+            EXPECTED,
+            "round {i} with"
+        );
         with.push(start.elapsed().as_millis());
         let c = capture.lock().unwrap();
         used.push((c.down_preconnected, c.up_preconnected));
@@ -348,10 +423,16 @@ fn live_end_of_speech_detection_stops_the_session() {
     }
     let detected = start.elapsed();
     let r = s.finish().unwrap();
-    eprintln!("end of speech detected at {detected:?}, final at {:?}", start.elapsed());
+    eprintln!(
+        "end of speech detected at {detected:?}, final at {:?}",
+        start.elapsed()
+    );
     assert_eq!(r.text, EXPECTED);
     // The recording is 11 s; detection needs 2 s of quiet after the speech.
-    assert!(detected > Duration::from_secs(12) && detected < Duration::from_millis(13_500), "{detected:?}");
+    assert!(
+        detected > Duration::from_secs(12) && detected < Duration::from_millis(13_500),
+        "{detected:?}"
+    );
     assert!(start.elapsed() < Duration::from_secs(16));
 }
 
@@ -365,8 +446,15 @@ fn live_long_leading_silence_does_not_trigger_a_restart() {
     let mut audio = vec![0u8; 32_000 * 8];
     audio.extend(pcm());
     let capture = Arc::new(Mutex::new(gtscribe_core::Capture::default()));
-    let o = Options { capture: Some(capture.clone()), ..opts() };
+    let o = Options {
+        capture: Some(capture.clone()),
+        ..opts()
+    };
     let r = recognize(&audio[..], true, &o, |_| {}).unwrap();
     assert_eq!(r.text, EXPECTED);
-    assert_eq!(capture.lock().unwrap().attempts, 1, "a healthy session was restarted");
+    assert_eq!(
+        capture.lock().unwrap().attempts,
+        1,
+        "a healthy session was restarted"
+    );
 }

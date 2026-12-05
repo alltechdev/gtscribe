@@ -35,12 +35,22 @@ impl Source {
     /// did not have the same words (those count as all wrong).
     fn predict(&self, set: &str, utterances: &[Vec<String>]) -> (Vec<Vec<Mark>>, usize) {
         match self {
-            Source::Model(m) => (utterances.iter().map(|w| m.predict(&w.iter().map(String::as_str).collect::<Vec<_>>())).collect(), 0),
+            Source::Model(m) => (
+                utterances
+                    .iter()
+                    .map(|w| m.predict(&w.iter().map(String::as_str).collect::<Vec<_>>()))
+                    .collect(),
+                0,
+            ),
             Source::Files(dir) => {
                 let path = format!("{dir}/{set}.out.txt");
                 let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
                 let lines: Vec<&str> = text.lines().collect();
-                assert_eq!(lines.len(), utterances.len(), "{path}: one line per utterance");
+                assert_eq!(
+                    lines.len(),
+                    utterances.len(),
+                    "{path}: one line per utterance"
+                );
                 let mut misaligned = 0;
                 let marks = lines
                     .iter()
@@ -64,7 +74,10 @@ impl Source {
 /// `dir/name.tsv` -> `name`, `dir/sgd.test.txt` -> `sgd.test`.
 fn set_name(path: &str) -> String {
     let base = path.rsplit('/').next().unwrap_or(path);
-    base.strip_suffix(".tsv").or_else(|| base.strip_suffix(".txt")).unwrap_or(base).to_owned()
+    base.strip_suffix(".tsv")
+        .or_else(|| base.strip_suffix(".txt"))
+        .unwrap_or(base)
+        .to_owned()
 }
 
 #[derive(Default, Clone, Copy)]
@@ -87,15 +100,21 @@ fn pct(a: u32, b: u32) -> String {
 fn categories(source: &Source, path: &str, show: bool) {
     let text = std::fs::read_to_string(path).expect("read cases");
     let mut by: BTreeMap<String, Tally> = BTreeMap::new();
-    let cases: Vec<(&str, &str)> =
-        text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).map(|l| l.split_once('\t').expect("category<TAB>text")).collect();
-    let labelled: Vec<(Vec<String>, Vec<Mark>)> = cases.iter().map(|(_, t)| labelled_words(t)).collect();
+    let cases: Vec<(&str, &str)> = text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .map(|l| l.split_once('\t').expect("category<TAB>text"))
+        .collect();
+    let labelled: Vec<(Vec<String>, Vec<Mark>)> =
+        cases.iter().map(|(_, t)| labelled_words(t)).collect();
     let words: Vec<Vec<String>> = labelled.iter().map(|(w, _)| w.clone()).collect();
     let (predictions, misaligned) = source.predict(&set_name(path), &words);
     if misaligned > 0 {
         println!("{misaligned} predicted lines changed the words (counted as unpunctuated)");
     }
-    for (((category, gold_text), (words, gold)), predicted) in cases.iter().zip(&labelled).zip(predictions) {
+    for (((category, gold_text), (words, gold)), predicted) in
+        cases.iter().zip(&labelled).zip(predictions)
+    {
         let (category, gold) = (*category, gold.clone());
         let is = |m: Mark, kind: usize| match kind {
             0 => matches!(m, Mark::Period | Mark::Question),
@@ -106,7 +125,12 @@ fn categories(source: &Source, path: &str, show: bool) {
             let t = by.entry(name.to_owned()).or_default();
             t.cases += 1;
             t.exact += u32::from(predicted == gold);
-            t.ends_exact += u32::from(predicted.iter().zip(&gold).all(|(p, g)| is(*p, 0) == is(*g, 0) && is(*p, 1) == is(*g, 1)));
+            t.ends_exact += u32::from(
+                predicted
+                    .iter()
+                    .zip(&gold)
+                    .all(|(p, g)| is(*p, 0) == is(*g, 0) && is(*p, 1) == is(*g, 1)),
+            );
             for (kind, counts) in t.counts.iter_mut().enumerate() {
                 for (p, g) in predicted.iter().zip(&gold) {
                     counts[0] += u32::from(is(*p, kind) && is(*g, kind));
@@ -119,18 +143,55 @@ fn categories(source: &Source, path: &str, show: bool) {
             let got: Vec<String> = words
                 .iter()
                 .zip(&predicted)
-                .map(|(w, m)| format!("{w}{}", match m { Mark::Comma => ",", Mark::Period => ".", Mark::Question => "?", Mark::None => "" }))
+                .map(|(w, m)| {
+                    format!(
+                        "{w}{}",
+                        match m {
+                            Mark::Comma => ",",
+                            Mark::Period => ".",
+                            Mark::Question => "?",
+                            Mark::None => "",
+                        }
+                    )
+                })
                 .collect();
-            println!("[{category}]\n  want: {gold_text}\n  got:  {}", got.join(" "));
+            println!(
+                "[{category}]\n  want: {gold_text}\n  got:  {}",
+                got.join(" ")
+            );
         }
     }
-    println!("{:<13} {:>5} {:>7} {:>9}   {:>9} {:>9}   {:>9} {:>9}   {:>9} {:>9}", "category", "cases", "exact%", "ends ok%", "end P%", "end R%", "? P%", "? R%", ", P%", ", R%");
-    for (name, t) in by.iter().filter(|(n, _)| *n != "ALL").chain(by.iter().filter(|(n, _)| *n == "ALL")) {
+    println!(
+        "{:<13} {:>5} {:>7} {:>9}   {:>9} {:>9}   {:>9} {:>9}   {:>9} {:>9}",
+        "category",
+        "cases",
+        "exact%",
+        "ends ok%",
+        "end P%",
+        "end R%",
+        "? P%",
+        "? R%",
+        ", P%",
+        ", R%"
+    );
+    for (name, t) in by
+        .iter()
+        .filter(|(n, _)| *n != "ALL")
+        .chain(by.iter().filter(|(n, _)| *n == "ALL"))
+    {
         let c = t.counts;
         println!(
             "{:<13} {:>5} {:>7} {:>9}   {:>9} {:>9}   {:>9} {:>9}   {:>9} {:>9}",
-            name, t.cases, pct(t.exact, t.cases), pct(t.ends_exact, t.cases),
-            pct(c[0][0], c[0][1]), pct(c[0][0], c[0][2]), pct(c[1][0], c[1][1]), pct(c[1][0], c[1][2]), pct(c[2][0], c[2][1]), pct(c[2][0], c[2][2])
+            name,
+            t.cases,
+            pct(t.exact, t.cases),
+            pct(t.ends_exact, t.cases),
+            pct(c[0][0], c[0][1]),
+            pct(c[0][0], c[0][2]),
+            pct(c[1][0], c[1][1]),
+            pct(c[1][0], c[1][2]),
+            pct(c[2][0], c[2][1]),
+            pct(c[2][0], c[2][2])
         );
     }
 }
@@ -138,7 +199,12 @@ fn categories(source: &Source, path: &str, show: bool) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let show = args.iter().any(|a| a == "--show");
-    let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let value = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
     let (inputs, predictions) = (value("--inputs"), value("--predictions"));
     let limit: usize = value("--limit").map_or(usize::MAX, |v| v.parse().expect("--limit N"));
     // Arguments that are neither options nor option values nor a model.
@@ -146,18 +212,31 @@ fn main() {
         .iter()
         .enumerate()
         .filter(|(i, a)| {
-            let after_option = *i > 0 && matches!(args[i - 1].as_str(), "--inputs" | "--predictions" | "--limit");
+            let after_option = *i > 0
+                && matches!(
+                    args[i - 1].as_str(),
+                    "--inputs" | "--predictions" | "--limit"
+                );
             !a.starts_with("--") && !a.ends_with(".bin") && !after_option
         })
         .map(|(_, a)| a)
         .collect();
-    let heldout = |path: &str| -> Vec<common::Utterance> { common::heldout(path).into_iter().take(limit).collect() };
+    let heldout = |path: &str| -> Vec<common::Utterance> {
+        common::heldout(path).into_iter().take(limit).collect()
+    };
     if let Some(dir) = inputs {
         std::fs::create_dir_all(&dir).expect("create inputs dir");
         for path in &paths {
             let lines: Vec<String> = if path.ends_with(".tsv") {
                 let text = std::fs::read_to_string(path).expect("read cases");
-                text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).map(|l| labelled_words(l.split_once('\t').expect("category<TAB>text").1).0.join(" ")).collect()
+                text.lines()
+                    .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+                    .map(|l| {
+                        labelled_words(l.split_once('\t').expect("category<TAB>text").1)
+                            .0
+                            .join(" ")
+                    })
+                    .collect()
             } else {
                 heldout(path).iter().map(|(w, _)| w.join(" ")).collect()
             };
@@ -174,7 +253,8 @@ fn main() {
         }
         None => {
             let model = match args.iter().find(|a| a.ends_with(".bin")) {
-                Some(path) => Model::from_bytes(&std::fs::read(path).expect("read model")).expect("valid model"),
+                Some(path) => Model::from_bytes(&std::fs::read(path).expect("read model"))
+                    .expect("valid model"),
                 None => english(),
             };
             println!("model: {} bytes", model.size_bytes());

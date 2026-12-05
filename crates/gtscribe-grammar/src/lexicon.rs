@@ -130,21 +130,175 @@ pub const IRREGULAR: &[(&str, &str, &str)] = &[
 /// Regular verbs (forms are derived). Common in dictation; words that are
 /// mostly used as something else were left out.
 pub const REGULAR: &[&str] = &[
-    "accept", "add", "agree", "allow", "answer", "appear", "arrive", "ask", "attach", "avoid", "bake", "believe",
-    "belong", "borrow", "bother", "call", "care", "carry", "change", "chat", "check", "clean", "click", "close",
-    "collect", "compare", "complain", "complete", "confirm", "connect", "contain", "continue", "cook", "copy",
-    "count", "crash", "create", "cry", "dance", "decide", "delete", "deliver", "depend", "describe", "deserve",
-    "destroy", "die", "download", "drop", "earn", "edit", "email", "enjoy", "enter", "expect", "explain", "fail",
-    "fill", "finish", "fix", "follow", "forward", "guess", "happen", "hate", "help", "hope", "hurry", "ignore",
-    "imagine", "improve", "include", "install", "introduce", "invite", "join", "jump", "kick", "kill", "kiss",
-    "knock", "laugh", "learn", "like", "listen", "live", "load", "look", "love", "manage", "marry", "matter",
-    "mention", "miss", "move", "need", "notice", "offer", "open", "order", "pass", "pick", "plan", "play",
-    "prefer", "prepare", "pretend", "print", "promise", "protect", "pull", "push", "reach", "realize", "receive",
-    "refresh", "refuse", "relax", "remember", "remind", "remove", "repair", "repeat", "replace", "reply",
-    "report", "restart", "return", "save", "scroll", "search", "seem", "share", "shop", "shout", "smell", "smile",
-    "snow", "solve", "start", "stay", "stop", "study", "suggest", "support", "suppose", "talk", "tap", "taste",
-    "text", "thank", "touch", "travel", "try", "turn", "type", "update", "upload", "visit", "wait", "walk", "want",
-    "wash", "watch", "wish", "wonder", "work", "worry", "yell",
+    "accept",
+    "add",
+    "agree",
+    "allow",
+    "answer",
+    "appear",
+    "arrive",
+    "ask",
+    "attach",
+    "avoid",
+    "bake",
+    "believe",
+    "belong",
+    "borrow",
+    "bother",
+    "call",
+    "care",
+    "carry",
+    "change",
+    "chat",
+    "check",
+    "clean",
+    "click",
+    "close",
+    "collect",
+    "compare",
+    "complain",
+    "complete",
+    "confirm",
+    "connect",
+    "contain",
+    "continue",
+    "cook",
+    "copy",
+    "count",
+    "crash",
+    "create",
+    "cry",
+    "dance",
+    "decide",
+    "delete",
+    "deliver",
+    "depend",
+    "describe",
+    "deserve",
+    "destroy",
+    "die",
+    "download",
+    "drop",
+    "earn",
+    "edit",
+    "email",
+    "enjoy",
+    "enter",
+    "expect",
+    "explain",
+    "fail",
+    "fill",
+    "finish",
+    "fix",
+    "follow",
+    "forward",
+    "guess",
+    "happen",
+    "hate",
+    "help",
+    "hope",
+    "hurry",
+    "ignore",
+    "imagine",
+    "improve",
+    "include",
+    "install",
+    "introduce",
+    "invite",
+    "join",
+    "jump",
+    "kick",
+    "kill",
+    "kiss",
+    "knock",
+    "laugh",
+    "learn",
+    "like",
+    "listen",
+    "live",
+    "load",
+    "look",
+    "love",
+    "manage",
+    "marry",
+    "matter",
+    "mention",
+    "miss",
+    "move",
+    "need",
+    "notice",
+    "offer",
+    "open",
+    "order",
+    "pass",
+    "pick",
+    "plan",
+    "play",
+    "prefer",
+    "prepare",
+    "pretend",
+    "print",
+    "promise",
+    "protect",
+    "pull",
+    "push",
+    "reach",
+    "realize",
+    "receive",
+    "refresh",
+    "refuse",
+    "relax",
+    "remember",
+    "remind",
+    "remove",
+    "repair",
+    "repeat",
+    "replace",
+    "reply",
+    "report",
+    "restart",
+    "return",
+    "save",
+    "scroll",
+    "search",
+    "seem",
+    "share",
+    "shop",
+    "shout",
+    "smell",
+    "smile",
+    "snow",
+    "solve",
+    "start",
+    "stay",
+    "stop",
+    "study",
+    "suggest",
+    "support",
+    "suppose",
+    "talk",
+    "tap",
+    "taste",
+    "text",
+    "thank",
+    "touch",
+    "travel",
+    "try",
+    "turn",
+    "type",
+    "update",
+    "upload",
+    "visit",
+    "wait",
+    "walk",
+    "want",
+    "wash",
+    "watch",
+    "wish",
+    "wonder",
+    "work",
+    "worry",
+    "yell",
 ];
 
 /// Regular verbs that double their last consonant (stop, stopped).
@@ -185,7 +339,10 @@ fn third_person(base: &str) -> String {
     let vowel = |c: u8| matches!(c, b'a' | b'e' | b'i' | b'o' | b'u');
     if base.ends_with('y') && n > 1 && !vowel(b[n - 2]) {
         format!("{}ies", &base[..n - 1])
-    } else if ["s", "sh", "ch", "x", "z", "o"].iter().any(|e| base.ends_with(e)) {
+    } else if ["s", "sh", "ch", "x", "z", "o"]
+        .iter()
+        .any(|e| base.ends_with(e))
+    {
         format!("{base}es")
     } else {
         format!("{base}s")
@@ -218,15 +375,36 @@ fn tables() -> &'static Tables {
     T.get_or_init(|| {
         let mut by_base = HashMap::new();
         for &(base, past, pp) in IRREGULAR {
-            by_base.insert(base, Verb { base: base.into(), s3: third_person(base), past: past.into(), pp: pp.into() });
+            by_base.insert(
+                base,
+                Verb {
+                    base: base.into(),
+                    s3: third_person(base),
+                    past: past.into(),
+                    pp: pp.into(),
+                },
+            );
         }
         for &base in REGULAR {
             let past = regular_past(base);
-            by_base.insert(base, Verb { base: base.into(), s3: third_person(base), past: past.clone(), pp: past });
+            by_base.insert(
+                base,
+                Verb {
+                    base: base.into(),
+                    s3: third_person(base),
+                    past: past.clone(),
+                    pp: past,
+                },
+            );
         }
         let mut by_form: HashMap<String, Vec<(&'static str, Form)>> = HashMap::new();
         for (&base, v) in &by_base {
-            for (word, form) in [(&v.base, Form::Base), (&v.s3, Form::S3), (&v.past, Form::Past), (&v.pp, Form::Participle)] {
+            for (word, form) in [
+                (&v.base, Form::Base),
+                (&v.s3, Form::S3),
+                (&v.past, Form::Past),
+                (&v.pp, Form::Participle),
+            ] {
                 let e = by_form.entry(word.clone()).or_default();
                 if !e.contains(&(base, form)) {
                     e.push((base, form));
@@ -254,7 +432,11 @@ pub fn is_form(word: &str, form: Form) -> bool {
 /// also some other verb's inflected form.
 pub fn base_verb(word: &str) -> Option<&'static Verb> {
     let f = forms(word);
-    if f.is_empty() || !f.iter().all(|&(b, form)| b == word && (form == Form::Base || form == Form::Participle)) {
+    if f.is_empty()
+        || !f
+            .iter()
+            .all(|&(b, form)| b == word && (form == Form::Base || form == Form::Participle))
+    {
         return None;
     }
     lookup(word)
@@ -275,7 +457,9 @@ pub fn s3_verb(word: &str) -> Option<&'static Verb> {
 pub fn past_verb(word: &str) -> Option<&'static Verb> {
     let f = forms(word);
     let base = f.iter().find(|&&(_, form)| form == Form::Past)?.0;
-    if f.iter().any(|&(b, form)| b != base || form == Form::Base || form == Form::S3) {
+    if f.iter()
+        .any(|&(b, form)| b != base || form == Form::Base || form == Form::S3)
+    {
         return None;
     }
     lookup(base)
@@ -286,7 +470,9 @@ pub fn past_verb(word: &str) -> Option<&'static Verb> {
 pub fn wrong_participle(word: &str) -> Option<&'static Verb> {
     // rose (flower), fell, bit (a bit), lay, bore, ground, found are left
     // out on purpose; "saw" is handled with extra context by the caller.
-    const SKIP: &[&str] = &["rose", "fell", "bit", "lay", "bore", "ground", "found", "beat", "shone"];
+    const SKIP: &[&str] = &[
+        "rose", "fell", "bit", "lay", "bore", "ground", "found", "beat", "shone",
+    ];
     if SKIP.contains(&word) {
         return None;
     }
@@ -296,38 +482,144 @@ pub fn wrong_participle(word: &str) -> Option<&'static Verb> {
 
 pub const SUBJECT_PRONOUNS: &[&str] = &["i", "you", "he", "she", "it", "we", "they"];
 
-pub const INDEFINITE_SINGULAR: &[&str] =
-    &["everyone", "everybody", "someone", "somebody", "anyone", "anybody", "nobody", "everything", "something"];
+pub const INDEFINITE_SINGULAR: &[&str] = &[
+    "everyone",
+    "everybody",
+    "someone",
+    "somebody",
+    "anyone",
+    "anybody",
+    "nobody",
+    "everything",
+    "something",
+];
 
 /// Words between a subject and its verb that do not change agreement.
 pub const ADVERBS: &[&str] = &[
-    "always", "usually", "often", "sometimes", "never", "really", "also", "just", "still", "rarely", "seldom",
-    "normally", "generally", "actually", "even", "ever", "already", "recently", "finally", "not", "probably",
+    "always",
+    "usually",
+    "often",
+    "sometimes",
+    "never",
+    "really",
+    "also",
+    "just",
+    "still",
+    "rarely",
+    "seldom",
+    "normally",
+    "generally",
+    "actually",
+    "even",
+    "ever",
+    "already",
+    "recently",
+    "finally",
+    "not",
+    "probably",
     "definitely",
 ];
 
 /// Cues that a sentence is about the past or the future, making a bare
 /// verb ("she go") ambiguous between tenses.
 pub const TENSE_CUES: &[&str] = &[
-    "yesterday", "ago", "last", "earlier", "previously", "before", "once", "was", "were", "did", "had", "tomorrow",
-    "tonight", "later", "soon", "next", "will", "gonna", "someday", "eventually", "would", "used",
+    "yesterday",
+    "ago",
+    "last",
+    "earlier",
+    "previously",
+    "before",
+    "once",
+    "was",
+    "were",
+    "did",
+    "had",
+    "tomorrow",
+    "tonight",
+    "later",
+    "soon",
+    "next",
+    "will",
+    "gonna",
+    "someday",
+    "eventually",
+    "would",
+    "used",
 ];
 
 /// Cues of a habit in the present.
 #[allow(dead_code)]
-pub const HABIT_CUES: &[&str] =
-    &["every", "always", "usually", "often", "sometimes", "never", "normally", "generally", "daily", "each"];
-
-pub const NUMBER_WORDS: &[&str] = &[
-    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
-    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty",
-    "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million", "billion",
-    "trillion", "dozen", "half", "once", "twice", "first", "second", "third", "fourth", "fifth", "sixth",
-    "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "twentieth", "hundredth", "thousandth",
+pub const HABIT_CUES: &[&str] = &[
+    "every",
+    "always",
+    "usually",
+    "often",
+    "sometimes",
+    "never",
+    "normally",
+    "generally",
+    "daily",
+    "each",
 ];
 
-pub const NEGATIONS: &[&str] =
-    &["no", "not", "never", "none", "nothing", "nobody", "nowhere", "neither", "nor", "cannot"];
+pub const NUMBER_WORDS: &[&str] = &[
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+    "hundred",
+    "thousand",
+    "million",
+    "billion",
+    "trillion",
+    "dozen",
+    "half",
+    "once",
+    "twice",
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+    "tenth",
+    "eleventh",
+    "twelfth",
+    "twentieth",
+    "hundredth",
+    "thousandth",
+];
+
+pub const NEGATIONS: &[&str] = &[
+    "no", "not", "never", "none", "nothing", "nobody", "nowhere", "neither", "nor", "cannot",
+];
 
 /// Spoken without an apostrophe, these are not words; the contraction is
 /// certain. ("cant" and "wont" are real words and need context.)
@@ -374,7 +666,10 @@ pub const CONTRACTIONS: &[(&str, &str)] = &[
 ];
 
 pub fn contraction(word: &str) -> Option<&'static str> {
-    CONTRACTIONS.binary_search_by(|(k, _)| k.cmp(&word)).ok().map(|i| CONTRACTIONS[i].1)
+    CONTRACTIONS
+        .binary_search_by(|(k, _)| k.cmp(&word))
+        .ok()
+        .map(|i| CONTRACTIONS[i].1)
 }
 
 #[cfg(test)]

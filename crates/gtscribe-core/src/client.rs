@@ -103,7 +103,9 @@ impl Transcript {
     /// audio, `confidence`, `text` and `alternatives` (`text`,
     /// `confidence`); `null` for what the service did not give.
     pub fn segments_json(&self) -> String {
-        let seconds = |d: Option<Duration>| d.map_or("null".to_owned(), |d| format!("{:.2}", d.as_secs_f64()));
+        let seconds = |d: Option<Duration>| {
+            d.map_or("null".to_owned(), |d| format!("{:.2}", d.as_secs_f64()))
+        };
         let number = |c: Option<f32>| c.map_or("null".to_owned(), |c| format!("{c:.3}"));
         let items: Vec<String> = self
             .segments
@@ -134,7 +136,8 @@ impl Transcript {
         format!(
             "{{\"text\": {}, \"confidence\": {}, \"channel\": \"{}\", \"segments\": {}}}",
             json_string(&self.text),
-            self.confidence().map_or("null".to_owned(), |c| format!("{c:.3}")),
+            self.confidence()
+                .map_or("null".to_owned(), |c| format!("{c:.3}")),
             self.channel.as_str(),
             self.segments_json()
         )
@@ -205,17 +208,25 @@ struct Heard {
 
 impl Heard {
     fn new() -> Self {
-        Heard { since: Instant::now(), last_ms: std::sync::atomic::AtomicU64::new(u64::MAX) }
+        Heard {
+            since: Instant::now(),
+            last_ms: std::sync::atomic::AtomicU64::new(u64::MAX),
+        }
     }
 
     fn now(&self) {
-        self.last_ms.store(self.since.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+        self.last_ms.store(
+            self.since.elapsed().as_millis() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
 
     /// Did anything arrive within the last `window`?
     fn within(&self, window: Duration) -> bool {
         let last = self.last_ms.load(std::sync::atomic::Ordering::Relaxed);
-        last != u64::MAX && (self.since.elapsed().as_millis() as u64).saturating_sub(last) < window.as_millis() as u64
+        last != u64::MAX
+            && (self.since.elapsed().as_millis() as u64).saturating_sub(last)
+                < window.as_millis() as u64
     }
 }
 
@@ -225,7 +236,16 @@ impl<R: Read> Read for Tee<'_, R> {
         if let (Some(heard), true) = (self.heard, n > 0) {
             heard.now();
         }
-        with_capture(self.capture, |c| Capture::push(if self.down { &mut c.down_response } else { &mut c.up_response }, &buf[..n]));
+        with_capture(self.capture, |c| {
+            Capture::push(
+                if self.down {
+                    &mut c.down_response
+                } else {
+                    &mut c.up_response
+                },
+                &buf[..n],
+            )
+        });
         Ok(n)
     }
 }
@@ -238,8 +258,12 @@ fn decode(src: &mut dyn Read, opts: &Options, emitter: &Emitter<'_>) -> Result<D
     let mut decoder = wire::ResultDecoder::new();
     decoder.settled_words = opts.settled_words.clone();
     decoder.audio_micros = opts.audio_micros.clone();
+    decoder.lead_micros = lead_samples(opts) as u64 * 1_000_000 / 16_000;
     let r = wire::read_results_into(src, &mut decoder, &mut |t| emitter.emit(t));
-    with_capture(capture, |c| c.unused_fields.extend(decoder.unused_fields.iter().copied()));
+    with_capture(capture, |c| {
+        c.unused_fields
+            .extend(decoder.unused_fields.iter().copied())
+    });
     r.map(|text| (text, std::mem::take(&mut decoder.segments)))
 }
 
@@ -272,6 +296,12 @@ pub struct Options {
     /// the last word; see docs/accuracy.md for the measurements behind the
     /// default. Nothing is added when no audio was sent. Zero disables.
     pub trailing_silence: Duration,
+    /// Silence sent before the first audio. A session whose audio begins
+    /// in the middle of speech tends to leave out its first words; with
+    /// silence in front it does not (docs/accuracy.md has the
+    /// measurements). It goes out at once and is not counted in any
+    /// position or time. Zero disables.
+    pub leading_silence: Duration,
     /// When set, it holds, each time the partial callback runs, how many
     /// words at the start of that partial the service marks as settled
     /// (they rarely change again; the words after them often do). An
@@ -315,6 +345,7 @@ impl Default for Options {
             retries: 2,
             down_ready_timeout: Duration::from_secs(5),
             trailing_silence: Duration::from_millis(500),
+            leading_silence: Duration::ZERO,
             settled_words: None,
             audio_micros: None,
             continue_after: Some(Duration::from_secs(240)),
@@ -341,7 +372,14 @@ fn hex(b: &[u8]) -> String {
 /// A dashed, lowercase UUID v4 string.
 pub fn new_request_id() -> Result<String> {
     let h = hex(&uuid_v4()?);
-    Ok(format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]))
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..]
+    ))
 }
 
 // ------------------------------------------------------------ PCM sources
@@ -511,20 +549,50 @@ fn download(
     state: &std::sync::atomic::AtomicU8,
     heard: &Heard,
 ) -> Result<Decoded> {
-    let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
+    let t = Timeouts {
+        connect: opts.connect_timeout,
+        read: opts.read_timeout,
+    };
     let mut conn = Conn::open(&opts.endpoint, &opts.proxy, control, &t)?;
-    with_capture(&opts.capture, |c| (c.down_tls_resumed, c.down_preconnected) = (conn.resumed, conn.preconnected));
-    conn.send(request_head(&opts.profile.down_path, pair, &opts.endpoint.host, "Content-Length: 0").as_bytes())?;
+    with_capture(&opts.capture, |c| {
+        (c.down_tls_resumed, c.down_preconnected) = (conn.resumed, conn.preconnected)
+    });
+    conn.send(
+        request_head(
+            &opts.profile.down_path,
+            pair,
+            &opts.endpoint.host,
+            "Content-Length: 0",
+        )
+        .as_bytes(),
+    )?;
     // Signal after sending the empty request, before waiting for a response.
     let _ = sent.send(());
     drop(sent);
     let head = conn.read_head()?;
     with_capture(&opts.capture, |c| c.down_status = Some(head.status));
     if head.status != 200 {
-        return Err(Error::Http { route: "down", status: head.status });
+        return Err(Error::Http {
+            route: "down",
+            status: head.status,
+        });
     }
     state.store(DOWN_READY, std::sync::atomic::Ordering::SeqCst);
-    decode(&mut Tee { inner: conn.body(&head), capture: &opts.capture, down: true, heard: Some(heard) }, opts, emitter)
+    decode(
+        &mut Tee {
+            inner: conn.body(&head),
+            capture: &opts.capture,
+            down: true,
+            heard: Some(heard),
+        },
+        opts,
+        emitter,
+    )
+}
+
+/// Samples of silence sent before the first audio.
+fn lead_samples(opts: &Options) -> usize {
+    ((opts.leading_silence.as_secs_f64() * 16_000.0).round() as usize).min(16_000 * 5)
 }
 
 /// `replayed` bytes are audio being re-sent after a retry: they go out at
@@ -546,7 +614,8 @@ fn upload(
     let mut sent: u64 = 0;
     let pace = |sent: u64| -> Result<()> {
         if paced && sent > replayed {
-            let due = start + Duration::from_micros((sent - replayed) * 1_000_000 / BYTES_PER_SECOND);
+            let due =
+                start + Duration::from_micros((sent - replayed) * 1_000_000 / BYTES_PER_SECOND);
             control.wait(due.saturating_duration_since(Instant::now()))?;
         }
         Ok(())
@@ -564,6 +633,16 @@ fn upload(
             let now = Instant::now();
             first_audio = Some(now);
             with_capture(capture, |c| c.audio_started = Some(now));
+            // Silence in front of the first audio, at once.
+            let mut left = lead_samples(opts) * 2;
+            let quiet = [0u8; CHUNK_BYTES];
+            while left > 0 {
+                let n = left.min(CHUNK_BYTES);
+                left -= n;
+                wire::audio_frame_into(&mut frame, &quiet[..n])?;
+                with_capture(capture, |c| Capture::push(&mut c.up_request, &frame));
+                conn.send_chunk(&frame)?;
+            }
         }
         wire::audio_frame_into(&mut frame, &pcm)?;
         with_capture(capture, |c| Capture::push(&mut c.up_request, &frame));
@@ -576,7 +655,10 @@ fn upload(
     // not lost. It goes out at once, also in a paced session: it stands for
     // nothing the speaker has to wait for.
     if first_audio.is_some() {
-        let silence = opts.profile.trailing_silence.unwrap_or(opts.trailing_silence);
+        let silence = opts
+            .profile
+            .trailing_silence
+            .unwrap_or(opts.trailing_silence);
         let mut left = ((silence.as_secs_f64() * 16_000.0).round() as usize).min(16_000 * 30) * 2;
         let quiet = [0u8; CHUNK_BYTES];
         while left > 0 {
@@ -607,7 +689,10 @@ enum Failed {
 fn dropped(e: &Error) -> bool {
     match e {
         // A server-side failure at the end of a session that produced nothing.
-        Error::Http { route: "up", status } => (500..600).contains(status),
+        Error::Http {
+            route: "up",
+            status,
+        } => (500..600).contains(status),
         // No connection was made, e.g. while a phone changes networks.
         Error::Io(e) if crate::error::connect_failed(e) => true,
         Error::Io(e) => matches!(
@@ -618,7 +703,9 @@ fn dropped(e: &Error) -> bool {
                 | io::ErrorKind::UnexpectedEof
         ),
         Error::Protocol(m) => {
-            m.contains("connection closed before HTTP response") || m.contains("EOF before completion") || m.contains(LOST)
+            m.contains("connection closed before HTTP response")
+                || m.contains("EOF before completion")
+                || m.contains(LOST)
         }
         _ => false,
     }
@@ -633,7 +720,12 @@ fn profile_rejected(e: &Error) -> bool {
     }
 }
 
-fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<dyn FnMut(&str) + Send + '_>) -> Result<Transcript> {
+fn run(
+    source: &mut dyn PcmSource,
+    paced: bool,
+    opts: &Options,
+    on_partial: Box<dyn FnMut(&str) + Send + '_>,
+) -> Result<Transcript> {
     if opts.timeout.is_some_and(|t| t.is_zero()) {
         return Err(Error::protocol("timeout must be positive"));
     }
@@ -648,7 +740,11 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
     let result = loop {
         let replayed = replay.bytes as u64;
         replay.next = 0;
-        let mut src = ReplaySource { inner: source, replay: &mut replay, emitter: &emitter };
+        let mut src = ReplaySource {
+            inner: source,
+            replay: &mut replay,
+            emitter: &emitter,
+        };
         let active = fallback.as_ref().unwrap_or(opts);
         let outcome = attempt_once(&mut src, paced, replayed, active, &control, &emitter, first);
         first = false;
@@ -661,11 +757,19 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
                 }
                 // Starting over is safe only if the app has seen nothing yet
                 // and every byte sent so far can be sent again.
-                let replayable = !emitter.emitted() && !replay.overflowed && control.check().is_ok();
-                let note = |e: &Error| with_capture(&opts.capture, |c| c.retried_after.push(format!("{}: {e}", e.drift_class())));
+                let replayable =
+                    !emitter.emitted() && !replay.overflowed && control.check().is_ok();
+                let note = |e: &Error| {
+                    with_capture(&opts.capture, |c| {
+                        c.retried_after.push(format!("{}: {e}", e.drift_class()))
+                    })
+                };
                 if replayable && profile < opts.fallback_profiles.len() && profile_rejected(&e) {
                     note(&e);
-                    fallback = Some(Options { profile: opts.fallback_profiles[profile].clone(), ..opts.clone() });
+                    fallback = Some(Options {
+                        profile: opts.fallback_profiles[profile].clone(),
+                        ..opts.clone()
+                    });
                     profile += 1;
                     attempt = 0;
                     continue;
@@ -676,7 +780,11 @@ fn run(source: &mut dyn PcmSource, paced: bool, opts: &Options, on_partial: Box<
                 note(&e);
                 attempt += 1;
                 // A failed connect gets longer for the network to settle.
-                let pause = if matches!(&e, Error::Io(io) if crate::error::connect_failed(io)) { 500 } else { 100 };
+                let pause = if matches!(&e, Error::Io(io) if crate::error::connect_failed(io)) {
+                    500
+                } else {
+                    100
+                };
                 if let Err(e) = control.wait(Duration::from_millis(pause * u64::from(attempt))) {
                     break Err(e);
                 }
@@ -699,9 +807,16 @@ fn attempt_once(
     let pair = hex(&uuid_v4().map_err(Failed::Local)?);
     // Each attempt records from scratch; only the count carries over.
     with_capture(&opts.capture, |c| {
-        *c = Capture { attempts: c.attempts + 1, retried_after: std::mem::take(&mut c.retried_after), ..Capture::default() };
+        *c = Capture {
+            attempts: c.attempts + 1,
+            retried_after: std::mem::take(&mut c.retried_after),
+            ..Capture::default()
+        };
     });
-    let t = Timeouts { connect: opts.connect_timeout, read: opts.read_timeout };
+    let t = Timeouts {
+        connect: opts.connect_timeout,
+        read: opts.read_timeout,
+    };
     // Cancel and deadline always win over whatever low-level error they caused.
     let remote = |e: Error| match control.aborted() {
         Some(a) => Failed::Local(a),
@@ -723,8 +838,12 @@ fn attempt_once(
                 if let Err(e) = &r {
                     // An HTTP error on /down still lets the result arrive on
                     // /up; a dropped connection does not.
-                    let lost = dropped(e) && down_state.load(std::sync::atomic::Ordering::SeqCst) == DOWN_PENDING;
-                    down_state.store(if lost { DOWN_DROPPED } else { DOWN_FAILED }, std::sync::atomic::Ordering::SeqCst);
+                    let lost = dropped(e)
+                        && down_state.load(std::sync::atomic::Ordering::SeqCst) == DOWN_PENDING;
+                    down_state.store(
+                        if lost { DOWN_DROPPED } else { DOWN_FAILED },
+                        std::sync::atomic::Ordering::SeqCst,
+                    );
                 }
                 let _ = result_tx.send(r.map_err(|e| e.on_route("down")));
             });
@@ -734,9 +853,15 @@ fn attempt_once(
                 return None;
             }
             match down_state.load(std::sync::atomic::Ordering::SeqCst) {
-                DOWN_DROPPED => Some(Error::protocol(format!("{LOST}: /down was closed before answering"))),
-                DOWN_PENDING if first_audio.is_some_and(|t| t.elapsed() > opts.down_ready_timeout) => {
-                    Some(Error::protocol(format!("{LOST}: no answer on /down after audio started")))
+                DOWN_DROPPED => Some(Error::protocol(format!(
+                    "{LOST}: /down was closed before answering"
+                ))),
+                DOWN_PENDING
+                    if first_audio.is_some_and(|t| t.elapsed() > opts.down_ready_timeout) =>
+                {
+                    Some(Error::protocol(format!(
+                        "{LOST}: no answer on /down after audio started"
+                    )))
                 }
                 _ => None,
             }
@@ -761,7 +886,9 @@ fn attempt_once(
                     Err(RecvTimeoutError::Timeout) => {
                         control.check().map_err(Failed::Local)?;
                         if started.elapsed() >= opts.startup_timeout {
-                            return Err(remote(Error::Timeout("download request startup exceeded its limit".into())));
+                            return Err(remote(Error::Timeout(
+                                "download request startup exceeded its limit".into(),
+                            )));
                         }
                     }
                     // The download thread failed before its request was sent.
@@ -782,18 +909,42 @@ fn attempt_once(
                 Ok(c) => c.map_err(up)?,
                 Err(_) => return Err(up(Error::protocol("upload connection thread ended"))),
             };
-            with_capture(&opts.capture, |c| (c.up_tls_resumed, c.up_preconnected) = (conn.resumed, conn.preconnected));
-            conn.send(request_head(&opts.profile.up_path, &pair, &opts.endpoint.host, "Transfer-Encoding: chunked").as_bytes()).map_err(up)?;
+            with_capture(&opts.capture, |c| {
+                (c.up_tls_resumed, c.up_preconnected) = (conn.resumed, conn.preconnected)
+            });
+            conn.send(
+                request_head(
+                    &opts.profile.up_path,
+                    &pair,
+                    &opts.endpoint.host,
+                    "Transfer-Encoding: chunked",
+                )
+                .as_bytes(),
+            )
+            .map_err(up)?;
             let mut source_failed = false;
-            let mut tracked = Tracked { inner: source, failed: &mut source_failed };
-            let uploaded = upload(&mut conn, &mut tracked, paced, replayed, control, opts, &session_lost);
+            let mut tracked = Tracked {
+                inner: source,
+                failed: &mut source_failed,
+            };
+            let uploaded = upload(
+                &mut conn,
+                &mut tracked,
+                paced,
+                replayed,
+                control,
+                opts,
+                &session_lost,
+            );
             // The answer on /up comes only once the service has worked through
             // all the audio. For a long recording sent faster than it was
             // spoken that takes longer than the read timeout, while results
             // keep arriving on /down: as long as they do, keep waiting.
             let still_working = |e: &io::Error| {
-                matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
-                    && heard.within(opts.read_timeout)
+                matches!(
+                    e.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) && heard.within(opts.read_timeout)
                     && control.check().is_ok()
             };
             let head = match uploaded {
@@ -817,7 +968,10 @@ fn attempt_once(
             };
             with_capture(&opts.capture, |c| c.up_status = Some(head.status));
             if head.status != 200 {
-                return Err(remote(Error::Http { route: "up", status: head.status }));
+                return Err(remote(Error::Http {
+                    route: "up",
+                    status: head.status,
+                }));
             }
             let mut body = conn.body(&head);
             let mut first_byte = [0u8; 1];
@@ -829,11 +983,23 @@ fn attempt_once(
                 }
             };
             if n == 1 {
-                with_capture(&opts.capture, |c| Capture::push(&mut c.up_response, &first_byte));
-                let mut src = io::Cursor::new(first_byte).chain(Tee { inner: body, capture: &opts.capture, down: false, heard: None });
+                with_capture(&opts.capture, |c| {
+                    Capture::push(&mut c.up_response, &first_byte)
+                });
+                let mut src = io::Cursor::new(first_byte).chain(Tee {
+                    inner: body,
+                    capture: &opts.capture,
+                    down: false,
+                    heard: None,
+                });
                 let (text, segments) = decode(&mut src, opts, emitter).map_err(up)?;
                 control.check().map_err(Failed::Local)?;
-                return Ok(Transcript { text, channel: Channel::Up, profile: 0, segments });
+                return Ok(Transcript {
+                    text,
+                    channel: Channel::Up,
+                    profile: 0,
+                    segments,
+                });
             }
             let waiting = Instant::now();
             loop {
@@ -841,16 +1007,25 @@ fn attempt_once(
                     Ok(r) => {
                         let (text, segments) = r.map_err(remote)?;
                         control.check().map_err(Failed::Local)?;
-                        return Ok(Transcript { text, channel: Channel::Down, profile: 0, segments });
+                        return Ok(Transcript {
+                            text,
+                            channel: Channel::Down,
+                            profile: 0,
+                            segments,
+                        });
                     }
                     Err(RecvTimeoutError::Timeout) => {
                         control.check().map_err(Failed::Local)?;
                         if waiting.elapsed() >= opts.completion_timeout {
-                            return Err(remote(Error::Timeout("download completion exceeded its limit".into())));
+                            return Err(remote(Error::Timeout(
+                                "download completion exceeded its limit".into(),
+                            )));
                         }
                     }
                     Err(RecvTimeoutError::Disconnected) => {
-                        return Err(remote(Error::protocol("download thread ended without a result")));
+                        return Err(remote(Error::protocol(
+                            "download thread ended without a result",
+                        )));
                     }
                 }
             }
@@ -886,7 +1061,10 @@ impl PcmSource for Tracked<'_> {
 /// calling this is never required and never makes a session fail. Blocks
 /// until both connections are open (bounded by `connect_timeout`).
 pub fn preconnect(options: &Options) -> Result<()> {
-    let t = Timeouts { connect: options.connect_timeout, read: options.read_timeout };
+    let t = Timeouts {
+        connect: options.connect_timeout,
+        read: options.read_timeout,
+    };
     crate::http::preconnect_with(&options.endpoint, &options.proxy, &t)
 }
 
@@ -900,8 +1078,18 @@ pub fn preconnect(options: &Options) -> Result<()> {
 /// Cancellation and the deadline interrupt network waits and paced sleeps,
 /// but cannot interrupt a `source.read()` that never returns; for live audio
 /// prefer [`StreamingSession`].
-pub fn recognize<R: Read>(source: R, paced: bool, options: &Options, on_partial: impl FnMut(&str) + Send) -> Result<Transcript> {
-    run(&mut ReaderSource(source), paced, options, Box::new(on_partial))
+pub fn recognize<R: Read>(
+    source: R,
+    paced: bool,
+    options: &Options,
+    on_partial: impl FnMut(&str) + Send,
+) -> Result<Transcript> {
+    run(
+        &mut ReaderSource(source),
+        paced,
+        options,
+        Box::new(on_partial),
+    )
 }
 
 /// Push-style session for live audio: write PCM as it is captured, then
@@ -967,7 +1155,12 @@ struct Parts {
 
 impl Parts {
     fn before(&self) -> String {
-        self.texts.iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" ")
+        self.texts
+            .iter()
+            .filter(|t| !t.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
 
@@ -985,14 +1178,32 @@ const CONTINUE_WITHOUT_PAUSE: Duration = Duration::from_secs(45);
 /// A pause at least this long is a place to continue in a new session.
 const CONTINUE_AT_PAUSE: Duration = Duration::from_millis(250);
 
+/// For the first while after a session is due, only a pause this long
+/// will do: a short one is often in the middle of a phrase, and a session
+/// that begins with the end of a phrase tends to leave those words out
+/// (seen live: "... what you can do for | your country", cut at a pause of
+/// a quarter of a second, lost "your country").
+const CONTINUE_AT_LONG_PAUSE: Duration = Duration::from_millis(700);
+const LONG_PAUSE_ONLY_FOR: Duration = Duration::from_secs(20);
+
 /// At most this much audio is kept for a lost upstream session's successor.
 const UNREACHED_MAX: usize = 30 * 32_000;
 
-type Part = (SyncSender<Vec<u8>>, Receiver<Result<Transcript>>, std::sync::Arc<std::sync::atomic::AtomicU64>);
+/// Silence in front of the audio of every upstream session after the first.
+const LEAD_INTO_NEXT_PART: Duration = Duration::from_millis(500);
+
+type Part = (
+    SyncSender<Vec<u8>>,
+    Receiver<Result<Transcript>>,
+    std::sync::Arc<std::sync::atomic::AtomicU64>,
+);
 
 impl StreamingSession {
     /// Open both connections and start streaming in a background thread.
-    pub fn start(mut options: Options, on_partial: impl FnMut(&str) + Send + 'static) -> Result<Self> {
+    pub fn start(
+        mut options: Options,
+        on_partial: impl FnMut(&str) + Send + 'static,
+    ) -> Result<Self> {
         let cancel = options.cancel.clone();
         let deadline = options.timeout.map(|t| Instant::now() + t);
         let shared = std::sync::Arc::new(Whole {
@@ -1025,12 +1236,22 @@ impl StreamingSession {
     /// Start one upstream session. Its partial results reach the caller
     /// with the text of the earlier parts in front, and its counts of
     /// settled words and of audio covered are added to theirs.
-    fn part(options: &Options, shared: &std::sync::Arc<Whole>, deadline: Option<Instant>, index: usize) -> Result<Part> {
+    fn part(
+        options: &Options,
+        shared: &std::sync::Arc<Whole>,
+        deadline: Option<Instant>,
+        index: usize,
+    ) -> Result<Part> {
         use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
         let (tx, rx) = mpsc::sync_channel(QUEUE_CHUNKS);
         let mut options = options.clone();
         // Whatever is left of the caller's deadline.
         options.timeout = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+        // A part that takes over from another begins in the middle of
+        // things: silence in front keeps its first words from being left out.
+        if index > 0 {
+            options.leading_silence = options.leading_silence.max(LEAD_INTO_NEXT_PART);
+        }
         let settled = std::sync::Arc::new(AtomicUsize::new(0));
         let reach = std::sync::Arc::new(AtomicU64::new(0));
         options.settled_words = Some(settled.clone());
@@ -1050,15 +1271,25 @@ impl StreamingSession {
                     state.current = partial.to_owned();
                 }
                 let before = state.before();
-                let partial = if superseded { state.current.clone() } else { partial.to_owned() };
+                let partial = if superseded {
+                    state.current.clone()
+                } else {
+                    partial.to_owned()
+                };
                 let partial = partial.as_str();
                 if superseded {
                     // Counts belong to the newest part; leave them.
                 } else if let Some(out) = &shared.settled {
-                    out.store(before.split_whitespace().count() + settled.load(Ordering::SeqCst), Ordering::SeqCst);
+                    out.store(
+                        before.split_whitespace().count() + settled.load(Ordering::SeqCst),
+                        Ordering::SeqCst,
+                    );
                 }
                 if let (false, Some(out)) = (superseded, &shared.reach) {
-                    out.store(state.micros_before + reach.load(Ordering::SeqCst), Ordering::SeqCst);
+                    out.store(
+                        state.micros_before + reach.load(Ordering::SeqCst),
+                        Ordering::SeqCst,
+                    );
                 }
                 match (before.is_empty(), partial.is_empty()) {
                     (true, _) => partial.to_owned(),
@@ -1072,7 +1303,11 @@ impl StreamingSession {
         std::thread::Builder::new()
             .name("gtscribe-session".into())
             .spawn(move || {
-                let mut src = ChannelSource { rx, pending: Vec::new(), closed: false };
+                let mut src = ChannelSource {
+                    rx,
+                    pending: Vec::new(),
+                    closed: false,
+                };
                 let _ = done_tx.send(run(&mut src, false, &options, Box::new(on_partial)));
             })
             .map_err(Error::Io)?;
@@ -1082,22 +1317,38 @@ impl StreamingSession {
     /// Before audio is queued: is it time to continue in a new upstream
     /// session, and is this a good place?
     fn continue_if_due(&mut self, pcm: &[u8]) {
-        let Some(after) = self.options.continue_after else { return };
-        let paused = self.pauses.push(pcm).iter().any(|p| p.length >= CONTINUE_AT_PAUSE);
+        let Some(after) = self.options.continue_after else {
+            return;
+        };
         let age = self.part_started.elapsed();
+        let needed = if age < after + LONG_PAUSE_ONLY_FOR {
+            CONTINUE_AT_LONG_PAUSE
+        } else {
+            CONTINUE_AT_PAUSE
+        };
+        let paused = self.pauses.push(pcm).iter().any(|p| p.length >= needed);
         // Have the connections for the next part open in good time.
         if !self.preconnected && age + Duration::from_secs(8) >= after {
             self.preconnected = true;
             let options = self.options.clone();
-            let _ = std::thread::Builder::new().name("gtscribe-preconnect".into()).spawn(move || {
-                let _ = preconnect(&options);
-            });
+            let _ = std::thread::Builder::new()
+                .name("gtscribe-preconnect".into())
+                .spawn(move || {
+                    let _ = preconnect(&options);
+                });
         }
         if age < after || !(paused || age >= after + CONTINUE_WITHOUT_PAUSE) || self.tx.is_none() {
             return;
         }
         // If the new part cannot be started, the old one simply goes on.
-        let Ok((tx, done, reach)) = Self::part(&self.options, &self.shared, self.deadline, self.earlier.len() + 1) else { return };
+        let Ok((tx, done, reach)) = Self::part(
+            &self.options,
+            &self.shared,
+            self.deadline,
+            self.earlier.len() + 1,
+        ) else {
+            return;
+        };
         let offset = {
             let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
             let offset = state.micros_before as f64 / 1e6;
@@ -1112,7 +1363,11 @@ impl StreamingSession {
         // itself and its result is collected later.
         self.tx = Some(tx);
         let old = self.worker.replace(done);
-        self.earlier.push(Earlier { worker: old, result: None, offset });
+        self.earlier.push(Earlier {
+            worker: old,
+            result: None,
+            offset,
+        });
         self.part_started = Instant::now();
         self.preconnected = false;
         self.part_reach = reach;
@@ -1126,8 +1381,14 @@ impl StreamingSession {
             return;
         }
         self.unreached.extend_from_slice(pcm);
+        self.trim();
+    }
+
+    fn trim(&mut self) {
         let covered = (self.part_reach.load(std::sync::atomic::Ordering::SeqCst) * 32 / 1000) & !1;
-        let mut drop = covered.saturating_sub(self.unreached_from).min(self.unreached.len() as u64) as usize;
+        let mut drop = covered
+            .saturating_sub(self.unreached_from)
+            .min(self.unreached.len() as u64) as usize;
         drop = drop.max(self.unreached.len().saturating_sub(UNREACHED_MAX)) & !1;
         if drop > 0 {
             self.unreached.drain(..drop);
@@ -1150,9 +1411,15 @@ impl StreamingSession {
         {
             return Err(error);
         }
-        let Ok((tx, done, reach)) = Self::part(&self.options, &self.shared, self.deadline, self.earlier.len() + 1) else {
+        let Ok((tx, done, reach)) = Self::part(
+            &self.options,
+            &self.shared,
+            self.deadline,
+            self.earlier.len() + 1,
+        ) else {
             return Err(error);
         };
+        self.trim();
         let offset = {
             let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
             let offset = state.micros_before as f64 / 1e6;
@@ -1161,7 +1428,11 @@ impl StreamingSession {
             state.micros_before = (self.written - self.unreached.len() as u64) * 1_000_000 / 32_000;
             offset
         };
-        self.earlier.push(Earlier { worker: None, result: None, offset });
+        self.earlier.push(Earlier {
+            worker: None,
+            result: None,
+            offset,
+        });
         for piece in self.unreached.chunks(3200) {
             if tx.send(piece.to_vec()).is_err() {
                 return Err(error);
@@ -1187,7 +1458,9 @@ impl StreamingSession {
                         return Err(Error::Cancelled);
                     }
                     if self.deadline.is_some_and(|d| Instant::now() >= d) {
-                        return Err(Error::Timeout("recognition session deadline exceeded".into()));
+                        return Err(Error::Timeout(
+                            "recognition session deadline exceeded".into(),
+                        ));
                     }
                     match worker.recv_timeout(POLL) {
                         Ok(r) => break Some(r),
@@ -1226,7 +1499,11 @@ impl StreamingSession {
         let state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
         let mut texts: Vec<&str> = state.texts.iter().map(String::as_str).collect();
         texts.push(&last.text);
-        let text = texts.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
+        let text = texts
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
         let mut segments = Vec::new();
         let shifted = |segments: &mut Vec<wire::Segment>, part: &Transcript, offset: f64| {
             for s in &part.segments {
@@ -1242,20 +1519,29 @@ impl StreamingSession {
             }
         }
         shifted(&mut segments, &last, state.micros_before as f64 / 1e6);
-        Transcript { text, channel: last.channel, profile: last.profile, segments }
+        Transcript {
+            text,
+            channel: last.channel,
+            profile: last.profile,
+            segments,
+        }
     }
 
     /// The session thread's result. After a cancel or the deadline, waits at
     /// most [`ABORT_GRACE`] for the thread to stop, then reports the abort
     /// without it.
     fn result(&mut self) -> Result<Transcript> {
-        let Some(done) = self.worker.take() else { return Err(Error::protocol("session already ended")) };
+        let Some(done) = self.worker.take() else {
+            return Err(Error::protocol("session already ended"));
+        };
         let lost = || Error::protocol("session thread panicked");
         loop {
             let abort = if self.cancel.is_cancelled() {
                 Some(Error::Cancelled)
             } else if self.deadline.is_some_and(|d| Instant::now() >= d) {
-                Some(Error::Timeout("recognition session deadline exceeded".into()))
+                Some(Error::Timeout(
+                    "recognition session deadline exceeded".into(),
+                ))
             } else {
                 None
             };
@@ -1317,7 +1603,9 @@ impl StreamingSession {
         self.keep(pcm);
         let mut item = pcm.to_vec();
         loop {
-            let Some(tx) = &self.tx else { return Err(Error::protocol("session already ended")) };
+            let Some(tx) = &self.tx else {
+                return Err(Error::protocol("session already ended"));
+            };
             match tx.try_send(item) {
                 Ok(()) => return Ok(()),
                 Err(TrySendError::Disconnected(_)) => {
@@ -1327,7 +1615,9 @@ impl StreamingSession {
                     return self.recover(lost);
                 }
                 Err(TrySendError::Full(back)) => {
-                    if self.cancel.is_cancelled() || self.deadline.is_some_and(|d| Instant::now() >= d) {
+                    if self.cancel.is_cancelled()
+                        || self.deadline.is_some_and(|d| Instant::now() >= d)
+                    {
                         return Err(self.ended());
                     }
                     item = back;
@@ -1352,7 +1642,9 @@ impl StreamingSession {
         let before = (self.part_started, self.earlier.len());
         self.continue_if_due(pcm);
         let continued = before.1 != self.earlier.len();
-        let Some(tx) = &self.tx else { return Err(Error::protocol("session already ended")) };
+        let Some(tx) = &self.tx else {
+            return Err(Error::protocol("session already ended"));
+        };
         match tx.try_send(pcm.to_vec()) {
             Ok(()) => {
                 self.listen(pcm);
@@ -1420,13 +1712,28 @@ mod tests {
     fn a_connection_that_cannot_be_made_is_retried_on_every_platform() {
         // Refused, unreachable, timed out or no such host: whatever the kind,
         // and after the route is added to the message.
-        for kind in [io::ErrorKind::ConnectionRefused, io::ErrorKind::TimedOut, io::ErrorKind::NotFound, io::ErrorKind::Other] {
-            let e = Error::Io(ConnectFailed::io("example.com", 443, &io::Error::new(kind, "x")));
+        for kind in [
+            io::ErrorKind::ConnectionRefused,
+            io::ErrorKind::TimedOut,
+            io::ErrorKind::NotFound,
+            io::ErrorKind::Other,
+        ] {
+            let e = Error::Io(ConnectFailed::io(
+                "example.com",
+                443,
+                &io::Error::new(kind, "x"),
+            ));
             assert!(dropped(&e), "{e:?}");
             assert!(dropped(&e.on_route("up")), "{kind:?}");
         }
         // Other errors of the same kinds are not connect failures.
-        assert!(!dropped(&Error::Io(io::Error::new(io::ErrorKind::TimedOut, "read"))));
-        assert!(!dropped(&Error::Io(io::Error::new(io::ErrorKind::NotFound, "file"))));
+        assert!(!dropped(&Error::Io(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "read"
+        ))));
+        assert!(!dropped(&Error::Io(io::Error::new(
+            io::ErrorKind::NotFound,
+            "file"
+        ))));
     }
 }

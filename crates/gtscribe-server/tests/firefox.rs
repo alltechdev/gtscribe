@@ -27,7 +27,12 @@ struct Driver {
 impl Drop for Driver {
     fn drop(&mut self) {
         if !self.session.is_empty() {
-            let _ = request(self.port, "DELETE", &format!("/session/{}", self.session), None);
+            let _ = request(
+                self.port,
+                "DELETE",
+                &format!("/session/{}", self.session),
+                None,
+            );
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -35,9 +40,16 @@ impl Drop for Driver {
 }
 
 /// One HTTP request to geckodriver; the JSON it answers with.
-fn request(port: u16, method: &str, path: &str, body: Option<&serde_json::Value>) -> Result<serde_json::Value, String> {
+fn request(
+    port: u16,
+    method: &str,
+    path: &str,
+    body: Option<&serde_json::Value>,
+) -> Result<serde_json::Value, String> {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
-    stream.set_read_timeout(Some(Duration::from_secs(120))).map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(120)))
+        .map_err(|e| e.to_string())?;
     let body = body.map(|b| b.to_string()).unwrap_or_default();
     write!(
         stream,
@@ -51,8 +63,11 @@ fn request(port: u16, method: &str, path: &str, body: Option<&serde_json::Value>
         line.clear();
     }
     let mut answer = String::new();
-    reader.read_to_string(&mut answer).map_err(|e| e.to_string())?;
-    let json: serde_json::Value = serde_json::from_str(&answer).map_err(|e| format!("{e}: {answer}"))?;
+    reader
+        .read_to_string(&mut answer)
+        .map_err(|e| e.to_string())?;
+    let json: serde_json::Value =
+        serde_json::from_str(&answer).map_err(|e| format!("{e}: {answer}"))?;
     if json["value"]["error"].is_string() {
         return Err(json["value"].to_string());
     }
@@ -62,11 +77,22 @@ fn request(port: u16, method: &str, path: &str, body: Option<&serde_json::Value>
 impl Driver {
     fn script(&self, script: &str) -> serde_json::Value {
         let body = serde_json::json!({ "script": script, "args": [] });
-        request(self.port, "POST", &format!("/session/{}/execute/sync", self.session), Some(&body)).unwrap_or_else(|e| panic!("script failed: {e}"))
+        request(
+            self.port,
+            "POST",
+            &format!("/session/{}/execute/sync", self.session),
+            Some(&body),
+        )
+        .unwrap_or_else(|e| panic!("script failed: {e}"))
     }
 
     fn text_of(&self, id: &str) -> String {
-        self.script(&format!("return document.getElementById('{id}').textContent")).as_str().unwrap_or("").to_owned()
+        self.script(&format!(
+            "return document.getElementById('{id}').textContent"
+        ))
+        .as_str()
+        .unwrap_or("")
+        .to_owned()
     }
 
     fn wait_for(&self, id: &str, wanted: &str, limit: Duration) -> String {
@@ -76,7 +102,10 @@ impl Driver {
             if now.starts_with(wanted) {
                 return now;
             }
-            assert!(start.elapsed() < limit, "{id} is {now:?}, waited for {wanted:?}");
+            assert!(
+                start.elapsed() < limit,
+                "{id} is {now:?}, waited for {wanted:?}"
+            );
             std::thread::sleep(Duration::from_millis(200));
         }
     }
@@ -95,19 +124,38 @@ fn live_dictation_in_firefox() {
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let relay = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || serve(listener, Config { format: true, ..Config::default() }));
+    std::thread::spawn(move || {
+        serve(
+            listener,
+            Config {
+                format: true,
+                ..Config::default()
+            },
+        )
+    });
 
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let child = Command::new(&geckodriver)
         .args(["--port", &port.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .expect("start geckodriver");
-    let mut driver = Driver { child, port, session: String::new() };
+    let mut driver = Driver {
+        child,
+        port,
+        session: String::new(),
+    };
     let start = Instant::now();
     while request(port, "GET", "/status", None).is_err() {
-        assert!(start.elapsed() < Duration::from_secs(20), "geckodriver did not start");
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "geckodriver did not start"
+        );
         std::thread::sleep(Duration::from_millis(200));
     }
     let capabilities = serde_json::json!({ "capabilities": { "alwaysMatch": {
@@ -123,15 +171,31 @@ fn live_dictation_in_firefox() {
         }
     } } });
     let session = request(port, "POST", "/session", Some(&capabilities)).expect("start Firefox");
-    driver.session = session["sessionId"].as_str().expect("session id").to_owned();
-    eprintln!("browser: {} {}", session["capabilities"]["browserName"], session["capabilities"]["browserVersion"]);
+    driver.session = session["sessionId"]
+        .as_str()
+        .expect("session id")
+        .to_owned();
+    eprintln!(
+        "browser: {} {}",
+        session["capabilities"]["browserName"], session["capabilities"]["browserVersion"]
+    );
     let navigate = serde_json::json!({ "url": format!("http://127.0.0.1:{relay}/") });
-    request(port, "POST", &format!("/session/{}/url", driver.session), Some(&navigate)).expect("open the page");
+    request(
+        port,
+        "POST",
+        &format!("/session/{}/url", driver.session),
+        Some(&navigate),
+    )
+    .expect("open the page");
     driver.wait_for("status", "idle", Duration::from_secs(15));
 
     // The recording, handed to the page in pieces, and a microphone that
     // plays it.
-    let pcm = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm")).unwrap();
+    let pcm = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/public-jfk.pcm"
+    ))
+    .unwrap();
     driver.script("window.__hex = ''");
     for piece in pcm.chunks(20_000) {
         let hex: String = piece.iter().map(|b| format!("{b:02x}")).collect();
@@ -167,14 +231,26 @@ fn live_dictation_in_firefox() {
         std::thread::sleep(Duration::from_millis(250));
     }
     let player = driver.script("return [window.__player && window.__player.state, window.__player && window.__player.sampleRate, window.__fallback]");
-    eprintln!("{} distinct live updates; last: {:?}; player {player}", seen.len(), seen.last());
-    assert!(seen.len() >= 5, "expected live updates in the page, saw {seen:?} (player {player})");
+    eprintln!(
+        "{} distinct live updates; last: {:?}; player {player}",
+        seen.len(),
+        seen.last()
+    );
+    assert!(
+        seen.len() >= 5,
+        "expected live updates in the page, saw {seen:?} (player {player})"
+    );
 
     driver.script("document.getElementById('toggle').click()");
     let status = driver.wait_for("status", "done", Duration::from_secs(30));
     let text = driver.text_of("text");
     eprintln!("status {status:?}, final text in the page: {text:?}");
-    let words = |s: &str| s.to_lowercase().split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let words = |s: &str| {
+        s.to_lowercase()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(words(&text), words(EXPECTED));
     // The AudioWorklet path, not the fallback.
     assert_eq!(player[2].as_u64(), Some(0), "capture path");

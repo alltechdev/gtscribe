@@ -23,7 +23,10 @@ pub fn auto_format_timed(raw: &str, pauses: &[f32]) -> String {
         return plain;
     }
     let punctuated = model().punctuate_timed(raw, Some(pauses));
-    let formatted = fix_capitals(&interjection_commas(&gtscribe_text::format(&punctuated, gtscribe_text::Format::default())));
+    let formatted = fix_capitals(&interjection_commas(&gtscribe_text::format(
+        &punctuated,
+        gtscribe_text::Format::default(),
+    )));
     if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
         formatted
     } else {
@@ -37,7 +40,9 @@ pub fn auto_format_timed(raw: &str, pauses: &[f32]) -> String {
 /// (`3.50`, `3,000`, `6:00`) is part of the number.
 fn left_alone(raw: &str) -> bool {
     let b = raw.as_bytes();
-    let in_number = |i: usize| i > 0 && b[i - 1].is_ascii_digit() && b.get(i + 1).is_some_and(u8::is_ascii_digit);
+    let in_number = |i: usize| {
+        i > 0 && b[i - 1].is_ascii_digit() && b.get(i + 1).is_some_and(u8::is_ascii_digit)
+    };
     let mut without_numbers = String::with_capacity(raw.len());
     for (i, c) in raw.char_indices() {
         match c {
@@ -50,10 +55,14 @@ fn left_alone(raw: &str) -> bool {
 }
 
 /// Interjections that are always set off when they open a sentence.
-const INTERJECTIONS: &[&str] = &["yeah", "nah", "ugh", "wow", "yep", "nope", "hmm", "um", "uh"];
+const INTERJECTIONS: &[&str] = &[
+    "yeah", "nah", "ugh", "wow", "yep", "nope", "hmm", "um", "uh",
+];
 /// "Hey" is set off only before these, so "hey siri set a timer" is left alone.
-const AFTER_HEY: &[&str] =
-    &["what", "what's", "how", "how's", "are", "is", "can", "do", "did", "i", "you", "where", "when", "why", "guys"];
+const AFTER_HEY: &[&str] = &[
+    "what", "what's", "how", "how's", "are", "is", "can", "do", "did", "i", "you", "where", "when",
+    "why", "guys",
+];
 
 /// "Yeah I'm leaving." becomes "Yeah, I'm leaving.": a comma after an
 /// interjection that opens a sentence and is followed by more words.
@@ -62,7 +71,9 @@ fn interjection_commas(text: &str) -> String {
     let mut sentence_start = true;
     let mut rest = text;
     while !rest.is_empty() {
-        let word_len = rest.find(|c: char| !(c.is_alphanumeric() || c == '\'')).unwrap_or(rest.len());
+        let word_len = rest
+            .find(|c: char| !(c.is_alphanumeric() || c == '\''))
+            .unwrap_or(rest.len());
         if word_len == 0 {
             let c = rest.chars().next().unwrap();
             if matches!(c, '.' | '?' | '!' | '\n') {
@@ -78,8 +89,15 @@ fn interjection_commas(text: &str) -> String {
         out.push_str(word);
         if sentence_start && tail.starts_with(' ') {
             let lower = word.to_lowercase();
-            let next = tail[1..].split(|c: char| !(c.is_alphanumeric() || c == '\'')).next().unwrap_or("").to_lowercase();
-            if !next.is_empty() && (INTERJECTIONS.contains(&lower.as_str()) || (lower == "hey" && AFTER_HEY.contains(&next.as_str()))) {
+            let next = tail[1..]
+                .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+                .next()
+                .unwrap_or("")
+                .to_lowercase();
+            if !next.is_empty()
+                && (INTERJECTIONS.contains(&lower.as_str())
+                    || (lower == "hey" && AFTER_HEY.contains(&next.as_str())))
+            {
                 out.push(',');
             }
         }
@@ -124,7 +142,9 @@ impl Packed {
         let w = word.as_bytes();
         // The block holding `word`, if any: the last one whose first word
         // is not after it.
-        let r = self.restarts.partition_point(|&pos| self.word_at(pos as usize) <= w);
+        let r = self
+            .restarts
+            .partition_point(|&pos| self.word_at(pos as usize) <= w);
         let r = match r.checked_sub(1) {
             Some(r) => r,
             None => return false,
@@ -165,7 +185,10 @@ pub fn fix_capitals(text: &str) -> String {
     let mut spans: Vec<(usize, usize, bool)> = Vec::new();
     let mut sentence_start = true;
     let mut word_start: Option<usize> = None;
-    for (i, c) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
+    for (i, c) in text
+        .char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+    {
         if c.is_alphanumeric() || c == '\'' {
             word_start.get_or_insert(i);
             continue;
@@ -283,7 +306,13 @@ impl LivePunctuator {
     /// Hold back marks on the last `hold` words instead of
     /// [`LIVE_HOLD_WORDS`] (at least 1).
     pub fn with_hold(hold: usize) -> Self {
-        LivePunctuator { words: Vec::new(), marks: Vec::new(), pauses: Vec::new(), ahead: std::collections::VecDeque::new(), hold: hold.max(1) }
+        LivePunctuator {
+            words: Vec::new(),
+            marks: Vec::new(),
+            pauses: Vec::new(),
+            ahead: std::collections::VecDeque::new(),
+            hold: hold.max(1),
+        }
     }
 
     /// The speaker paused for `seconds` and has gone on: the pause follows
@@ -346,7 +375,12 @@ impl LivePunctuator {
         let words: Vec<String> = raw.split_whitespace().map(str::to_lowercase).collect();
         // The mark after word i depends on the word after it, so it is kept
         // only while words 0..=i+1 are unchanged.
-        let same = self.words.iter().zip(&words).take_while(|(a, b)| a == b).count();
+        let same = self
+            .words
+            .iter()
+            .zip(&words)
+            .take_while(|(a, b)| a == b)
+            .count();
         self.marks.truncate(same.saturating_sub(1));
         // A pause stays with its word while the words up to it are kept.
         self.pauses.truncate(same);
@@ -355,7 +389,8 @@ impl LivePunctuator {
         if settled > self.marks.len() {
             let refs: Vec<&str> = words.iter().map(String::as_str).collect();
             let predicted = model().predict_timed(&refs, Some(&self.pauses));
-            self.marks.extend_from_slice(&predicted[self.marks.len()..settled]);
+            self.marks
+                .extend_from_slice(&predicted[self.marks.len()..settled]);
         }
         self.words = words;
         let mut out = String::with_capacity(raw.len() + 8);
@@ -371,7 +406,10 @@ impl LivePunctuator {
                 _ => {}
             }
         }
-        let formatted = fix_capitals(&interjection_commas(&gtscribe_text::format(&out, gtscribe_text::Format::default())));
+        let formatted = fix_capitals(&interjection_commas(&gtscribe_text::format(
+            &out,
+            gtscribe_text::Format::default(),
+        )));
         if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
             formatted
         } else {
@@ -391,7 +429,12 @@ impl LivePunctuator {
             self.pause(seconds);
         }
         self.ahead.clear();
-        let same = self.words.iter().zip(raw.split_whitespace()).take_while(|(a, b)| **a == b.to_lowercase()).count();
+        let same = self
+            .words
+            .iter()
+            .zip(raw.split_whitespace())
+            .take_while(|(a, b)| **a == b.to_lowercase())
+            .count();
         let pauses: Vec<f32> = self.pauses[..same].to_vec();
         self.words.clear();
         self.marks.clear();
@@ -407,27 +450,58 @@ mod tests {
 
     #[test]
     fn punctuates_plain_dictation() {
-        assert_eq!(auto_format("what time is it i think we should leave now"), "What time is it? I think we should leave now.");
+        assert_eq!(
+            auto_format("what time is it i think we should leave now"),
+            "What time is it? I think we should leave now."
+        );
         assert_eq!(auto_format(""), "");
     }
 
     #[test]
     fn grammar_is_fixed_after_punctuation() {
-        assert_eq!(auto_format_corrected("they was late and i have went home"), "They were late and I have gone home.");
-        assert_eq!(auto_format_corrected("it costs 3.50 today"), auto_format("it costs 3.50 today"));
+        assert_eq!(
+            auto_format_corrected("they was late and i have went home"),
+            "They were late and I have gone home."
+        );
+        assert_eq!(
+            auto_format_corrected("it costs 3.50 today"),
+            auto_format("it costs 3.50 today")
+        );
     }
 
     #[test]
     fn numbers_with_commas_or_colons_are_not_punctuation() {
-        assert_eq!(auto_format("it costs 3,000 dollars i think we should wait"), "It costs 3,000 dollars. I think we should wait.");
-        assert_eq!(word_signature(&auto_format("the train leaves at 6:00 do you want to come")), word_signature("the train leaves at 6:00 do you want to come"));
+        assert_eq!(
+            auto_format("it costs 3,000 dollars i think we should wait"),
+            "It costs 3,000 dollars. I think we should wait."
+        );
+        assert_eq!(
+            word_signature(&auto_format("the train leaves at 6:00 do you want to come")),
+            word_signature("the train leaves at 6:00 do you want to come")
+        );
         assert!(auto_format("the train leaves at 6:00 do you want to come").ends_with('?'));
         let decimal = auto_format("it costs 3.50 today i think");
-        assert!(decimal.starts_with("It costs 3.50 today") && decimal.ends_with('.'), "{decimal}");
-        for punctuated in ["hello, world", "note: buy milk", "wait, 3,000", "1, 2 and 3", "a:b", "go to www.example.com now"] {
-            assert_eq!(auto_format(punctuated), gtscribe_text::format(punctuated, gtscribe_text::Format::default()), "{punctuated}");
+        assert!(
+            decimal.starts_with("It costs 3.50 today") && decimal.ends_with('.'),
+            "{decimal}"
+        );
+        for punctuated in [
+            "hello, world",
+            "note: buy milk",
+            "wait, 3,000",
+            "1, 2 and 3",
+            "a:b",
+            "go to www.example.com now",
+        ] {
+            assert_eq!(
+                auto_format(punctuated),
+                gtscribe_text::format(punctuated, gtscribe_text::Format::default()),
+                "{punctuated}"
+            );
         }
-        assert!(!super::left_alone("3,000 and 6:00 and 12:30:45 and 3.50 and 1.2.3"));
+        assert!(!super::left_alone(
+            "3,000 and 6:00 and 12:30:45 and 3.50 and 1.2.3"
+        ));
         for alone in [",3", "3,", "3, 4", "3.", "x@y.com", "`a`"] {
             assert!(super::left_alone(alone), "{alone}");
         }
@@ -436,18 +510,42 @@ mod tests {
     #[test]
     fn interjections_are_set_off() {
         use super::interjection_commas as f;
-        assert_eq!(f("Yeah I'm gonna head out now."), "Yeah, I'm gonna head out now.");
-        assert_eq!(f("Ok. Ugh I'm so tired. Hey what's up?"), "Ok. Ugh, I'm so tired. Hey, what's up?");
-        for same in ["Hey Siri set a timer.", "Yeah.", "Yeah, right.", "I said yeah to it.", "Wow!", "Ünï yeah ok 🙂", ""] {
+        assert_eq!(
+            f("Yeah I'm gonna head out now."),
+            "Yeah, I'm gonna head out now."
+        );
+        assert_eq!(
+            f("Ok. Ugh I'm so tired. Hey what's up?"),
+            "Ok. Ugh, I'm so tired. Hey, what's up?"
+        );
+        for same in [
+            "Hey Siri set a timer.",
+            "Yeah.",
+            "Yeah, right.",
+            "I said yeah to it.",
+            "Wow!",
+            "Ünï yeah ok 🙂",
+            "",
+        ] {
             assert_eq!(f(same), same);
         }
     }
 
     #[test]
     fn leaves_structured_or_punctuated_text_to_the_formatter() {
-        for raw in ["hello. how are you", "mail me at john@example.com today", "open www.example.com now", "line one\nline two", "use `git push` now"] {
+        for raw in [
+            "hello. how are you",
+            "mail me at john@example.com today",
+            "open www.example.com now",
+            "line one\nline two",
+            "use `git push` now",
+        ] {
             let out = auto_format(raw);
-            assert_eq!(out, gtscribe_text::format(raw, gtscribe_text::Format::default()), "{raw}");
+            assert_eq!(
+                out,
+                gtscribe_text::format(raw, gtscribe_text::Format::default()),
+                "{raw}"
+            );
         }
     }
 
@@ -457,7 +555,11 @@ mod tests {
         let split = |s: &str| -> Vec<(String, char)> {
             s.split_whitespace()
                 .map(|w| {
-                    let m = w.chars().last().filter(|c| matches!(c, '.' | '?' | ',')).unwrap_or(' ');
+                    let m = w
+                        .chars()
+                        .last()
+                        .filter(|c| matches!(c, '.' | '?' | ','))
+                        .unwrap_or(' ');
                     (w.trim_end_matches(['.', '?', ',']).to_lowercase(), m)
                 })
                 .collect()
@@ -466,27 +568,47 @@ mod tests {
             .windows(2)
             .map(|p| {
                 let (a, b) = (split(&p[0]), split(&p[1]));
-                (0..a.len().min(b.len().saturating_sub(1))).filter(|&i| a[i].0 == b[i].0 && a[i].1 != ' ' && a[i].1 != b[i].1).count()
+                (0..a.len().min(b.len().saturating_sub(1)))
+                    .filter(|&i| a[i].0 == b[i].0 && a[i].1 != ' ' && a[i].1 != b[i].1)
+                    .count()
             })
             .sum()
     }
 
     #[test]
     fn live_partials_grow_without_taking_marks_back() {
-        let text = "what time is it i think we should leave now because the traffic gets bad after five \
+        let text =
+            "what time is it i think we should leave now because the traffic gets bad after five \
                     do you want to drive or should i call a taxi";
         let words: Vec<&str> = text.split_whitespace().collect();
         let mut live = LivePunctuator::new();
-        let shown: Vec<String> = (1..=words.len()).map(|n| live.partial(&words[..n].join(" "))).collect();
+        let shown: Vec<String> = (1..=words.len())
+            .map(|n| live.partial(&words[..n].join(" ")))
+            .collect();
         assert_eq!(retractions(&shown), 0, "{shown:#?}");
         for (n, s) in shown.iter().enumerate() {
             assert_eq!(word_signature(s), word_signature(&words[..=n].join(" ")));
-            assert!(!s.ends_with(['.', '?', ',']), "the newest words carry no mark: {s}");
+            assert!(
+                !s.ends_with(['.', '?', ',']),
+                "the newest words carry no mark: {s}"
+            );
         }
         // The first sentence end shows up once enough words follow it.
-        assert!(shown.last().unwrap().starts_with("What time is it? I think"), "{}", shown.last().unwrap());
-        let naive: Vec<String> = (1..=words.len()).map(|n| auto_format(&words[..n].join(" "))).collect();
-        assert!(retractions(&naive) > 5, "the problem this solves: {naive:#?}");
+        assert!(
+            shown
+                .last()
+                .unwrap()
+                .starts_with("What time is it? I think"),
+            "{}",
+            shown.last().unwrap()
+        );
+        let naive: Vec<String> = (1..=words.len())
+            .map(|n| auto_format(&words[..n].join(" ")))
+            .collect();
+        assert!(
+            retractions(&naive) > 5,
+            "the problem this solves: {naive:#?}"
+        );
         assert_eq!(live.finish(text), auto_format(text));
     }
 
@@ -497,22 +619,43 @@ mod tests {
         assert_eq!(live.partial("what time is it"), "What time is it");
         let shown = live.partial(&format!("{first} we should"));
         assert!(shown.starts_with("What time is it? I think"), "{shown}");
-        assert_eq!(shown.split_whitespace().rev().take(LIVE_HOLD_WORDS).filter(|w| w.ends_with(['.', '?', ','])).count(), 0);
+        assert_eq!(
+            shown
+                .split_whitespace()
+                .rev()
+                .take(LIVE_HOLD_WORDS)
+                .filter(|w| w.ends_with(['.', '?', ',']))
+                .count(),
+            0
+        );
         // The recognizer revises a word after the question: the mark stays.
         let revised = live.partial("what time is it i thought we should go");
-        assert!(revised.starts_with("What time is it? I thought"), "{revised}");
+        assert!(
+            revised.starts_with("What time is it? I thought"),
+            "{revised}"
+        );
         // It revises the word right after the mark: decided again from scratch.
         let again = live.partial("what time is the meeting tomorrow morning at the office");
         assert!(!again.starts_with("What time is it?"), "{again}");
-        assert_eq!(word_signature(&again), word_signature("what time is the meeting tomorrow morning at the office"));
+        assert_eq!(
+            word_signature(&again),
+            word_signature("what time is the meeting tomorrow morning at the office")
+        );
     }
 
     #[test]
     fn live_leaves_punctuated_or_structured_partials_alone_and_resets() {
         let mut live = LivePunctuator::new();
         live.partial("what time is it i think we should leave now");
-        for raw in ["it costs 3,000 dollars i think we", "mail me at john@example.com now please ok"] {
-            assert_eq!(live.partial(raw), gtscribe_text::format(raw, gtscribe_text::Format::default()), "{raw}");
+        for raw in [
+            "it costs 3,000 dollars i think we",
+            "mail me at john@example.com now please ok",
+        ] {
+            assert_eq!(
+                live.partial(raw),
+                gtscribe_text::format(raw, gtscribe_text::Format::default()),
+                "{raw}"
+            );
         }
         assert_eq!(live.partial(""), "");
         assert_eq!(live.finish(""), "");
@@ -521,7 +664,10 @@ mod tests {
     #[test]
     fn live_never_changes_the_words() {
         let mut seed = 0x2468_ace0_1357_9bdfu64;
-        let vocabulary = ["i", "you", "what", "is", "the", "and", "NASA", "don't", "école", "x", "42", "why", "ß", "ok", "yeah", "hey"];
+        let vocabulary = [
+            "i", "you", "what", "is", "the", "and", "NASA", "don't", "école", "x", "42", "why",
+            "ß", "ok", "yeah", "hey",
+        ];
         for _ in 0..300 {
             let mut live = LivePunctuator::new();
             let mut words = Vec::new();
@@ -536,7 +682,11 @@ mod tests {
                 }
                 words.push(vocabulary[(seed % vocabulary.len() as u64) as usize]);
                 let raw = words.join(" ");
-                assert_eq!(word_signature(&live.partial(&raw)), word_signature(&raw), "{raw}");
+                assert_eq!(
+                    word_signature(&live.partial(&raw)),
+                    word_signature(&raw),
+                    "{raw}"
+                );
             }
         }
     }
@@ -544,7 +694,24 @@ mod tests {
     #[test]
     fn never_changes_the_words() {
         let mut seed = 0x1357_9bdf_2468_ace0u64;
-        let vocabulary = ["i", "you", "what", "is", "the", "and", "NASA", "don't", "école", "x", "42", "why", "ß", "ok", "McDonald's", "e-mail"];
+        let vocabulary = [
+            "i",
+            "you",
+            "what",
+            "is",
+            "the",
+            "and",
+            "NASA",
+            "don't",
+            "école",
+            "x",
+            "42",
+            "why",
+            "ß",
+            "ok",
+            "McDonald's",
+            "e-mail",
+        ];
         for _ in 0..3000 {
             let mut words = Vec::new();
             for _ in 0..1 + seed % 25 {
@@ -554,7 +721,11 @@ mod tests {
                 words.push(vocabulary[(seed % vocabulary.len() as u64) as usize]);
             }
             let raw = words.join(" ");
-            assert_eq!(word_signature(&auto_format(&raw)), word_signature(&raw), "{raw}");
+            assert_eq!(
+                word_signature(&auto_format(&raw)),
+                word_signature(&raw),
+                "{raw}"
+            );
         }
     }
 
@@ -576,10 +747,19 @@ mod tests {
         live.pause(0.8);
         let done = live.finish("so my fellows americans ask what");
         assert!(live.pauses.is_empty() && live.words.is_empty());
-        assert_eq!(word_signature(&done), word_signature("so my fellows americans ask what"));
+        assert_eq!(
+            word_signature(&done),
+            word_signature("so my fellows americans ask what")
+        );
         // With no pauses the final text is exactly auto_format's.
-        assert_eq!(LivePunctuator::new().finish("what time is it i think we should leave now"), auto_format("what time is it i think we should leave now"));
-        assert_eq!(super::auto_format_timed("what time is it i think we should leave now", &[]), auto_format("what time is it i think we should leave now"));
+        assert_eq!(
+            LivePunctuator::new().finish("what time is it i think we should leave now"),
+            auto_format("what time is it i think we should leave now")
+        );
+        assert_eq!(
+            super::auto_format_timed("what time is it i think we should leave now", &[]),
+            auto_format("what time is it i think we should leave now")
+        );
     }
 
     #[test]
@@ -600,14 +780,23 @@ mod tests {
         assert_eq!(live.pauses, [0.0, 0.0, 0.0, 0.6, 0.0]);
         // One result passes two pauses: both go to the words before it.
         live.partial_at("so my fellow americans ask not what your", 4.0);
-        live.partial_at("so my fellow americans ask not what your country can do", 8.0);
-        assert_eq!(live.pauses, [0.0, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0]);
+        live.partial_at(
+            "so my fellow americans ask not what your country can do",
+            8.0,
+        );
+        assert_eq!(
+            live.pauses,
+            [0.0, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0]
+        );
         assert!(live.ahead.is_empty());
         // A pause the partials never passed is settled by the final text.
         live.pause_at(1.1, 9.0);
         let done = live.finish("so my fellow americans ask not what your country can do for you");
         assert!(live.ahead.is_empty() && live.pauses.is_empty());
-        assert_eq!(word_signature(&done), word_signature("so my fellow americans ask not what your country can do for you"));
+        assert_eq!(
+            word_signature(&done),
+            word_signature("so my fellow americans ask not what your country can do for you")
+        );
         // The same pauses given as they happen (live) give the same marks.
         let mut by_arrival = LivePunctuator::new();
         by_arrival.partial("so my fellow americans");
@@ -616,33 +805,65 @@ mod tests {
         by_arrival.pause(0.9);
         by_arrival.partial("so my fellow americans ask not what your country can do");
         by_arrival.pause(1.1);
-        assert_eq!(by_arrival.finish("so my fellow americans ask not what your country can do for you"), done);
+        assert_eq!(
+            by_arrival.finish("so my fellow americans ask not what your country can do for you"),
+            done
+        );
     }
 
     #[test]
     fn packed_word_lists_hold_exactly_the_listed_words() {
-        let plain = [include_str!("../data/lower-case-words.txt"), include_str!("../data/upper-case-words.txt")];
-        for (packed, plain) in [&super::LOWER_CASE_WORDS, &super::UPPER_CASE_WORDS].into_iter().zip(plain) {
+        let plain = [
+            include_str!("../data/lower-case-words.txt"),
+            include_str!("../data/upper-case-words.txt"),
+        ];
+        for (packed, plain) in [&super::LOWER_CASE_WORDS, &super::UPPER_CASE_WORDS]
+            .into_iter()
+            .zip(plain)
+        {
             let lines: Vec<&str> = plain.lines().collect();
             assert_eq!(packed.words(), lines);
             for w in &lines {
                 assert!(packed.contains(w), "{w}");
                 assert!(!packed.contains(&format!("{w}qz")));
-                assert_eq!(packed.contains(&w[..w.len() - 1]), lines.binary_search(&&w[..w.len() - 1]).is_ok());
+                assert_eq!(
+                    packed.contains(&w[..w.len() - 1]),
+                    lines.binary_search(&&w[..w.len() - 1]).is_ok()
+                );
             }
-            assert!(!packed.contains("") && !packed.contains("aaaaaa") && !packed.contains("zzzzzzzz"));
+            assert!(
+                !packed.contains("") && !packed.contains("aaaaaa") && !packed.contains("zzzzzzzz")
+            );
         }
     }
 
     #[test]
     fn stray_capitals_are_lowered_and_missing_ones_added() {
-        assert_eq!(super::fix_capitals("we fly to paris on monday and back before christmas."), "we fly to Paris on Monday and back before Christmas.");
-        assert_eq!(super::fix_capitals("A cold indifference, the Free choice."), "A cold indifference, the free choice.");
+        assert_eq!(
+            super::fix_capitals("we fly to paris on monday and back before christmas."),
+            "we fly to Paris on Monday and back before Christmas."
+        );
+        assert_eq!(
+            super::fix_capitals("A cold indifference, the Free choice."),
+            "A cold indifference, the free choice."
+        );
         // Sentence starts, names and titles beside another capital, and
         // words that are often capitalized stay as they are.
-        assert_eq!(super::fix_capitals("Free at last. The Matrix is old. Grace came."), "Free at last. The Matrix is old. Grace came.");
-        assert_eq!(super::fix_capitals("I think Will Smith said I'm fine."), "I think Will Smith said I'm fine.");
-        assert_eq!(super::fix_capitals("NASA and iPhone stay"), "NASA and iPhone stay");
-        assert_eq!(super::fix_capitals("Buffalo Place sponsors it. The Free one."), "Buffalo Place sponsors it. The free one.");
+        assert_eq!(
+            super::fix_capitals("Free at last. The Matrix is old. Grace came."),
+            "Free at last. The Matrix is old. Grace came."
+        );
+        assert_eq!(
+            super::fix_capitals("I think Will Smith said I'm fine."),
+            "I think Will Smith said I'm fine."
+        );
+        assert_eq!(
+            super::fix_capitals("NASA and iPhone stay"),
+            "NASA and iPhone stay"
+        );
+        assert_eq!(
+            super::fix_capitals("Buffalo Place sponsors it. The Free one."),
+            "Buffalo Place sponsors it. The free one."
+        );
     }
 }

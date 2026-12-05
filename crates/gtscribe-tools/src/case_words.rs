@@ -64,14 +64,21 @@ pub fn count(lines: impl Iterator<Item = String>, counts: &mut HashMap<String, [
                 counts.entry(w.to_ascii_lowercase()).or_default()[0] += 1;
             } else if w.len() == 1 || has_lower_only(&w[1..]) {
                 let beside = (k > 0 && capital(k - 1))
-                    || words.get(k + 1).is_some_and(|(n, _)| n.as_bytes()[0].is_ascii_uppercase());
+                    || words
+                        .get(k + 1)
+                        .is_some_and(|(n, _)| n.as_bytes()[0].is_ascii_uppercase());
                 counts.entry(w.to_ascii_lowercase()).or_default()[if beside { 2 } else { 1 }] += 1;
             }
         }
     }
 }
 
-pub fn select(counts: &HashMap<String, [u64; 3]>, upper: bool, min_count: u64, share: f64) -> Vec<String> {
+pub fn select(
+    counts: &HashMap<String, [u64; 3]>,
+    upper: bool,
+    min_count: u64,
+    share: f64,
+) -> Vec<String> {
     let mut words: Vec<String> = counts
         .iter()
         .filter(|(w, &[low, alone, beside])| {
@@ -90,8 +97,11 @@ pub fn select(counts: &HashMap<String, [u64; 3]>, upper: bool, min_count: u64, s
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let usage = "usage: gtscribe-tools case-words lower|upper <min count> <min share> <text files...>";
-    let [mode, min_count, share, files @ ..] = args else { return Err(usage.into()) };
+    let usage =
+        "usage: gtscribe-tools case-words lower|upper <min count> <min share> <text files...>";
+    let [mode, min_count, share, files @ ..] = args else {
+        return Err(usage.into());
+    };
     let upper = match mode.as_str() {
         "lower" => false,
         "upper" => true,
@@ -135,6 +145,8 @@ mod tests {
         assert_eq!(counts["river"], [0, 0, 1]);
         assert_eq!(select(&counts, false, 3, 0.6), vec!["lucid"]);
         assert_eq!(select(&counts, true, 2, 0.9), vec!["monday"]);
-        assert!(!select(&counts, true, 1, 0.5).iter().any(|w| w == "i" || w == "i'm"));
+        assert!(!select(&counts, true, 1, 0.5)
+            .iter()
+            .any(|w| w == "i" || w == "i'm"));
     }
 }

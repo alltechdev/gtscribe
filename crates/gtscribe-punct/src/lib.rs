@@ -127,7 +127,13 @@ pub fn gap_features(words: &[&str], i: usize, out: &mut Vec<u64>) {
 /// Features for the gap after `words[i]` that depend on the current
 /// sentence, which began at `start`, and on the last comma in it
 /// (`last_comma` is the number of words since it, 0 if none).
-pub fn sentence_gap_features(words: &[&str], i: usize, start: usize, last_comma: usize, out: &mut Vec<u64>) {
+pub fn sentence_gap_features(
+    words: &[&str],
+    i: usize,
+    start: usize,
+    last_comma: usize,
+    out: &mut Vec<u64>,
+) {
     let c = words[i];
     let n1 = words.get(i + 1).copied().unwrap_or("</s>");
     let first = words[start];
@@ -152,7 +158,11 @@ pub fn sentence_gap_features(words: &[&str], i: usize, start: usize, last_comma:
 /// or "or" is, which marks lists ("eggs milk bread and butter").
 pub fn comma_features(words: &[&str], i: usize, out: &mut Vec<u64>) {
     let c = words[i];
-    let ahead = words[i + 1..].iter().take(6).position(|w| matches!(*w, "and" | "or")).map_or("-", bucket);
+    let ahead = words[i + 1..]
+        .iter()
+        .take(6)
+        .position(|w| matches!(*w, "and" | "or"))
+        .map_or("-", bucket);
     out.push(hash(33, &[ahead]));
     out.push(hash(34, &[ahead, c]));
     out.push(hash(35, &[ahead, suffix(c)]));
@@ -225,7 +235,11 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { beam: 4, end_bias: 0.0, pause: PauseWeights::default() }
+        Options {
+            beam: 4,
+            end_bias: 0.0,
+            pause: PauseWeights::default(),
+        }
     }
 }
 
@@ -249,7 +263,14 @@ impl Default for PauseWeights {
     /// makes a comma much more likely, and no pause after a word makes a
     /// sentence end there much less likely.
     fn default() -> Self {
-        PauseWeights { min: 0.15, cap: 1.0, end_per_second: 0.0, end_below: -4.0, comma_per_second: 16.0, comma_below: -0.5 }
+        PauseWeights {
+            min: 0.15,
+            cap: 1.0,
+            end_per_second: 0.0,
+            end_below: -4.0,
+            comma_per_second: 16.0,
+            comma_below: -0.5,
+        }
     }
 }
 
@@ -301,7 +322,8 @@ impl Model {
         if data.len() < HEAD || &data[..8] != MAGIC {
             return Err("not a gtscribe punctuation model");
         }
-        let int = |at: usize| i32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+        let int =
+            |at: usize| i32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
         let mut at = HEAD;
         let mut tables = Vec::with_capacity(TABLES);
         for t in 0..TABLES {
@@ -312,21 +334,34 @@ impl Model {
             }
             let n = 1usize << bits;
             let len = if wbits == 8 { n } else { n / 2 };
-            let body = data.get(at..at + len).ok_or("punctuation model is truncated or corrupt")?;
+            let body = data
+                .get(at..at + len)
+                .ok_or("punctuation model is truncated or corrupt")?;
             at += len;
             let codebook: Vec<i8> = data[h + 12..h + 28].iter().map(|&b| b as i8).collect();
             let weights = if wbits == 8 {
                 body.iter().map(|&b| b as i8).collect()
             } else {
-                body.iter().flat_map(|&b| [codebook[usize::from(b & 15)], codebook[usize::from(b >> 4)]]).collect()
+                body.iter()
+                    .flat_map(|&b| [codebook[usize::from(b & 15)], codebook[usize::from(b >> 4)]])
+                    .collect()
             };
-            tables.push(Table { mask: (n - 1) as u64, threshold: int(h + 4), unit: f32::from_bits(int(h + 8) as u32), weights });
+            tables.push(Table {
+                mask: (n - 1) as u64,
+                threshold: int(h + 4),
+                unit: f32::from_bits(int(h + 8) as u32),
+                weights,
+            });
         }
         if at != data.len() {
             return Err("punctuation model is truncated or corrupt");
         }
         let tables: [Table; TABLES] = tables.try_into().ok().unwrap();
-        Ok(Model { tables, size: data.len(), options: Options::default() })
+        Ok(Model {
+            tables,
+            size: data.len(),
+            options: Options::default(),
+        })
     }
 
     /// Serialize float weight tables, each at `2^bits` entries, with 8-bit
@@ -339,13 +374,26 @@ impl Model {
             assert!(n.is_power_of_two() && n >= 256);
             let bits = n.trailing_zeros();
             // Clip at a high percentile so a few large weights do not waste range.
-            let mut mags: Vec<f32> = spec.weights.iter().map(|w| w.abs()).filter(|w| *w > 0.0).collect();
+            let mut mags: Vec<f32> = spec
+                .weights
+                .iter()
+                .map(|w| w.abs())
+                .filter(|w| *w > 0.0)
+                .collect();
             mags.sort_by(|a, b| a.total_cmp(b));
-            let clip = mags.get(mags.len().saturating_sub(1).min(mags.len() * 9995 / 10_000)).copied().unwrap_or(1.0).max(1e-6);
+            let clip = mags
+                .get(mags.len().saturating_sub(1).min(mags.len() * 9995 / 10_000))
+                .copied()
+                .unwrap_or(1.0)
+                .max(1e-6);
             let scale = 127.0 / clip;
             let mut codebook = [0i8; 16];
             if spec.weight_bits == 8 {
-                body.extend(spec.weights.iter().map(|w| ((w * scale).round().clamp(-127.0, 127.0) as i8) as u8));
+                body.extend(
+                    spec.weights
+                        .iter()
+                        .map(|w| ((w * scale).round().clamp(-127.0, 127.0) as i8) as u8),
+                );
             } else {
                 assert_eq!(spec.weight_bits, 4);
                 let levels = codebook_levels(&mags, clip);
@@ -354,9 +402,19 @@ impl Model {
                 }
                 let nearest = |w: f32| -> u8 {
                     let q = (w * scale).clamp(-127.0, 127.0);
-                    (0..16).min_by(|&a, &b| (q - f32::from(codebook[a])).abs().total_cmp(&(q - f32::from(codebook[b])).abs())).unwrap() as u8
+                    (0..16)
+                        .min_by(|&a, &b| {
+                            (q - f32::from(codebook[a]))
+                                .abs()
+                                .total_cmp(&(q - f32::from(codebook[b])).abs())
+                        })
+                        .unwrap() as u8
                 };
-                body.extend(spec.weights.chunks(2).map(|p| nearest(p[0]) | (nearest(p[1]) << 4)));
+                body.extend(
+                    spec.weights
+                        .chunks(2)
+                        .map(|p| nearest(p[0]) | (nearest(p[1]) << 4)),
+                );
             }
             out.push(bits as u8);
             out.push(spec.weight_bits as u8);
@@ -374,7 +432,12 @@ impl Model {
     pub fn logit_tables(&self) -> Vec<(Vec<f32>, f32)> {
         self.tables
             .iter()
-            .map(|t| (t.weights.iter().map(|&w| f32::from(w) * t.unit).collect(), t.threshold as f32 * t.unit))
+            .map(|t| {
+                (
+                    t.weights.iter().map(|&w| f32::from(w) * t.unit).collect(),
+                    t.threshold as f32 * t.unit,
+                )
+            })
             .collect()
     }
 
@@ -416,7 +479,13 @@ impl Model {
         // history[i] holds the hypotheses after deciding the mark of word i.
         let mut history: Vec<[Hyp; MAX_BEAM]> = Vec::with_capacity(n);
         let mut counts: Vec<usize> = Vec::with_capacity(n);
-        let root = Hyp { logp: 0.0, start: 0, since_comma: 0, parent: 0, mark: Mark::None };
+        let root = Hyp {
+            logp: 0.0,
+            start: 0,
+            since_comma: 0,
+            parent: 0,
+            mark: Mark::None,
+        };
         let mut current = [root; MAX_BEAM];
         let mut alive = 1;
         for i in 0..n {
@@ -434,21 +503,51 @@ impl Model {
             for (k, h) in current[..alive].iter().enumerate() {
                 feats.clear();
                 sentence_gap_features(words, i, h.start, h.since_comma, &mut feats);
-                let end_logit = if last { f32::INFINITY } else { (base_b + b.sum(&feats) - b.threshold) as f32 * b.unit + self.options.end_bias + pause_end };
+                let end_logit = if last {
+                    f32::INFINITY
+                } else {
+                    (base_b + b.sum(&feats) - b.threshold) as f32 * b.unit
+                        + self.options.end_bias
+                        + pause_end
+                };
                 // log sigmoid of the logit and of its negation.
                 let (lp_end, lp_go) = (-softplus(-end_logit), -softplus(end_logit));
                 let end_mark = if lp_end > f32::NEG_INFINITY {
                     sentence_features(&words[h.start..=i], &mut sent);
-                    if self.score(QUESTION, &sent) > 0 { Mark::Question } else { Mark::Period }
+                    if self.score(QUESTION, &sent) > 0 {
+                        Mark::Question
+                    } else {
+                        Mark::Period
+                    }
                 } else {
                     Mark::Period
                 };
-                next[count] = Hyp { logp: h.logp + lp_end, start: i + 1, since_comma: 0, parent: k as u8, mark: end_mark };
+                next[count] = Hyp {
+                    logp: h.logp + lp_end,
+                    start: i + 1,
+                    since_comma: 0,
+                    parent: k as u8,
+                    mark: end_mark,
+                };
                 count += 1;
                 if !last {
-                    let comma = (base_c + comma_only + c.sum(&feats) - c.threshold) as f32 * c.unit + pause_comma > 0.0;
-                    let since = if comma { 1 } else if h.since_comma > 0 { h.since_comma + 1 } else { 0 };
-                    next[count] = Hyp { logp: h.logp + lp_go, start: h.start, since_comma: since, parent: k as u8, mark: if comma { Mark::Comma } else { Mark::None } };
+                    let comma = (base_c + comma_only + c.sum(&feats) - c.threshold) as f32 * c.unit
+                        + pause_comma
+                        > 0.0;
+                    let since = if comma {
+                        1
+                    } else if h.since_comma > 0 {
+                        h.since_comma + 1
+                    } else {
+                        0
+                    };
+                    next[count] = Hyp {
+                        logp: h.logp + lp_go,
+                        start: h.start,
+                        since_comma: since,
+                        parent: k as u8,
+                        mark: if comma { Mark::Comma } else { Mark::None },
+                    };
                     count += 1;
                 }
             }
@@ -539,7 +638,8 @@ impl Model {
 /// Hypotheses in the same state (same sentence start and comma history)
 /// have the same future, so only the best of them is kept.
 fn current_has(kept: &[Hyp], h: &Hyp) -> bool {
-    kept.iter().any(|k| k.start == h.start && k.since_comma == h.since_comma)
+    kept.iter()
+        .any(|k| k.start == h.start && k.since_comma == h.since_comma)
 }
 
 /// ln(1 + e^x), stable for large |x|.
@@ -560,7 +660,13 @@ fn softplus(x: f32) -> f32 {
 fn codebook_levels(sorted_mags: &[f32], clip: f32) -> [f32; 16] {
     let mags: Vec<f32> = sorted_mags.iter().map(|m| m.min(clip)).collect();
     // Seven magnitude levels shared by both signs, started at quantiles.
-    let mut levels: Vec<f32> = (0..7).map(|k| mags.get(mags.len() * (2 * k + 1) / 14).copied().unwrap_or(clip * (k as f32 + 1.0) / 7.0)).collect();
+    let mut levels: Vec<f32> = (0..7)
+        .map(|k| {
+            mags.get(mags.len() * (2 * k + 1) / 14)
+                .copied()
+                .unwrap_or(clip * (k as f32 + 1.0) / 7.0)
+        })
+        .collect();
     for _ in 0..20 {
         let mut sum = [0f64; 7];
         let mut cnt = [0u64; 7];
@@ -635,14 +741,23 @@ mod tests {
     use super::*;
 
     fn words(text: &str) -> Vec<String> {
-        text.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).filter(|w| !w.is_empty()).collect()
+        text.split_whitespace()
+            .map(|w| {
+                w.trim_matches(|c: char| !c.is_alphanumeric())
+                    .to_lowercase()
+            })
+            .filter(|w| !w.is_empty())
+            .collect()
     }
 
     #[test]
     fn built_in_model_punctuates_plain_sentences() {
         let m = english();
         assert!(m.size_bytes() < 1 << 20);
-        assert_eq!(m.punctuate("what time is it i think we should leave now"), "What time is it? I think we should leave now.");
+        assert_eq!(
+            m.punctuate("what time is it i think we should leave now"),
+            "What time is it? I think we should leave now."
+        );
         assert_eq!(m.punctuate("how are you"), "How are you?");
         assert_eq!(m.punctuate("i am fine"), "I am fine.");
         assert_eq!(m.punctuate(""), "");
@@ -656,7 +771,23 @@ mod tests {
     fn words_are_never_changed() {
         let mut m = english();
         let mut seed = 0x243f_6a88_85a3_08d3u64;
-        let vocabulary = ["i", "you", "what", "is", "the", "and", "NASA", "don't", "école", "x", "42", "o'clock", "why", "ß", "İstanbul"];
+        let vocabulary = [
+            "i",
+            "you",
+            "what",
+            "is",
+            "the",
+            "and",
+            "NASA",
+            "don't",
+            "école",
+            "x",
+            "42",
+            "o'clock",
+            "why",
+            "ß",
+            "İstanbul",
+        ];
         for round in 0..6000 {
             // Greedy and beam decoding both.
             m.options.beam = 1 + round % 2 * 3;
@@ -672,7 +803,10 @@ mod tests {
             assert_eq!(words(&output), words(&input), "{input:?} -> {output:?}");
             assert!(output.ends_with('.') || output.ends_with('?'));
             // Original capitals inside the text survive.
-            assert_eq!(output.matches("NASA").count(), input.matches("NASA").count());
+            assert_eq!(
+                output.matches("NASA").count(),
+                input.matches("NASA").count()
+            );
         }
     }
 
@@ -697,15 +831,25 @@ mod tests {
     fn quantized_tables_round_trip() {
         // 4-bit and 8-bit tables give the same decisions on clear-cut scores.
         let n = 1 << 10;
-        let weights: Vec<f32> = (0..n).map(|k| ((k * 37 % 101) as f32 - 50.0) / 25.0).collect();
+        let weights: Vec<f32> = (0..n)
+            .map(|k| ((k * 37 % 101) as f32 - 50.0) / 25.0)
+            .collect();
         for wbits in [4, 8] {
-            let spec = |_| TableSpec { weights: &weights, threshold: 0.0, weight_bits: wbits };
+            let spec = |_| TableSpec {
+                weights: &weights,
+                threshold: 0.0,
+                weight_bits: wbits,
+            };
             let m = Model::from_bytes(&Model::quantize([spec(0), spec(1), spec(2)])).unwrap();
             assert_eq!(m.size_bytes(), HEAD + 3 * n * wbits as usize / 8);
             for k in 0..n as u64 {
                 let w = weights[k as usize];
                 if w.abs() > 0.5 {
-                    assert_eq!(m.score(COMMA, &[k]) > 0, w > 0.0, "{wbits} bits, weight {w}");
+                    assert_eq!(
+                        m.score(COMMA, &[k]) > 0,
+                        w > 0.0,
+                        "{wbits} bits, weight {w}"
+                    );
                     assert_eq!(m.score(COMMA, &[k | 1 << 63]) > 0, w < 0.0);
                 }
             }
@@ -716,6 +860,17 @@ mod tests {
     fn labelled_words_reads_ordinary_punctuation() {
         let (w, m) = labelled_words("Well, \"is it?\" Yes! It's 5 o'clock.");
         assert_eq!(w, ["well", "is", "it", "yes", "it's", "5", "o'clock"]);
-        assert_eq!(m, [Mark::Comma, Mark::None, Mark::Question, Mark::Period, Mark::None, Mark::None, Mark::Period]);
+        assert_eq!(
+            m,
+            [
+                Mark::Comma,
+                Mark::None,
+                Mark::Question,
+                Mark::Period,
+                Mark::None,
+                Mark::None,
+                Mark::Period
+            ]
+        );
     }
 }

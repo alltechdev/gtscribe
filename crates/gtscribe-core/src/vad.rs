@@ -34,7 +34,9 @@ struct Meter {
 
 impl Meter {
     fn new() -> Self {
-        Meter { noise: ABSOLUTE_FLOOR }
+        Meter {
+            noise: ABSOLUTE_FLOOR,
+        }
     }
 
     fn loud(&mut self, rms: f32) -> bool {
@@ -148,7 +150,13 @@ impl Default for PauseDetector {
 
 impl PauseDetector {
     pub fn new() -> Self {
-        PauseDetector { pending: Vec::new(), meter: Meter::new(), frames: 0, quiet_from: None, heard_speech: false }
+        PauseDetector {
+            pending: Vec::new(),
+            meter: Meter::new(),
+            frames: 0,
+            quiet_from: None,
+            heard_speech: false,
+        }
     }
 
     /// Feed PCM of any length; returns the pauses that ended in it (speech
@@ -159,7 +167,10 @@ impl PauseDetector {
         frames(&mut pending, pcm, |f| {
             if self.meter.loud(frame_rms(f)) {
                 if let (true, Some(from)) = (self.heard_speech, self.quiet_from.take()) {
-                    out.push(Pause { start: frame_time(from), length: frame_time(self.frames - from) });
+                    out.push(Pause {
+                        start: frame_time(from),
+                        length: frame_time(self.frames - from),
+                    });
                 }
                 self.heard_speech = true;
             } else if self.quiet_from.is_none() {
@@ -189,7 +200,11 @@ mod tests {
     use super::*;
 
     fn speech() -> Vec<u8> {
-        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm")).unwrap()
+        std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/public-jfk.pcm"
+        ))
+        .unwrap()
     }
 
     fn noise(bytes: usize, amplitude: i16) -> Vec<u8> {
@@ -235,7 +250,11 @@ mod tests {
 
     #[test]
     fn silence_or_steady_noise_alone_never_fires() {
-        for audio in [vec![0u8; 32_000 * 10], noise(32_000 * 10, 60), noise(32_000 * 10, 2000)] {
+        for audio in [
+            vec![0u8; 32_000 * 10],
+            noise(32_000 * 10, 60),
+            noise(32_000 * 10, 2000),
+        ] {
             let mut d = SilenceDetector::new(Duration::from_secs(1));
             let fired = fired_after(&mut d, &audio);
             // Steady loud noise may register as sound, but it never goes quiet.
@@ -273,11 +292,25 @@ mod tests {
         // about a second after "Americans" and after "not", and for about
         // half a second after "for you".
         let p = pauses_of(&speech(), 1600);
-        let long: Vec<f32> = p.iter().filter(|p| p.length >= Duration::from_millis(400)).map(|p| p.start.as_secs_f32()).collect();
+        let long: Vec<f32> = p
+            .iter()
+            .filter(|p| p.length >= Duration::from_millis(400))
+            .map(|p| p.start.as_secs_f32())
+            .collect();
         assert_eq!(long.len(), 3, "{p:?}");
-        let lengths: Vec<u128> = p.iter().filter(|p| p.length >= Duration::from_millis(400)).map(|p| p.length.as_millis()).collect();
-        assert!(lengths[0] >= 900 && lengths[1] >= 900 && (400..900).contains(&lengths[2]), "{lengths:?}");
-        assert!(long[0] < long[1] && long[1] < long[2] && long[2] < 9.0, "{long:?}");
+        let lengths: Vec<u128> = p
+            .iter()
+            .filter(|p| p.length >= Duration::from_millis(400))
+            .map(|p| p.length.as_millis())
+            .collect();
+        assert!(
+            lengths[0] >= 900 && lengths[1] >= 900 && (400..900).contains(&lengths[2]),
+            "{lengths:?}"
+        );
+        assert!(
+            long[0] < long[1] && long[1] < long[2] && long[2] < 9.0,
+            "{long:?}"
+        );
         // The same pauses whatever the size of the writes.
         assert_eq!(pauses_of(&speech(), 777), p);
         assert_eq!(pauses_of(&speech(), 32_000), p);

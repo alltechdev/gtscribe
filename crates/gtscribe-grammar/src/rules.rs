@@ -6,120 +6,354 @@ use crate::{words, Category, Gap, Suggestion, Word};
 
 /// Words that may come before the subject at the start of a sentence.
 const LEADERS: &[&str] = &[
-    "honestly", "actually", "basically", "well", "so", "but", "and", "obviously", "apparently", "luckily", "sadly",
-    "maybe", "also", "yeah", "ok", "okay",
+    "honestly",
+    "actually",
+    "basically",
+    "well",
+    "so",
+    "but",
+    "and",
+    "obviously",
+    "apparently",
+    "luckily",
+    "sadly",
+    "maybe",
+    "also",
+    "yeah",
+    "ok",
+    "okay",
 ];
 
 const PLURAL_SUBJECTS: &[&str] = &["we", "they", "you"];
 const SINGULAR_SUBJECTS: &[&str] = &["he", "she", "it"];
 
-const DETERMINERS: &[&str] = &["the", "my", "our", "your", "his", "her", "their", "these", "those"];
+const DETERMINERS: &[&str] = &[
+    "the", "my", "our", "your", "his", "her", "their", "these", "those",
+];
 const PLURAL_NOUNS: &[&str] = &[
-    "kids", "parents", "children", "people", "guys", "friends", "students", "teachers", "boys", "girls", "dogs",
-    "cats", "men", "women", "neighbors", "neighbours",
+    "kids",
+    "parents",
+    "children",
+    "people",
+    "guys",
+    "friends",
+    "students",
+    "teachers",
+    "boys",
+    "girls",
+    "dogs",
+    "cats",
+    "men",
+    "women",
+    "neighbors",
+    "neighbours",
 ];
 
 /// Repeated by accident; "that that", "had had" and emphatic repeats are
 /// real English and are not listed, nor are "you" and "it", which can end
 /// one clause and start the next ("I came to you you left the door open").
 const DOUBLED: &[&str] = &[
-    "the", "a", "an", "to", "on", "in", "of", "and", "my", "she", "he", "i", "is", "at", "for", "with", "we",
-    "they", "or", "but", "are", "was", "be", "this", "your", "our", "from", "by", "as", "if",
+    "the", "a", "an", "to", "on", "in", "of", "and", "my", "she", "he", "i", "is", "at", "for",
+    "with", "we", "they", "or", "but", "are", "was", "be", "this", "your", "our", "from", "by",
+    "as", "if",
 ];
 
 const HAVE_FORMS: &[&str] = &[
-    "have", "has", "had", "haven't", "hasn't", "hadn't", "i've", "we've", "they've", "you've", "he's", "she's",
-    "it's", "who's",
+    "have", "has", "had", "haven't", "hasn't", "hadn't", "i've", "we've", "they've", "you've",
+    "he's", "she's", "it's", "who's",
 ];
 /// Past forms that are fine after "have" in everyday speech, or that are
 /// usually something else.
-const NOT_AFTER_HAVE: &[&str] = &["was", "were", "got", "forgot", "broke", "woke", "proved", "showed"];
-const RELATIVE_HEAD: &[&str] =
-    &["the", "a", "an", "my", "our", "your", "his", "her", "their", "this", "that", "these", "those", "every", "some", "any"];
+const NOT_AFTER_HAVE: &[&str] = &[
+    "was", "were", "got", "forgot", "broke", "woke", "proved", "showed",
+];
+const RELATIVE_HEAD: &[&str] = &[
+    "the", "a", "an", "my", "our", "your", "his", "her", "their", "this", "that", "these", "those",
+    "every", "some", "any",
+];
 const DO_FORMS: &[&str] = &["did", "didn't", "does", "doesn't", "don't"];
 const MODALS: &[&str] = &[
-    "can", "could", "should", "would", "must", "might", "will", "may", "can't", "couldn't", "shouldn't", "wouldn't",
+    "can",
+    "could",
+    "should",
+    "would",
+    "must",
+    "might",
+    "will",
+    "may",
+    "can't",
+    "couldn't",
+    "shouldn't",
+    "wouldn't",
     "won't",
 ];
-const OF_MODALS: &[&str] = &["could", "should", "would", "must", "might", "couldn't", "shouldn't", "wouldn't"];
+const OF_MODALS: &[&str] = &[
+    "could",
+    "should",
+    "would",
+    "must",
+    "might",
+    "couldn't",
+    "shouldn't",
+    "wouldn't",
+];
 /// What can follow the verb "saw"; "saw blades" is not in here.
 const SAW_OBJECTS: &[&str] = &[
-    "it", "him", "her", "them", "that", "this", "the", "you", "a", "an", "anything", "something", "everything",
-    "nothing", "me", "us", "my", "your",
+    "it",
+    "him",
+    "her",
+    "them",
+    "that",
+    "this",
+    "the",
+    "you",
+    "a",
+    "an",
+    "anything",
+    "something",
+    "everything",
+    "nothing",
+    "me",
+    "us",
+    "my",
+    "your",
 ];
 
 /// Start with a vowel letter but a consonant sound.
 const YOU_SOUND: &[&str] = &[
-    "university", "universities", "universal", "universe", "unicorn", "unicorns", "unique", "unit", "units", "united",
-    "union", "uniform", "unicycle", "user", "users", "username", "use", "used", "useful", "useless", "usual",
-    "utility", "utensil", "utopia", "european", "euro", "europe", "eulogy", "euphemism", "ukulele", "one", "once",
-    "ubiquitous", "unanimous", "unilateral", "usb", "url", "uri", "uuid",
+    "university",
+    "universities",
+    "universal",
+    "universe",
+    "unicorn",
+    "unicorns",
+    "unique",
+    "unit",
+    "units",
+    "united",
+    "union",
+    "uniform",
+    "unicycle",
+    "user",
+    "users",
+    "username",
+    "use",
+    "used",
+    "useful",
+    "useless",
+    "usual",
+    "utility",
+    "utensil",
+    "utopia",
+    "european",
+    "euro",
+    "europe",
+    "eulogy",
+    "euphemism",
+    "ukulele",
+    "one",
+    "once",
+    "ubiquitous",
+    "unanimous",
+    "unilateral",
+    "usb",
+    "url",
+    "uri",
+    "uuid",
 ];
 /// Start with a silent h.
-const SILENT_H: &[&str] = &["hour", "hours", "hourly", "honest", "honestly", "honor", "honour", "honorable", "heir", "heirloom"];
+const SILENT_H: &[&str] = &[
+    "hour",
+    "hours",
+    "hourly",
+    "honest",
+    "honestly",
+    "honor",
+    "honour",
+    "honorable",
+    "heir",
+    "heirloom",
+];
 /// Both articles are in use.
-const EITHER_ARTICLE: &[&str] = &["historic", "historical", "hotel", "herb", "herbal", "homage"];
+const EITHER_ARTICLE: &[&str] = &[
+    "historic",
+    "historical",
+    "hotel",
+    "herb",
+    "herbal",
+    "homage",
+];
 /// After "a" these are not nouns, so "a" is a letter or a label.
 const NOT_AFTER_ARTICLE: &[&str] = &[
-    "a", "about", "above", "across", "after", "again", "against", "all", "along", "already", "also", "although",
-    "always", "am", "among", "an", "and", "any", "anybody", "anyone", "anything", "anyway", "are", "aren't", "around",
-    "as", "at", "e", "each", "either", "else", "every", "everybody", "everyone", "everything", "everywhere", "except",
-    "i", "i'd", "i'll", "i'm", "i've", "if", "in", "into", "is", "isn't", "it", "it'd", "it'll", "it's", "its", "itself",
-    "o", "of", "off", "oh", "ok", "okay", "on", "onto", "or", "our", "ours", "out", "over", "u", "uh", "um", "under",
-    "unless", "until", "up", "upon", "us", "usually", "was",
+    "a",
+    "about",
+    "above",
+    "across",
+    "after",
+    "again",
+    "against",
+    "all",
+    "along",
+    "already",
+    "also",
+    "although",
+    "always",
+    "am",
+    "among",
+    "an",
+    "and",
+    "any",
+    "anybody",
+    "anyone",
+    "anything",
+    "anyway",
+    "are",
+    "aren't",
+    "around",
+    "as",
+    "at",
+    "e",
+    "each",
+    "either",
+    "else",
+    "every",
+    "everybody",
+    "everyone",
+    "everything",
+    "everywhere",
+    "except",
+    "i",
+    "i'd",
+    "i'll",
+    "i'm",
+    "i've",
+    "if",
+    "in",
+    "into",
+    "is",
+    "isn't",
+    "it",
+    "it'd",
+    "it'll",
+    "it's",
+    "its",
+    "itself",
+    "o",
+    "of",
+    "off",
+    "oh",
+    "ok",
+    "okay",
+    "on",
+    "onto",
+    "or",
+    "our",
+    "ours",
+    "out",
+    "over",
+    "u",
+    "uh",
+    "um",
+    "under",
+    "unless",
+    "until",
+    "up",
+    "upon",
+    "us",
+    "usually",
+    "was",
 ];
 /// "option a", "plan a": a label, not an article.
-const LABEL_BEFORE: &[&str] =
-    &["option", "plan", "vitamin", "grade", "type", "class", "section", "part", "point", "step", "exhibit", "group"];
+const LABEL_BEFORE: &[&str] = &[
+    "option", "plan", "vitamin", "grade", "type", "class", "section", "part", "point", "step",
+    "exhibit", "group",
+];
 /// Not "I": after "a" it is nearly always the speaker starting over ("had a I mean").
 const VOWEL_LETTER_NAMES: &[&str] = &["A", "E", "F", "H", "L", "M", "N", "O", "R", "S", "X"];
 
 const ITS_IS: &[&str] = &[
-    "a", "an", "the", "not", "been", "going", "gonna", "really", "so", "very", "too", "just", "also", "always",
-    "never", "in", "on", "about", "ok", "okay", "fine", "raining",
+    "a", "an", "the", "not", "been", "going", "gonna", "really", "so", "very", "too", "just",
+    "also", "always", "never", "in", "on", "about", "ok", "okay", "fine", "raining",
 ];
 const ITS_OWNED: &[&str] = &["own", "name", "paw", "tail", "flag", "cache"];
-const WAY_BEFORE: &[&str] = &["on", "in", "along", "lost", "made", "found", "finds", "makes"];
-
-const BE_PRESENT_PAST: &[&str] = &["is", "are", "was", "were", "isn't", "aren't", "wasn't", "weren't"];
-const OWNED: &[&str] = &[
-    "own", "keys", "house", "car", "phone", "phones", "kids", "parents", "names", "name", "friends", "family", "dog",
-    "cat", "job", "jobs", "homework", "money", "minds", "mind", "lives", "hands", "heads", "eyes", "turn", "fault",
-    "problem", "email", "address", "number", "account", "password", "order", "friend", "mom", "dad", "wife",
-    "husband",
+const WAY_BEFORE: &[&str] = &[
+    "on", "in", "along", "lost", "made", "found", "finds", "makes",
 ];
-const YOUR_ARE: &[&str] = &["gonna", "not", "a", "an", "the", "so", "very", "too", "really"];
+
+const BE_PRESENT_PAST: &[&str] = &[
+    "is", "are", "was", "were", "isn't", "aren't", "wasn't", "weren't",
+];
+const OWNED: &[&str] = &[
+    "own", "keys", "house", "car", "phone", "phones", "kids", "parents", "names", "name",
+    "friends", "family", "dog", "cat", "job", "jobs", "homework", "money", "minds", "mind",
+    "lives", "hands", "heads", "eyes", "turn", "fault", "problem", "email", "address", "number",
+    "account", "password", "order", "friend", "mom", "dad", "wife", "husband",
+];
+const YOUR_ARE: &[&str] = &[
+    "gonna", "not", "a", "an", "the", "so", "very", "too", "really",
+];
 const YOUR_ARE_LAST: &[&str] = &[
-    "welcome", "right", "wrong", "late", "early", "crazy", "awesome", "amazing", "funny", "correct", "fired",
-    "hired", "kidding", "joking",
+    "welcome", "right", "wrong", "late", "early", "crazy", "awesome", "amazing", "funny",
+    "correct", "fired", "hired", "kidding", "joking",
 ];
 const SAY_THINK: &[&str] = &[
-    "think", "thinks", "thought", "know", "knew", "say", "said", "says", "guess", "hope", "bet", "believe", "mean",
-    "sorry", "heard", "if", "because", "when", "since", "that", "and", "but", "so",
+    "think", "thinks", "thought", "know", "knew", "say", "said", "says", "guess", "hope", "bet",
+    "believe", "mean", "sorry", "heard", "if", "because", "when", "since", "that", "and", "but",
+    "so",
 ];
 
 const TOO_BEFORE: &[&str] = &[
-    "is", "are", "was", "were", "be", "been", "am", "it's", "that's", "i'm", "you're", "we're", "they're", "he's",
-    "she's", "way", "far",
+    "is", "are", "was", "were", "be", "been", "am", "it's", "that's", "i'm", "you're", "we're",
+    "they're", "he's", "she's", "way", "far",
 ];
 const TOO_AFTER: &[&str] = &[
-    "much", "many", "late", "early", "heavy", "big", "small", "hot", "cold", "hard", "easy", "long", "short", "fast",
-    "slow", "expensive", "loud", "tired", "busy", "old", "young", "good", "bad", "far", "high", "low", "soon", "few",
+    "much",
+    "many",
+    "late",
+    "early",
+    "heavy",
+    "big",
+    "small",
+    "hot",
+    "cold",
+    "hard",
+    "easy",
+    "long",
+    "short",
+    "fast",
+    "slow",
+    "expensive",
+    "loud",
+    "tired",
+    "busy",
+    "old",
+    "young",
+    "good",
+    "bad",
+    "far",
+    "high",
+    "low",
+    "soon",
+    "few",
     "little",
 ];
 const TO_BEFORE: &[&str] = &[
-    "want", "wants", "wanted", "need", "needs", "needed", "going", "like", "try", "trying", "tried", "able", "used",
-    "supposed", "hope", "plan", "decided",
+    "want", "wants", "wanted", "need", "needs", "needed", "going", "like", "try", "trying",
+    "tried", "able", "used", "supposed", "hope", "plan", "decided",
 ];
-const QUESTION_WORDS: &[&str] = &["what", "who", "whom", "where", "which", "how", "when", "why"];
+const QUESTION_WORDS: &[&str] = &[
+    "what", "who", "whom", "where", "which", "how", "when", "why",
+];
 
 const COMPARATIVES: &[&str] = &[
-    "taller", "better", "more", "less", "bigger", "smaller", "faster", "slower", "older", "younger", "higher",
-    "lower", "worse", "other", "longer", "shorter", "cheaper", "easier", "harder", "greater", "fewer", "larger",
+    "taller", "better", "more", "less", "bigger", "smaller", "faster", "slower", "older",
+    "younger", "higher", "lower", "worse", "other", "longer", "shorter", "cheaper", "easier",
+    "harder", "greater", "fewer", "larger",
 ];
 const THAN_AFTER: &[&str] = &[
-    "me", "him", "her", "us", "them", "you", "i", "ever", "nothing", "anything", "that", "this", "it", "before",
-    "usual", "expected", "a", "the", "my", "his", "most", "any", "half", "twice", "one", "two", "three",
+    "me", "him", "her", "us", "them", "you", "i", "ever", "nothing", "anything", "that", "this",
+    "it", "before", "usual", "expected", "a", "the", "my", "his", "most", "any", "half", "twice",
+    "one", "two", "three",
 ];
 const THEN_BEFORE: &[&str] = &["and", "back", "since", "until", "till"];
 
@@ -154,7 +388,12 @@ impl<'a> Checker<'a> {
                 start = i;
             }
         }
-        Checker { text, w, span, out: Vec::new() }
+        Checker {
+            text,
+            w,
+            span,
+            out: Vec::new(),
+        }
     }
 
     /// Replace words `i..=j` (the capital of the first word is kept).
@@ -240,7 +479,13 @@ impl<'a> Checker<'a> {
                         _ => None,
                     };
                     if let Some(fix) = fix {
-                        self.add(i + 2, i + 2, fix, "plural-noun-agreement", Category::Agreement);
+                        self.add(
+                            i + 2,
+                            i + 2,
+                            fix,
+                            "plural-noun-agreement",
+                            Category::Agreement,
+                        );
                     }
                 }
             }
@@ -255,8 +500,15 @@ impl<'a> Checker<'a> {
             if !(first || singular || indefinite || plural) {
                 continue;
             }
-            let Some(j) = self.skip_adverbs(i + 1, e) else { continue };
-            if self.w[j].text.chars().next().is_some_and(char::is_uppercase) {
+            let Some(j) = self.skip_adverbs(i + 1, e) else {
+                continue;
+            };
+            if self.w[j]
+                .text
+                .chars()
+                .next()
+                .is_some_and(char::is_uppercase)
+            {
                 continue;
             }
             let verb = self.w[j].lower.clone();
@@ -318,7 +570,8 @@ impl<'a> Checker<'a> {
                 let from = if subject_after { i + 2 } else { i + 1 };
                 if let Some(j) = self.skip_adverbs(from, e) {
                     let word = self.w[j].lower.clone();
-                    let casual = NOT_AFTER_HAVE.contains(&word.as_str()) && (word != "broke" || l.ends_with("'s"));
+                    let casual = NOT_AFTER_HAVE.contains(&word.as_str())
+                        && (word != "broke" || l.ends_with("'s"));
                     let ok = !casual && (word != "saw" || self.saw_is_verb(j));
                     if let Some(v) = lx::wrong_participle(&word).filter(|_| ok) {
                         self.add(j, j, &v.pp, "participle-after-have", Category::VerbForm);
@@ -331,12 +584,17 @@ impl<'a> Checker<'a> {
                 if let Some(j) = self.skip_adverbs(from, e) {
                     let word = self.w[j].lower.clone();
                     let did = l.starts_with("did");
-                    let fix = if word == "is" || word == "used" || (word == "saw" && !self.saw_is_verb(j)) {
+                    let fix = if word == "is"
+                        || word == "used"
+                        || (word == "saw" && !self.saw_is_verb(j))
+                    {
                         None
                     } else if let Some(v) = lx::s3_verb(&word) {
                         Some(v.base.clone())
                     } else if did {
-                        lx::past_verb(&word).filter(|v| v.past != v.base).map(|v| v.base.clone())
+                        lx::past_verb(&word)
+                            .filter(|v| v.past != v.base)
+                            .map(|v| v.base.clone())
                     } else {
                         None
                     };
@@ -368,16 +626,28 @@ impl<'a> Checker<'a> {
             }
 
             // "had already left before we arrive."
-            if l == "before" && self.next_is(i, lx::SUBJECT_PRONOUNS) && i + 2 < e && self.is_last(i + 2) {
+            if l == "before"
+                && self.next_is(i, lx::SUBJECT_PRONOUNS)
+                && i + 2 < e
+                && self.is_last(i + 2)
+            {
                 let perfect = (s..i).any(|k| {
                     self.w[k].is("had")
-                        && self.skip_adverbs(k + 1, i).is_some_and(|p| lx::is_form(&self.w[p].lower, Form::Participle))
+                        && self
+                            .skip_adverbs(k + 1, i)
+                            .is_some_and(|p| lx::is_form(&self.w[p].lower, Form::Participle))
                 });
                 let word = self.w[i + 2].lower.clone();
                 if perfect && self.w[i + 2].gap == Gap::Space && !lx::past_equals_base(&word) {
                     if let Some(v) = lx::base_verb(&word).filter(|v| v.past != v.base) {
                         let past = v.past.clone();
-                        self.add(i + 2, i + 2, &past, "past-after-past-perfect", Category::VerbForm);
+                        self.add(
+                            i + 2,
+                            i + 2,
+                            &past,
+                            "past-after-past-perfect",
+                            Category::VerbForm,
+                        );
                     }
                 }
             }
@@ -406,7 +676,10 @@ impl<'a> Checker<'a> {
                 None
             } else if letters == 1 && all_caps {
                 Some(VOWEL_LETTER_NAMES.contains(&word))
-            } else if all_caps || NOT_AFTER_ARTICLE.contains(&lower) || EITHER_ARTICLE.contains(&lower) {
+            } else if all_caps
+                || NOT_AFTER_ARTICLE.contains(&lower)
+                || EITHER_ARTICLE.contains(&lower)
+            {
                 None
             } else if YOU_SOUND.contains(&lower) {
                 Some(false)
@@ -428,7 +701,9 @@ impl<'a> Checker<'a> {
     }
 
     fn doubled(&mut self) {
-        let same = |a: &Word, b: &Word| b.gap == Gap::Space && b.lower == a.lower && (b.text == a.text || b.text == b.lower);
+        let same = |a: &Word, b: &Word| {
+            b.gap == Gap::Space && b.lower == a.lower && (b.text == a.text || b.text == b.lower)
+        };
         let mut i = 0;
         while i + 1 < self.w.len() {
             // The whole run: "in in in" becomes "in".
@@ -447,7 +722,9 @@ impl<'a> Checker<'a> {
     fn contractions(&mut self) {
         for i in 0..self.w.len() {
             let l = self.w[i].lower.clone();
-            let Some(fix) = lx::contraction(&l) else { continue };
+            let Some(fix) = lx::contraction(&l) else {
+                continue;
+            };
             // Handled as agreement: "he dont" is "he doesn't".
             if (l == "dont" || l == "doesnt")
                 && self.subject_position(i.saturating_sub(1))
@@ -487,7 +764,9 @@ impl<'a> Checker<'a> {
                 "there" => {
                     if self.next_is(i, &["going", "gonna"]) && !self.prev_is(i, BE_PRESENT_PAST) {
                         self.add(i, i, "they're", "there-they-are", Category::Homophone);
-                    } else if self.next_is(i, OWNED) && !self.prev_is(i, &["over", "out", "in", "up", "down"]) {
+                    } else if self.next_is(i, OWNED)
+                        && !self.prev_is(i, &["over", "out", "in", "up", "down"])
+                    {
                         self.add(i, i, "their", "there-their", Category::Homophone);
                     }
                 }
@@ -523,17 +802,27 @@ impl<'a> Checker<'a> {
                     }
                 }
                 "too" => {
-                    if self.prev_is(i, TO_BEFORE) && self.next(i).is_some_and(|n| lx::base_verb(&n.lower).is_some()) {
+                    if self.prev_is(i, TO_BEFORE)
+                        && self
+                            .next(i)
+                            .is_some_and(|n| lx::base_verb(&n.lower).is_some())
+                    {
                         self.add(i, i, "to", "too-to", Category::Homophone);
                     }
                 }
                 "then" => {
                     let compared = self.prev_is(i, COMPARATIVES)
-                        && self.next(i).is_some_and(|n| n.any(THAN_AFTER) || n.has_digit());
+                        && self
+                            .next(i)
+                            .is_some_and(|n| n.any(THAN_AFTER) || n.has_digit());
                     let rather = i >= s + 2
                         && self.w[s..i - 1].iter().any(|w| w.is("rather"))
-                        && self.prev(i).is_some_and(|p| lx::base_verb(&p.lower).is_some())
-                        && self.next(i).is_some_and(|n| lx::base_verb(&n.lower).is_some());
+                        && self
+                            .prev(i)
+                            .is_some_and(|p| lx::base_verb(&p.lower).is_some())
+                        && self
+                            .next(i)
+                            .is_some_and(|n| lx::base_verb(&n.lower).is_some());
                     if compared || rather {
                         self.add(i, i, "than", "then-than", Category::Homophone);
                     }

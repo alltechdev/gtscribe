@@ -39,7 +39,11 @@ pub fn tokens(text: &str) -> Vec<Token> {
         let mark = match bare.chars().next_back() {
             Some('.' | '?' | '!' | ';' | ':') => {
                 let n = tok.chars().count();
-                Some(if tok.chars().skip(n.saturating_sub(3)).any(|c| c == '?') { '?' } else { '.' })
+                Some(if tok.chars().skip(n.saturating_sub(3)).any(|c| c == '?') {
+                    '?'
+                } else {
+                    '.'
+                })
             }
             Some(',') => Some(','),
             _ => None,
@@ -57,7 +61,12 @@ pub fn tokens(text: &str) -> Vec<Token> {
             continue;
         }
         let capital = word.chars().next().is_some_and(char::is_uppercase);
-        out.push(Token { word: word.to_string(), capital, mark, starts_sentence: start });
+        out.push(Token {
+            word: word.to_string(),
+            capital,
+            mark,
+            starts_sentence: start,
+        });
         start = matches!(mark, Some('.' | '?'));
     }
     out
@@ -78,7 +87,11 @@ pub struct Counts {
 
 pub fn score(reference: &str, hypothesis: &str, c: &mut Counts) {
     let (r, h) = (tokens(reference), tokens(hypothesis));
-    let norm = |t: &[Token]| t.iter().map(|t| t.word.to_lowercase().replace('’', "'")).collect::<Vec<_>>();
+    let norm = |t: &[Token]| {
+        t.iter()
+            .map(|t| t.word.to_lowercase().replace('’', "'"))
+            .collect::<Vec<_>>()
+    };
     for (tag, a0, a1, b0, _) in opcodes(&norm(&h), &norm(&r)) {
         if tag != Tag::Equal {
             continue;
@@ -102,7 +115,13 @@ pub fn score(reference: &str, hypothesis: &str, c: &mut Counts) {
             }
             c.gaps += 1;
             for (kind, mark) in ['.', '?', ','].into_iter().enumerate() {
-                let is = |m: Option<char>| if mark == '.' { matches!(m, Some('.' | '?')) } else { m == Some(mark) };
+                let is = |m: Option<char>| {
+                    if mark == '.' {
+                        matches!(m, Some('.' | '?'))
+                    } else {
+                        m == Some(mark)
+                    }
+                };
                 match (is(rf.mark), is(hyp.mark)) {
                     (true, true) => c.marks[kind][0] += 1,
                     (false, true) => c.marks[kind][1] += 1,
@@ -117,7 +136,12 @@ pub fn score(reference: &str, hypothesis: &str, c: &mut Counts) {
 fn prf(c: &Counts, kind: usize) -> String {
     let [tp, fp, fne] = c.marks[kind].map(|v| v as f64);
     let (p, r) = (tp / (tp + fp).max(1.0), tp / (tp + fne).max(1.0));
-    format!("{:5.1} / {:5.1} / {:5.1}", 100.0 * p, 100.0 * r, 100.0 * 2.0 * p * r / (p + r).max(1e-9))
+    format!(
+        "{:5.1} / {:5.1} / {:5.1}",
+        100.0 * p,
+        100.0 * r,
+        100.0 * 2.0 * p * r / (p + r).max(1e-9)
+    )
 }
 
 pub fn report(path: &str, c: &Counts) -> String {
@@ -145,18 +169,32 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err("give at least one formatted.tsv".into());
     }
     let mut refs: BTreeMap<String, String> = BTreeMap::new();
-    for line in crate::read(refs_path)?.lines().map(str::trim).filter(|l| !l.is_empty()) {
+    for line in crate::read(refs_path)?
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+    {
         let rec = Json::parse(line).map_err(|e| format!("{refs_path}: {e}"))?;
-        if let (Some(audio), Some(text)) = (rec.get("audio_filepath").and_then(Json::str), rec.get("text").and_then(Json::str)) {
+        if let (Some(audio), Some(text)) = (
+            rec.get("audio_filepath").and_then(Json::str),
+            rec.get("text").and_then(Json::str),
+        ) {
             refs.insert(crate::stem(audio).to_string(), text.to_string());
         }
     }
     let mut loaded: Vec<(&String, HashMap<String, String>)> = Vec::new();
     for path in runs {
-        let rows = crate::read(path)?.lines().filter_map(|l| l.split_once('\t')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let rows = crate::read(path)?
+            .lines()
+            .filter_map(|l| l.split_once('\t'))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         loaded.push((path, rows));
     }
-    let ids: Vec<&String> = refs.keys().filter(|id| loaded.iter().all(|(_, rows)| rows.contains_key(*id))).collect();
+    let ids: Vec<&String> = refs
+        .keys()
+        .filter(|id| loaded.iter().all(|(_, rows)| rows.contains_key(*id)))
+        .collect();
     println!("{} utterances", ids.len());
     for (path, rows) in &loaded {
         let mut c = Counts::default();
@@ -175,7 +213,10 @@ mod tests {
     #[test]
     fn tokens_carry_capital_mark_and_sentence_start() {
         let t = tokens("Well, \"is it Tom?\" No; it's fine.");
-        let brief: Vec<(&str, bool, Option<char>, bool)> = t.iter().map(|t| (t.word.as_str(), t.capital, t.mark, t.starts_sentence)).collect();
+        let brief: Vec<(&str, bool, Option<char>, bool)> = t
+            .iter()
+            .map(|t| (t.word.as_str(), t.capital, t.mark, t.starts_sentence))
+            .collect();
         assert_eq!(
             brief,
             vec![
@@ -193,13 +234,24 @@ mod tests {
     #[test]
     fn counts_capitals_and_marks_on_matching_words() {
         let mut c = Counts::default();
-        score("He met Anna, then left. Was it late? Yes.", "He met anna then Left. Was it late. Yes.", &mut c);
+        score(
+            "He met Anna, then left. Was it late? Yes.",
+            "He met anna then Left. Was it late. Yes.",
+            &mut c,
+        );
         assert_eq!((c.start_words, c.start_missing), (3, 0));
-        assert_eq!((c.inside_words, c.inside_stray, c.inside_missing), (6, 1, 1));
+        assert_eq!(
+            (c.inside_words, c.inside_stray, c.inside_missing),
+            (6, 1, 1)
+        );
         // The last word of the reference has no gap after it.
         assert_eq!(c.gaps, 8);
         assert_eq!(c.marks, [[2, 0, 0], [0, 0, 1], [0, 0, 1]]);
         let text = report("x.tsv", &c);
-        assert!(text.contains("stray capitals 1 (16.67 %)") && text.contains("question   0.0 /   0.0 /   0.0"), "{text}");
+        assert!(
+            text.contains("stray capitals 1 (16.67 %)")
+                && text.contains("question   0.0 /   0.0 /   0.0"),
+            "{text}"
+        );
     }
 }

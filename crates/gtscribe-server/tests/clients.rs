@@ -2,7 +2,9 @@
 //! carry the same audio conversion.
 
 fn resampler(source: &str) -> String {
-    let from = source.find("function makeResampler").expect("makeResampler");
+    let from = source
+        .find("function makeResampler")
+        .expect("makeResampler");
     let to = from + source[from..].find("const WORKLET").expect("WORKLET");
     source[from..to]
         .lines()
@@ -16,9 +18,13 @@ fn resampler(source: &str) -> String {
 #[test]
 fn discourse_client_has_the_relay_clients_resampler() {
     let relay = gtscribe_server::CLIENT_JS;
-    let discourse = include_str!("../../../discourse-gtscribe/javascripts/discourse/lib/gtscribe-client.js");
+    let discourse =
+        include_str!("../../../discourse-gtscribe/javascripts/discourse/lib/gtscribe-client.js");
     let (a, b) = (resampler(relay), resampler(discourse));
-    assert!(a.contains("Math.sin") && a.len() > 800, "not the filter: {a}");
+    assert!(
+        a.contains("Math.sin") && a.len() > 800,
+        "not the filter: {a}"
+    );
     assert_eq!(a, b);
     // Definition, worklet and fallback in both; the relay's client also
     // converts recordings.

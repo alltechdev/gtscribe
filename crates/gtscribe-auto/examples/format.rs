@@ -8,6 +8,10 @@ fn main() {
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
     for line in std::io::stdin().lock().lines() {
-        let _ = writeln!(out, "{}", gtscribe_auto::auto_format(&line.expect("read standard input")));
+        let _ = writeln!(
+            out,
+            "{}",
+            gtscribe_auto::auto_format(&line.expect("read standard input"))
+        );
     }
 }

@@ -6,7 +6,13 @@ use std::io::{self, Read, Write};
 pub const MAX_MESSAGE: usize = 1 << 20;
 
 pub fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
+    let mut h: [u32; 5] = [
+        0x6745_2301,
+        0xEFCD_AB89,
+        0x98BA_DCFE,
+        0x1032_5476,
+        0xC3D2_E1F0,
+    ];
     let mut msg = data.to_vec();
     msg.push(0x80);
     while msg.len() % 64 != 56 {
@@ -29,7 +35,12 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
                 40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
                 _ => (b ^ c ^ d, 0xCA62_C1D6),
             };
-            let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(wi);
+            let t = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
             e = d;
             d = c;
             c = b.rotate_left(30);
@@ -51,18 +62,30 @@ pub fn base64(input: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for c in input.chunks(3) {
-        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
 
 /// The `Sec-WebSocket-Accept` value for a client key.
 pub fn accept_key(key: &str) -> String {
-    base64(&sha1(format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()))
+    base64(&sha1(
+        format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
+    ))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -137,7 +160,9 @@ pub fn read_message<S: Read + Write>(stream: &mut S, client_frames: bool) -> io:
         }
         if fin && opcode <= 0x2 {
             return match kind {
-                Some(0x1) => String::from_utf8(data).map(Message::Text).map_err(|_| bad("text is not UTF-8")),
+                Some(0x1) => String::from_utf8(data)
+                    .map(Message::Text)
+                    .map_err(|_| bad("text is not UTF-8")),
                 Some(_) => Ok(Message::Binary(data)),
                 None => Err(bad("continuation without a start")),
             };
@@ -146,7 +171,12 @@ pub fn read_message<S: Read + Write>(stream: &mut S, client_frames: bool) -> io:
 }
 
 /// Write one unfragmented frame. `mask` must be true for client-to-server.
-pub fn write_frame<W: Write>(stream: &mut W, opcode: u8, payload: &[u8], mask: bool) -> io::Result<()> {
+pub fn write_frame<W: Write>(
+    stream: &mut W,
+    opcode: u8,
+    payload: &[u8],
+    mask: bool,
+) -> io::Result<()> {
     let mut out = Vec::with_capacity(payload.len() + 14);
     out.push(0x80 | opcode);
     let m = if mask { 0x80 } else { 0 };
@@ -185,10 +215,19 @@ mod tests {
     fn sha1_and_accept_key_known_answers() {
         let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
         assert_eq!(hex(&sha1(b"")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
-        assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
-        assert_eq!(hex(&sha1(&[b'a'; 1000])), "291e9a6c66994949b57ba5e650361e98fc36b1ba");
+        assert_eq!(
+            hex(&sha1(b"abc")),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
+        assert_eq!(
+            hex(&sha1(&[b'a'; 1000])),
+            "291e9a6c66994949b57ba5e650361e98fc36b1ba"
+        );
         // The example from RFC 6455 section 1.3.
-        assert_eq!(accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+        assert_eq!(
+            accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+        );
     }
 
     struct Pipe(io::Cursor<Vec<u8>>, Vec<u8>);
@@ -214,7 +253,10 @@ mod tests {
             let mut wire = Vec::new();
             write_frame(&mut wire, 0x2, &payload, true).unwrap();
             let mut p = Pipe(io::Cursor::new(wire), Vec::new());
-            assert_eq!(read_message(&mut p, true).unwrap(), Message::Binary(payload));
+            assert_eq!(
+                read_message(&mut p, true).unwrap(),
+                Message::Binary(payload)
+            );
         }
     }
 
@@ -226,19 +268,35 @@ mod tests {
         wire.extend([0x89, 0x81, 0, 0, 0, 0, b'p']);
         wire.extend([0x80, 0x83, 0, 0, 0, 0, b'l', b'l', b'o']);
         let mut p = Pipe(io::Cursor::new(wire), Vec::new());
-        assert_eq!(read_message(&mut p, true).unwrap(), Message::Text("hello".into()));
+        assert_eq!(
+            read_message(&mut p, true).unwrap(),
+            Message::Text("hello".into())
+        );
         assert_eq!(p.1, [0x8A, 0x01, b'p'], "ping must be answered with a pong");
 
         let unmasked = [0x82, 0x01, 0x00];
-        assert!(read_message(&mut Pipe(io::Cursor::new(unmasked.to_vec()), Vec::new()), true).is_err());
+        assert!(read_message(
+            &mut Pipe(io::Cursor::new(unmasked.to_vec()), Vec::new()),
+            true
+        )
+        .is_err());
         let huge = [0x82, 0xff, 0, 0, 0, 0, 0x10, 0, 0, 0];
         assert!(read_message(&mut Pipe(io::Cursor::new(huge.to_vec()), Vec::new()), true).is_err());
         let stray = [0x80, 0x80, 0, 0, 0, 0];
-        assert!(read_message(&mut Pipe(io::Cursor::new(stray.to_vec()), Vec::new()), true).is_err());
+        assert!(
+            read_message(&mut Pipe(io::Cursor::new(stray.to_vec()), Vec::new()), true).is_err()
+        );
         let bad_text = [0x81, 0x81, 0, 0, 0, 0, 0xff];
-        assert!(read_message(&mut Pipe(io::Cursor::new(bad_text.to_vec()), Vec::new()), true).is_err());
+        assert!(read_message(
+            &mut Pipe(io::Cursor::new(bad_text.to_vec()), Vec::new()),
+            true
+        )
+        .is_err());
         let close = [0x88, 0x80, 0, 0, 0, 0];
-        assert_eq!(read_message(&mut Pipe(io::Cursor::new(close.to_vec()), Vec::new()), true).unwrap(), Message::Close);
+        assert_eq!(
+            read_message(&mut Pipe(io::Cursor::new(close.to_vec()), Vec::new()), true).unwrap(),
+            Message::Close
+        );
         assert!(read_message(&mut Pipe(io::Cursor::new(vec![0x82]), Vec::new()), true).is_err());
     }
 
@@ -285,6 +343,9 @@ mod tests {
                 }
             }
         }
-        assert!(messages > 0 && errors > 0, "{messages} messages, {errors} errors");
+        assert!(
+            messages > 0 && errors > 0,
+            "{messages} messages, {errors} errors"
+        );
     }
 }

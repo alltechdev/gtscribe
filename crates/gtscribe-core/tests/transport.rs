@@ -2,7 +2,9 @@
 //! Real sockets, real threads; no Google traffic.
 
 use gtscribe_core::wire::{frame, put_blob, put_integer, END_FRAME, PREAMBLE};
-use gtscribe_core::{recognize, CancelToken, Channel, Endpoint, Error, Options, Proxy, StreamingSession};
+use gtscribe_core::{
+    recognize, CancelToken, Channel, Endpoint, Error, Options, Proxy, StreamingSession,
+};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -22,7 +24,11 @@ fn event(fin: Option<&str>, partial: Option<&str>, status: Option<u64>) -> Vec<u
     if let Some(p) = partial {
         result.extend(blob(4, &blob(1, &blob(1, p.as_bytes()))));
     }
-    let mut message = if result.is_empty() { Vec::new() } else { blob(1_253_625, &blob(1, &result)) };
+    let mut message = if result.is_empty() {
+        Vec::new()
+    } else {
+        blob(1_253_625, &blob(1, &result))
+    };
     if let Some(s) = status {
         put_integer(&mut message, 1, s);
     }
@@ -40,13 +46,28 @@ struct Reply {
 
 impl Reply {
     fn ok(body: Vec<u8>) -> Self {
-        Reply { status: 200, body, chunked: true, hang: false }
+        Reply {
+            status: 200,
+            body,
+            chunked: true,
+            hang: false,
+        }
     }
     fn status(status: u16) -> Self {
-        Reply { status, body: Vec::new(), chunked: false, hang: false }
+        Reply {
+            status,
+            body: Vec::new(),
+            chunked: false,
+            hang: false,
+        }
     }
     fn hang() -> Self {
-        Reply { status: 200, body: Vec::new(), chunked: false, hang: true }
+        Reply {
+            status: 200,
+            body: Vec::new(),
+            chunked: false,
+            hang: true,
+        }
     }
 }
 
@@ -96,9 +117,25 @@ fn serve(up: Reply, down: Reply) -> (Options, Arc<Mutex<Seen>>) {
                 }
                 let first = head.lines().next().unwrap_or("").to_owned();
                 let is_up = first.contains("/m/voice-search/up?");
-                let pair = first.split("pair=").nth(1).unwrap_or("").split(' ').next().unwrap_or("").to_owned();
-                let body = if is_up { read_chunked(&mut r) } else { Vec::new() };
-                seen.lock().unwrap().requests.push((if is_up { "up" } else { "down" }.into(), pair, head, body));
+                let pair = first
+                    .split("pair=")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split(' ')
+                    .next()
+                    .unwrap_or("")
+                    .to_owned();
+                let body = if is_up {
+                    read_chunked(&mut r)
+                } else {
+                    Vec::new()
+                };
+                seen.lock().unwrap().requests.push((
+                    if is_up { "up" } else { "down" }.into(),
+                    pair,
+                    head,
+                    body,
+                ));
                 let reply = if is_up { up } else { down };
                 let mut w = sock;
                 if reply.hang {
@@ -125,7 +162,12 @@ fn serve(up: Reply, down: Reply) -> (Options, Arc<Mutex<Seen>>) {
         }
     });
     let opts = Options {
-        endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
+        endpoint: Endpoint {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+            extra_roots: Vec::new(),
+        },
         proxy: Proxy::Direct,
         retries: 0,
         trailing_silence: std::time::Duration::ZERO,
@@ -154,7 +196,10 @@ fn run(up: Reply, down: Reply) -> gtscribe_core::Result<(Channel, String)> {
     let up = seen.requests.iter().find(|r| r.0 == "up").unwrap();
     assert_eq!(down.1, up.1, "pair must match");
     assert_eq!(down.1.len(), 32);
-    assert!(down.1.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+    assert!(down
+        .1
+        .bytes()
+        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
     assert!(down.2.contains("Content-Length: 0\r\n"));
     assert!(up.2.contains("Transfer-Encoding: chunked\r\n"));
     for h in [&down.2, &up.2] {
@@ -169,7 +214,10 @@ fn run(up: Reply, down: Reply) -> gtscribe_core::Result<(Channel, String)> {
 
 #[test]
 fn download_route() {
-    assert_eq!(run(Reply::ok(vec![]), Reply::ok(hello())).unwrap(), (Channel::Down, "hello".into()));
+    assert_eq!(
+        run(Reply::ok(vec![]), Reply::ok(hello())).unwrap(),
+        (Channel::Down, "hello".into())
+    );
 }
 
 #[test]
@@ -184,26 +232,44 @@ fn download_route_with_content_length_bodies() {
 #[test]
 fn upload_route_even_when_download_failed() {
     let up = Reply::ok(event(Some("upload"), None, Some(1)));
-    assert_eq!(run(up, Reply::status(504)).unwrap(), (Channel::Up, "upload".into()));
+    assert_eq!(
+        run(up, Reply::status(504)).unwrap(),
+        (Channel::Up, "upload".into())
+    );
 }
 
 #[test]
 fn upload_route_wins_while_download_hangs() {
     let up = Reply::ok(event(Some("upload"), None, Some(1)));
-    assert_eq!(run(up, Reply::hang()).unwrap(), (Channel::Up, "upload".into()));
+    assert_eq!(
+        run(up, Reply::hang()).unwrap(),
+        (Channel::Up, "upload".into())
+    );
 }
 
 #[test]
 fn download_failure_when_upload_empty() {
     let e = run(Reply::ok(vec![]), Reply::status(504)).unwrap_err();
-    assert!(matches!(e, Error::Http { route: "down", status: 504 }), "{e:?}");
+    assert!(
+        matches!(
+            e,
+            Error::Http {
+                route: "down",
+                status: 504
+            }
+        ),
+        "{e:?}"
+    );
 }
 
 #[test]
 fn upload_http_errors_and_redirect_rejected() {
     for status in [403, 302, 500] {
         let e = run(Reply::status(status), Reply::ok(hello())).unwrap_err();
-        assert!(matches!(e, Error::Http { route: "up", status: s } if s == status), "{e:?}");
+        assert!(
+            matches!(e, Error::Http { route: "up", status: s } if s == status),
+            "{e:?}"
+        );
     }
 }
 
@@ -215,7 +281,11 @@ fn malformed_upload_response_is_not_replaced_by_download() {
 
 #[test]
 fn incomplete_download_response() {
-    let e = run(Reply::ok(vec![]), Reply::ok(event(None, Some("not final"), None))).unwrap_err();
+    let e = run(
+        Reply::ok(vec![]),
+        Reply::ok(event(None, Some("not final"), None)),
+    )
+    .unwrap_err();
     assert!(matches!(e, Error::Protocol(_)), "{e:?}");
 }
 
@@ -227,9 +297,18 @@ fn rejected_status_on_download() {
 
 #[test]
 fn connection_refused_is_startup_failure() {
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let opts = Options {
-        endpoint: Endpoint { host: "127.0.0.1".into(), port, tls: false, extra_roots: Vec::new() },
+        endpoint: Endpoint {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+            extra_roots: Vec::new(),
+        },
         proxy: Proxy::Direct,
         retries: 0,
         trailing_silence: std::time::Duration::ZERO,
@@ -262,7 +341,10 @@ fn partials_deduplicated_and_ordered() {
 
 #[test]
 fn cancel_interrupts_blocked_network_reads() {
-    for (up, down) in [(Reply::hang(), Reply::hang()), (Reply::ok(vec![]), Reply::hang())] {
+    for (up, down) in [
+        (Reply::hang(), Reply::hang()),
+        (Reply::ok(vec![]), Reply::hang()),
+    ] {
         let (mut opts, _) = serve(up, down);
         opts.cancel = CancelToken::new();
         let token = opts.cancel.clone();
@@ -281,7 +363,9 @@ fn cancel_interrupts_blocked_network_reads() {
 fn cancelled_before_start() {
     let (opts, seen) = serve(Reply::ok(vec![]), Reply::ok(hello()));
     opts.cancel.cancel();
-    assert!(recognize(PCM, false, &opts, |_| {}).unwrap_err().is_cancelled());
+    assert!(recognize(PCM, false, &opts, |_| {})
+        .unwrap_err()
+        .is_cancelled());
     assert!(seen.lock().unwrap().requests.is_empty());
 }
 
@@ -321,7 +405,10 @@ fn paced_upload_takes_audio_duration() {
     let t = Instant::now();
     recognize(&pcm[..], true, &opts, |_| {}).unwrap();
     let took = t.elapsed();
-    assert!(took >= Duration::from_millis(950) && took < Duration::from_millis(2500), "{took:?}");
+    assert!(
+        took >= Duration::from_millis(950) && took < Duration::from_millis(2500),
+        "{took:?}"
+    );
 }
 
 fn decode_upload_pcm(body: &[u8]) -> Vec<u8> {
@@ -357,7 +444,13 @@ fn pcm_conserved_for_reader_of_any_size() {
         assert_eq!(decode_upload_pcm(&up.3), data, "size {size}");
     }
     let data: Vec<u8> = (0..70_000usize).map(|i| (i * 7 % 253) as u8).collect();
-    assert_eq!(decode_upload_pcm(&gtscribe_core::build_request(&data[..], "00000000-0000-0000-0000-000000000000").unwrap()), data);
+    assert_eq!(
+        decode_upload_pcm(
+            &gtscribe_core::build_request(&data[..], "00000000-0000-0000-0000-000000000000")
+                .unwrap()
+        ),
+        data
+    );
 }
 
 #[test]
@@ -366,7 +459,8 @@ fn streaming_session_conserves_pcm_across_odd_writes() {
     let (opts, seen) = serve(Reply::ok(vec![]), Reply::ok(hello()));
     let partials = Arc::new(Mutex::new(Vec::new()));
     let p2 = partials.clone();
-    let mut s = StreamingSession::start(opts, move |t| p2.lock().unwrap().push(t.to_owned())).unwrap();
+    let mut s =
+        StreamingSession::start(opts, move |t| p2.lock().unwrap().push(t.to_owned())).unwrap();
     // Odd-sized writes that split samples across calls.
     for piece in data.chunks(777) {
         s.write(piece).unwrap();
@@ -401,5 +495,14 @@ fn streaming_session_cancel_and_errors() {
     let mut s = StreamingSession::start(opts, |_| {}).unwrap();
     s.write(&[0u8; 3200]).unwrap();
     let e = s.finish().unwrap_err();
-    assert!(matches!(e, Error::Http { route: "up", status: 403 }), "{e:?}");
+    assert!(
+        matches!(
+            e,
+            Error::Http {
+                route: "up",
+                status: 403
+            }
+        ),
+        "{e:?}"
+    );
 }

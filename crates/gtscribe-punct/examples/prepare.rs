@@ -17,10 +17,18 @@
 
 use std::io::{BufRead, Write};
 
-const TITLES: [&str; 12] = ["Mr.", "Mrs.", "Ms.", "Dr.", "St.", "Jr.", "Sr.", "Prof.", "Mt.", "Capt.", "Gen.", "Col."];
+const TITLES: [&str; 12] = [
+    "Mr.", "Mrs.", "Ms.", "Dr.", "St.", "Jr.", "Sr.", "Prof.", "Mt.", "Capt.", "Gen.", "Col.",
+];
 
 fn ok_chars(s: &str) -> bool {
-    s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | ',' | '?' | '!' | '\'' | '"' | '-' | ';' | ':' | '$' | '%' | '&'))
+    s.chars().all(|c| {
+        c.is_alphanumeric()
+            || matches!(
+                c,
+                ' ' | '.' | ',' | '?' | '!' | '\'' | '"' | '-' | ';' | ':' | '$' | '%' | '&'
+            )
+    })
 }
 
 /// Sentence ends inside a paragraph: after . ? ! (and closing quotes), when
@@ -33,7 +41,10 @@ fn split_sentences(p: &str) -> Vec<String> {
         cur.push(w);
         let core = w.trim_end_matches(['"', '\'']);
         let ends = core.ends_with(['.', '?', '!']);
-        let next_starts = words.get(k + 1).and_then(|n| n.trim_start_matches(['"', '\'']).chars().next()).is_some_and(|c| c.is_uppercase() || c.is_ascii_digit());
+        let next_starts = words
+            .get(k + 1)
+            .and_then(|n| n.trim_start_matches(['"', '\'']).chars().next())
+            .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit());
         if ends && next_starts {
             out.push(cur.join(" "));
             cur.clear();
@@ -93,7 +104,13 @@ fn main() {
             }
         }
         let p = p.trim();
-        if p.is_empty() || p.contains("..") || p.contains("--") || p.contains(" - ") || p.contains("''") || !ok_chars(p) {
+        if p.is_empty()
+            || p.contains("..")
+            || p.contains("--")
+            || p.contains(" - ")
+            || p.contains("''")
+            || !ok_chars(p)
+        {
             continue;
         }
         for s in split_sentences(p) {
@@ -118,7 +135,8 @@ fn main() {
                     let core = w.trim_end_matches(['.', ',', '?', '!', ';', '\'', '"']);
                     let b = core.as_bytes();
                     (core.contains('.') && !b.iter().all(|c| c.is_ascii_digit() || *c == b'.'))
-                        || (core.contains(':') && !b.iter().all(|c| c.is_ascii_digit() || *c == b':'))
+                        || (core.contains(':')
+                            && !b.iter().all(|c| c.is_ascii_digit() || *c == b':'))
                         || w.ends_with(':')
                         || w.starts_with(['\'', '-'])
                 }) {
@@ -126,11 +144,22 @@ fn main() {
                 }
                 let first = s.chars().next().unwrap();
                 let last_ok = s.trim_end_matches(['"', '\'']).ends_with(['.', '?', '!']);
-                if strict && (!(first.is_uppercase() || first.is_ascii_digit()) || !last_ok || words.iter().any(|w| matches!(*w, "i" | "i'm" | "i've" | "i'll" | "i'd" | "im" | "u" | "ur"))) {
+                if strict
+                    && (!(first.is_uppercase() || first.is_ascii_digit())
+                        || !last_ok
+                        || words.iter().any(|w| {
+                            matches!(
+                                *w,
+                                "i" | "i'm" | "i've" | "i'll" | "i'd" | "im" | "u" | "ur"
+                            )
+                        }))
+                {
                     continue;
                 }
                 // Lines shouting in capitals are headings or noise.
-                if s.chars().filter(|c| c.is_uppercase()).count() * 2 > s.chars().filter(|c| c.is_alphabetic()).count() + 2 {
+                if s.chars().filter(|c| c.is_uppercase()).count() * 2
+                    > s.chars().filter(|c| c.is_alphabetic()).count() + 2
+                {
                     continue;
                 }
                 writeln!(out, "{s}").unwrap();

@@ -12,7 +12,10 @@ pub enum Json {
 
 impl Json {
     pub fn parse(text: &str) -> Result<Json, String> {
-        let mut p = Parser { s: text.as_bytes(), i: 0 };
+        let mut p = Parser {
+            s: text.as_bytes(),
+            i: 0,
+        };
         let v = p.value()?;
         p.space();
         if p.i != p.s.len() {
@@ -132,7 +135,12 @@ impl Parser<'_> {
             Some(b'n') => self.word("null", Json::Null),
             Some(_) => {
                 let start = self.i;
-                while self.i < self.s.len() && matches!(self.s[self.i], b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E') {
+                while self.i < self.s.len()
+                    && matches!(
+                        self.s[self.i],
+                        b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'
+                    )
+                {
                     self.i += 1;
                 }
                 std::str::from_utf8(&self.s[start..self.i])
@@ -145,7 +153,11 @@ impl Parser<'_> {
     }
 
     fn hex4(&mut self) -> Result<u32, String> {
-        let h = self.s.get(self.i..self.i + 4).and_then(|h| std::str::from_utf8(h).ok()).ok_or("short \\u escape")?;
+        let h = self
+            .s
+            .get(self.i..self.i + 4)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .ok_or("short \\u escape")?;
         self.i += 4;
         u32::from_str_radix(h, 16).map_err(|_| "bad \\u escape".to_string())
     }
@@ -157,7 +169,9 @@ impl Parser<'_> {
             let c = *self.s.get(self.i).ok_or("unterminated string")?;
             self.i += 1;
             match c {
-                b'"' => return String::from_utf8(out).map_err(|_| "string is not UTF-8".to_string()),
+                b'"' => {
+                    return String::from_utf8(out).map_err(|_| "string is not UTF-8".to_string())
+                }
                 b'\\' => {
                     let e = *self.s.get(self.i).ok_or("unterminated escape")?;
                     self.i += 1;
@@ -169,10 +183,14 @@ impl Parser<'_> {
                         b'f' => '\u{c}',
                         b'u' => {
                             let mut code = self.hex4()?;
-                            if (0xD800..0xDC00).contains(&code) && self.s[self.i..].starts_with(b"\\u") {
+                            if (0xD800..0xDC00).contains(&code)
+                                && self.s[self.i..].starts_with(b"\\u")
+                            {
                                 self.i += 2;
                                 let low = self.hex4()?;
-                                code = 0x10000 + ((code - 0xD800) << 10) + (low.wrapping_sub(0xDC00) & 0x3FF);
+                                code = 0x10000
+                                    + ((code - 0xD800) << 10)
+                                    + (low.wrapping_sub(0xDC00) & 0x3FF);
                             }
                             char::from_u32(code).unwrap_or('\u{FFFD}')
                         }
@@ -196,7 +214,10 @@ mod tests {
         assert_eq!(v.get("id").and_then(Json::str), Some("a-1"));
         assert_eq!(v.get("rms").and_then(Json::arr).map(<[Json]>::len), Some(3));
         let pair = v.get("t").unwrap().arr().unwrap()[0].arr().unwrap();
-        assert_eq!((pair[0].num(), pair[1].str()), (Some(0.5), Some("he said \"hi\"")));
+        assert_eq!(
+            (pair[0].num(), pair[1].str()),
+            (Some(0.5), Some("he said \"hi\""))
+        );
         assert_eq!(v.get("u").and_then(Json::str), Some("café 🙂"));
         assert!(v.get("missing").is_none());
         assert!(Json::parse("{\"a\": 1} x").is_err());

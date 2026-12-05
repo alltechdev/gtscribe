@@ -119,16 +119,23 @@ impl Profile {
         Ok(out)
     }
 
-    fn parse_lines<'a>(lines: impl Iterator<Item = (usize, &'a str)>) -> std::result::Result<Profile, String> {
+    fn parse_lines<'a>(
+        lines: impl Iterator<Item = (usize, &'a str)>,
+    ) -> std::result::Result<Profile, String> {
         let mut p = Profile::default();
         for (number, line) in lines {
             let line = line.split('#').next().unwrap_or("").trim();
             if line.is_empty() {
                 continue;
             }
-            let (key, value) = line.split_once('=').ok_or(format!("line {}: expected key = value", number + 1))?;
+            let (key, value) = line
+                .split_once('=')
+                .ok_or(format!("line {}: expected key = value", number + 1))?;
             let value = value.trim();
-            let safe = |v: &str| v.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '?' | '#'));
+            let safe = |v: &str| {
+                v.chars()
+                    .all(|c| c.is_ascii_graphic() && !matches!(c, '?' | '#'))
+            };
             match key.trim() {
                 "locale" => p.locale = value.to_owned(),
                 "client" => p.client = value.to_owned(),
@@ -137,15 +144,22 @@ impl Profile {
                 "model" => p.model = value.to_owned(),
                 "application" => p.application = value.to_owned(),
                 "up_path" | "down_path" if !(value.starts_with('/') && safe(value)) => {
-                    return Err(format!("line {}: a path must start with / and contain no spaces or ?", number + 1));
+                    return Err(format!(
+                        "line {}: a path must start with / and contain no spaces or ?",
+                        number + 1
+                    ));
                 }
                 "up_path" => p.up_path = value.to_owned(),
                 "down_path" => p.down_path = value.to_owned(),
                 "trailing_silence" => {
-                    let seconds: f32 = value.parse().ok().filter(|s: &f32| (0.0..=30.0).contains(s)).ok_or(format!(
-                        "line {}: trailing_silence must be seconds from 0 to 30",
-                        number + 1
-                    ))?;
+                    let seconds: f32 = value
+                        .parse()
+                        .ok()
+                        .filter(|s: &f32| (0.0..=30.0).contains(s))
+                        .ok_or(format!(
+                            "line {}: trailing_silence must be seconds from 0 to 30",
+                            number + 1
+                        ))?;
                     p.trailing_silence = Some(std::time::Duration::from_secs_f32(seconds));
                 }
                 "settings" => {
@@ -153,11 +167,15 @@ impl Profile {
                         .split_whitespace()
                         .map(|pair| {
                             let (n, v) = pair.split_once(':')?;
-                            let n: u32 = n.parse().ok().filter(|n| (1..=536_870_911).contains(n))?;
+                            let n: u32 =
+                                n.parse().ok().filter(|n| (1..=536_870_911).contains(n))?;
                             Some((n, v.parse().ok()?))
                         })
                         .collect::<Option<Vec<_>>>()
-                        .ok_or(format!("line {}: settings must look like 3:5 5:1", number + 1))?;
+                        .ok_or(format!(
+                            "line {}: settings must look like 3:5 5:1",
+                            number + 1
+                        ))?;
                 }
                 other => return Err(format!("line {}: unknown key {other:?}", number + 1)),
             }
@@ -222,7 +240,11 @@ pub fn header_for(profile: &Profile, request_id: &str) -> Vec<u8> {
             }
         }),
     );
-    put_blob(&mut out, 27_423_252, &nested(|r| put_blob(r, 1, request_id.as_bytes())));
+    put_blob(
+        &mut out,
+        27_423_252,
+        &nested(|r| put_blob(r, 1, request_id.as_bytes())),
+    );
     put_blob(&mut out, 77_499_489, &nested(|z| put_integer(z, 1, 0)));
     out
 }
@@ -258,7 +280,9 @@ fn varint_len(mut value: u64) -> usize {
 /// buffer serves a whole recording and the samples are copied once.
 pub fn audio_frame_into(out: &mut Vec<u8>, pcm: &[u8]) -> Result<()> {
     if pcm.is_empty() || pcm.len() % 2 != 0 {
-        return Err(Error::protocol("audio chunk must contain whole signed 16-bit samples"));
+        return Err(Error::protocol(
+            "audio chunk must contain whole signed 16-bit samples",
+        ));
     }
     let inner = 1 + varint_len(pcm.len() as u64) + pcm.len();
     let payload = 2 + varint_len((293_101 << 3) | 2) + varint_len(inner as u64) + inner;
@@ -358,10 +382,16 @@ pub fn fields(data: &[u8]) -> Result<Vec<Field<'_>>> {
                 Value::Bytes(bytes)
             }
             other => {
-                return Err(Error::protocol(format!("unsupported protobuf wire type {other}")));
+                return Err(Error::protocol(format!(
+                    "unsupported protobuf wire type {other}"
+                )));
             }
         };
-        out.push(Field { number: number as u32, wire, value });
+        out.push(Field {
+            number: number as u32,
+            wire,
+            value,
+        });
     }
     Ok(out)
 }
@@ -453,6 +483,9 @@ pub struct ResultDecoder {
     /// When set, receives before each partial result how far into the
     /// audio it reaches, in microseconds (when the service says).
     pub audio_micros: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    /// Silence that was sent in front of the audio: taken off every
+    /// position and time, which then count from the audio's own beginning.
+    pub lead_micros: u64,
     empty_frames: u32,
     /// Response fields this decoder does not use, as (nesting level, field
     /// number, wire type). Level 0 is the frame, 1 the recognition envelope,
@@ -474,7 +507,11 @@ impl ResultDecoder {
     /// Process one frame payload. Calls `on_partial` with each display
     /// hypothesis (committed prefix + current draft). Returns
     /// `Ok(Some(final_text))` once the server reports completion.
-    pub fn feed(&mut self, payload: &[u8], on_partial: &mut dyn FnMut(&str) -> Result<()>) -> Result<Option<String>> {
+    pub fn feed(
+        &mut self,
+        payload: &[u8],
+        on_partial: &mut dyn FnMut(&str) -> Result<()>,
+    ) -> Result<Option<String>> {
         if payload.is_empty() {
             self.empty_frames += 1;
             if self.empty_frames > MAX_EMPTY_FRAMES {
@@ -510,14 +547,22 @@ impl ResultDecoder {
                             self.committed.push(text.to_owned());
                             // Times, confidence and other readings are extras:
                             // whatever is missing or malformed is left out.
-                            let micros = |n| varint_field(&segment, n).map(std::time::Duration::from_micros);
+                            let lead = self.lead_micros;
+                            let micros = |n| {
+                                varint_field(&segment, n).map(|t| {
+                                    std::time::Duration::from_micros(t.saturating_sub(lead))
+                                })
+                            };
                             let alternatives = readings[1..]
                                 .iter()
                                 .take(MAX_ALTERNATIVES)
                                 .filter_map(|r| {
                                     let r = fields(r).ok()?;
                                     let text = first_text(&r, 1).ok()?.trim().to_owned();
-                                    (!text.is_empty()).then(|| Alternative { text, confidence: float_field(&r, 2) })
+                                    (!text.is_empty()).then(|| Alternative {
+                                        text,
+                                        confidence: float_field(&r, 2),
+                                    })
                                 })
                                 .collect();
                             self.segments.push(Segment {
@@ -535,10 +580,16 @@ impl ResultDecoder {
                 // or still open to change (0.01); the settled ones come first.
                 let (mut settled_draft, mut open) = (0, false);
                 // How far into the audio this result reaches.
-                let mut reaches = self.segments.last().and_then(|s| s.end).map(|d| d.as_micros() as u64);
+                let mut reaches = self
+                    .segments
+                    .last()
+                    .and_then(|s| s.end)
+                    .map(|d| d.as_micros() as u64);
                 for partial in blobs(&result, 4) {
                     let partial = fields(partial)?;
-                    reaches = varint_field(&partial, 3).or(reaches);
+                    reaches = varint_field(&partial, 3)
+                        .map(|t| t.saturating_sub(self.lead_micros))
+                        .or(reaches);
                     for token in blobs(&partial, 1) {
                         let token = fields(token)?;
                         draft.push_str(&first_text(&token, 1)?);
@@ -548,7 +599,11 @@ impl ResultDecoder {
                         }
                     }
                 }
-                let settled_words = self.committed.iter().map(|c| c.split_whitespace().count()).sum::<usize>()
+                let settled_words = self
+                    .committed
+                    .iter()
+                    .map(|c| c.split_whitespace().count())
+                    .sum::<usize>()
                     + draft[..settled_draft].split_whitespace().count();
                 let draft = draft.trim();
                 let mut text = self.committed.join(" ");
@@ -575,7 +630,9 @@ impl ResultDecoder {
         });
         match status {
             Some(1) => Ok(Some(self.committed_text())),
-            Some(s @ (2 | 3)) => Err(Error::protocol(format!("server rejected recognition: status={s}"))),
+            Some(s @ (2 | 3)) => Err(Error::protocol(format!(
+                "server rejected recognition: status={s}"
+            ))),
             _ => Ok(None),
         }
     }
@@ -585,7 +642,11 @@ fn read_exact_or_incomplete<R: Read + ?Sized>(src: &mut R, buf: &mut [u8]) -> Re
     let mut filled = 0;
     while filled < buf.len() {
         match src.read(&mut buf[filled..]) {
-            Ok(0) => return Err(Error::protocol("incomplete recognition response (EOF before completion)")),
+            Ok(0) => {
+                return Err(Error::protocol(
+                    "incomplete recognition response (EOF before completion)",
+                ))
+            }
             Ok(n) => filled += n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e.into()),
@@ -596,7 +657,10 @@ fn read_exact_or_incomplete<R: Read + ?Sized>(src: &mut R, buf: &mut [u8]) -> Re
 
 /// Read framed responses from `src` until completion. EOF before a
 /// completion status is an error.
-pub fn read_results<R: Read + ?Sized>(src: &mut R, on_partial: &mut dyn FnMut(&str) -> Result<()>) -> Result<String> {
+pub fn read_results<R: Read + ?Sized>(
+    src: &mut R,
+    on_partial: &mut dyn FnMut(&str) -> Result<()>,
+) -> Result<String> {
     read_results_into(src, &mut ResultDecoder::new(), on_partial)
 }
 
@@ -613,7 +677,9 @@ pub fn read_results_into<R: Read + ?Sized>(
         read_exact_or_incomplete(src, &mut len)?;
         let size = u32::from_be_bytes(len) as usize;
         if size > MAX_FRAME {
-            return Err(Error::protocol(format!("invalid response frame size: {size}")));
+            return Err(Error::protocol(format!(
+                "invalid response frame size: {size}"
+            )));
         }
         payload.resize(size, 0);
         read_exact_or_incomplete(src, &mut payload)?;

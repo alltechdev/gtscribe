@@ -19,7 +19,11 @@ pub struct Format {
 
 impl Default for Format {
     fn default() -> Self {
-        Format { commands: false, identifier: false, sentence_start: true }
+        Format {
+            commands: false,
+            identifier: false,
+            sentence_start: true,
+        }
     }
 }
 
@@ -36,7 +40,10 @@ fn same_letter(c: char, pattern: char) -> bool {
     if c.is_ascii() {
         return c.to_ascii_lowercase() == pattern;
     }
-    matches!((c, pattern), ('\u{130}' | '\u{131}', 'i') | ('\u{17f}', 's') | ('\u{212a}', 'k'))
+    matches!(
+        (c, pattern),
+        ('\u{130}' | '\u{131}', 'i') | ('\u{17f}', 's') | ('\u{212a}', 'k')
+    )
 }
 
 fn starts_with_ci(text: &[char], at: usize, pattern: &str) -> bool {
@@ -141,8 +148,8 @@ pub fn has_protected_span(text: &str) -> bool {
 }
 
 const ABBREVIATIONS: [&str; 18] = [
-    "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "inc", "corp", "dept", "fig", "e.g", "i.e", "a.m",
-    "p.m",
+    "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "inc", "corp", "dept", "fig",
+    "e.g", "i.e", "a.m", "p.m",
 ];
 
 /// `(?:[A-Za-z]\.)+[A-Za-z]` or a single capital letter.
@@ -152,7 +159,13 @@ fn is_initialism(prior: &[char]) -> bool {
     }
     prior.len() >= 3
         && prior.len() % 2 == 1
-        && prior.iter().enumerate().all(|(i, &c)| if i % 2 == 0 { c.is_ascii_alphabetic() } else { c == '.' })
+        && prior.iter().enumerate().all(|(i, &c)| {
+            if i % 2 == 0 {
+                c.is_ascii_alphabetic()
+            } else {
+                c == '.'
+            }
+        })
 }
 
 fn push_title(out: &mut String, c: char) {
@@ -183,7 +196,8 @@ fn fix_pronoun(piece: &[char], out: &mut String) {
         let standalone = c == 'i'
             && (k == 0 || !is_word(piece[k - 1]))
             && !piece.get(k + 1).is_some_and(|&n| is_word(n))
-            && !(piece.get(k + 1) == Some(&'.') && piece.get(k + 2).is_some_and(|n| n.is_ascii_alphabetic()));
+            && !(piece.get(k + 1) == Some(&'.')
+                && piece.get(k + 2).is_some_and(|n| n.is_ascii_alphabetic()));
         out.push(if standalone { 'I' } else { c });
     }
 }
@@ -298,18 +312,29 @@ fn substitute_commands(piece: &[char], out: &mut String) {
         if boundary {
             // "the word comma" inserts the literal phrase instead of the symbol.
             // The prefix itself must be spoken plainly (single space).
-            let literal = ["the word", "the words", "the phrase"].iter().find_map(|prefix| {
-                if !starts_with_ci(piece, i, prefix) {
-                    return None;
-                }
-                let after = skip_spaces(piece, i + prefix.len())?;
-                command_at(piece, after).map(|(_, end)| (after, end))
-            });
+            let literal = ["the word", "the words", "the phrase"]
+                .iter()
+                .find_map(|prefix| {
+                    if !starts_with_ci(piece, i, prefix) {
+                        return None;
+                    }
+                    let after = skip_spaces(piece, i + prefix.len())?;
+                    command_at(piece, after).map(|(_, end)| (after, end))
+                });
             if let Some((start, end)) = literal {
                 let phrase: String = piece[start..end].iter().collect();
-                out.push_str(&phrase.split(is_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+                out.push_str(
+                    &phrase
+                        .split(is_space)
+                        .filter(|w| !w.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                );
                 i = end;
-                if let Some(&p) = piece.get(i).filter(|c| matches!(c, ',' | '.' | '!' | '?' | ';' | ':')) {
+                if let Some(&p) = piece
+                    .get(i)
+                    .filter(|c| matches!(c, ',' | '.' | '!' | '?' | ';' | ':'))
+                {
                     out.push(p);
                     i += 1;
                 }
@@ -319,7 +344,10 @@ fn substitute_commands(piece: &[char], out: &mut String) {
                 out.push_str(COMMANDS[index].1);
                 i = end;
                 // Punctuation the recognizer attached to the command word is dropped.
-                if piece.get(i).is_some_and(|c| matches!(c, ',' | '.' | '!' | '?' | ';' | ':')) {
+                if piece
+                    .get(i)
+                    .is_some_and(|c| matches!(c, ',' | '.' | '!' | '?' | ';' | ':'))
+                {
                     i += 1;
                 }
                 continue;
@@ -342,7 +370,10 @@ fn tidy_after_commands(text: &str) -> String {
             while j < chars.len() && blank(chars[j]) {
                 j += 1;
             }
-            if chars.get(j).is_some_and(|c| matches!(c, ',' | '.' | ';' | ':' | '!' | '?')) {
+            if chars
+                .get(j)
+                .is_some_and(|c| matches!(c, ',' | '.' | ';' | ':' | '!' | '?'))
+            {
                 i = j;
                 continue;
             }
@@ -368,7 +399,10 @@ fn tidy_after_commands(text: &str) -> String {
             i += 1;
         }
     }
-    out.iter().collect::<String>().trim_matches(|c| c == ' ' || c == '\t').to_owned()
+    out.iter()
+        .collect::<String>()
+        .trim_matches(|c| c == ' ' || c == '\t')
+        .to_owned()
 }
 
 /// Format recognized text. Safe to call on every partial hypothesis.
@@ -409,7 +443,8 @@ pub fn word_signature(text: &str) -> Vec<String> {
             i += 1;
         }
         // Apostrophes join word parts: don't, o'clock, rock'n'roll.
-        while i + 1 < chars.len() && matches!(chars[i], '\'' | '\u{2019}') && is_word(chars[i + 1]) {
+        while i + 1 < chars.len() && matches!(chars[i], '\'' | '\u{2019}') && is_word(chars[i + 1])
+        {
             i += 1;
             while i < chars.len() && is_word(chars[i]) {
                 i += 1;

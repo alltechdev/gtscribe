@@ -16,7 +16,14 @@ pub enum Tag {
 /// (tag, a range, b range), covering both sequences in order.
 pub type Op = (Tag, usize, usize, usize, usize);
 
-fn longest(a: &[String], b2j: &HashMap<&str, Vec<usize>>, alo: usize, ahi: usize, blo: usize, bhi: usize) -> (usize, usize, usize) {
+fn longest(
+    a: &[String],
+    b2j: &HashMap<&str, Vec<usize>>,
+    alo: usize,
+    ahi: usize,
+    blo: usize,
+    bhi: usize,
+) -> (usize, usize, usize) {
     let (mut besti, mut bestj, mut bestsize) = (alo, blo, 0);
     let mut j2len: HashMap<usize, usize> = HashMap::new();
     for (i, word) in a.iter().enumerate().take(ahi).skip(alo) {
@@ -29,7 +36,11 @@ fn longest(a: &[String], b2j: &HashMap<&str, Vec<usize>>, alo: usize, ahi: usize
                 if j >= bhi {
                     break;
                 }
-                let k = if j == 0 { 1 } else { j2len.get(&(j - 1)).copied().unwrap_or(0) + 1 };
+                let k = if j == 0 {
+                    1
+                } else {
+                    j2len.get(&(j - 1)).copied().unwrap_or(0) + 1
+                };
                 new.insert(j, k);
                 if k > bestsize {
                     (besti, bestj, bestsize) = (i + 1 - k, j + 1 - k, k);
@@ -106,7 +117,10 @@ mod tests {
     #[test]
     fn same_opcodes_as_difflib() {
         // difflib.SequenceMatcher(a=..., b=..., autojunk=False).get_opcodes()
-        let ops = opcodes(&words("the quick brown fox jumps"), &words("a quick brown dog jumps high"));
+        let ops = opcodes(
+            &words("the quick brown fox jumps"),
+            &words("a quick brown dog jumps high"),
+        );
         assert_eq!(
             ops,
             vec![
@@ -118,8 +132,18 @@ mod tests {
             ]
         );
         let ops = opcodes(&words("a b c d"), &words("b c"));
-        assert_eq!(ops, vec![(Tag::Delete, 0, 1, 0, 0), (Tag::Equal, 1, 3, 0, 2), (Tag::Delete, 3, 4, 2, 2)]);
+        assert_eq!(
+            ops,
+            vec![
+                (Tag::Delete, 0, 1, 0, 0),
+                (Tag::Equal, 1, 3, 0, 2),
+                (Tag::Delete, 3, 4, 2, 2)
+            ]
+        );
         assert_eq!(opcodes(&words(""), &words("")), vec![]);
-        assert_eq!(opcodes(&words("x"), &words("")), vec![(Tag::Delete, 0, 1, 0, 0)]);
+        assert_eq!(
+            opcodes(&words("x"), &words("")),
+            vec![(Tag::Delete, 0, 1, 0, 0)]
+        );
     }
 }

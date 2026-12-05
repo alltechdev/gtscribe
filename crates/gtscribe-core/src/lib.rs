@@ -21,10 +21,13 @@ mod http;
 pub mod vad;
 pub mod wire;
 
-pub use client::{build_request, json_string, new_request_id, preconnect, recognize, Capture, Channel, Options, StreamingSession, Transcript};
-pub use wire::{Alternative, Segment};
 pub use audio::Audio;
+pub use client::{
+    build_request, json_string, new_request_id, preconnect, recognize, Capture, Channel, Options,
+    StreamingSession, Transcript,
+};
 pub use control::CancelToken;
 pub use error::{Error, Result};
 pub use http::{Endpoint, Proxy, PRECONNECT_MAX_IDLE};
 pub use vad::{Pause, PauseDetector, SilenceDetector};
+pub use wire::{Alternative, Segment};

@@ -15,7 +15,10 @@ fn pack(name: &str, words: &str) -> String {
         assert!(w[0] < w[1], "{name}: not sorted or repeated at {:?}", w);
     }
     for w in &words {
-        assert!(w.len() < 256 && w.bytes().all(|b| b.is_ascii_graphic()), "{name}: unusual word {w:?}");
+        assert!(
+            w.len() < 256 && w.bytes().all(|b| b.is_ascii_graphic()),
+            "{name}: unusual word {w:?}"
+        );
     }
     let (mut data, mut restarts) = (Vec::<u8>::new(), Vec::<u32>::new());
     let mut prev: &[u8] = b"";
@@ -25,7 +28,11 @@ fn pack(name: &str, words: &str) -> String {
             restarts.push(data.len() as u32);
             0
         } else {
-            w.iter().zip(prev).take_while(|(a, b)| a == b).count().min(255)
+            w.iter()
+                .zip(prev)
+                .take_while(|(a, b)| a == b)
+                .count()
+                .min(255)
         };
         data.push(shared as u8);
         data.push((w.len() - shared) as u8);
@@ -47,10 +54,20 @@ fn pack(name: &str, words: &str) -> String {
 fn main() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
     let mut out = String::new();
-    for (name, file) in [("LOWER_CASE_WORDS", "lower-case-words.txt"), ("UPPER_CASE_WORDS", "upper-case-words.txt")] {
+    for (name, file) in [
+        ("LOWER_CASE_WORDS", "lower-case-words.txt"),
+        ("UPPER_CASE_WORDS", "upper-case-words.txt"),
+    ] {
         let path = dir.join(file);
         println!("cargo:rerun-if-changed={}", path.display());
-        out.push_str(&pack(name, &std::fs::read_to_string(&path).expect("read word list")));
+        out.push_str(&pack(
+            name,
+            &std::fs::read_to_string(&path).expect("read word list"),
+        ));
     }
-    std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("case_words.rs"), out).unwrap();
+    std::fs::write(
+        Path::new(&std::env::var("OUT_DIR").unwrap()).join("case_words.rs"),
+        out,
+    )
+    .unwrap();
 }
