@@ -977,8 +977,11 @@ fn main() {
             comma_at,
         })
     };
-    let mut chosen = 0.5f32;
-    for step in 0..=12 {
+    // The lowest of thirteen thresholds that reaches the precision asked
+    // for, found by halving: precision rises with the threshold.
+    let (mut low, mut high) = (0usize, 12usize);
+    while low < high {
+        let step = (low + high) / 2;
         let comma_at = 0.2 + 0.05 * step as f32;
         let model = gtscribe_punct::Model::from_bytes(&build(comma_at)).expect("model");
         let (p, r, _) = common::evaluate(&model, &tune).prf(1);
@@ -987,11 +990,13 @@ fn main() {
             100.0 * p,
             100.0 * r
         );
-        chosen = comma_at;
         if p >= target {
-            break;
+            high = step;
+        } else {
+            low = step + 1;
         }
     }
+    let chosen = 0.2 + 0.05 * low as f32;
     let bytes = build(chosen);
     let model = gtscribe_punct::Model::from_bytes(&bytes).expect("model");
     let mut whole = Stats::default();
