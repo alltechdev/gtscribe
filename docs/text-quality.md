@@ -51,6 +51,17 @@ with the rule gets 35.8 % exactly right, sentence end F1 81.1 %, question
 mark F1 73.3 %, comma F1 38.6 % (precision 62.1 %, recall 28.0 %), at 2.3
 microseconds per word.
 
+A comma rule for "and", "but", "so" and "or" was looked at and not built.
+The comma the model misses most often is the one before "and" (8,165 in
+the references of all held-out sources, 323 found). But the references do
+not agree with each other there: where the model put nothing before "and",
+a comma stood in 11 % of the places after a clause of six words or more,
+and even before "and he" in only 46 %; before "but", 45 %. No context made
+of the conjunction, the word after it and the length of the clause before
+it reaches one comma in two, so any such rule would add more commas that
+the references lack than commas they have. What decides these commas in
+speech is the pause, which the timed mode uses.
+
 A second rule (`gtscribe_punct::embedded_questions`) handles questions
 inside statements. The model sees a few words around each gap, so a
 question word in mid-sentence looks to it like the start of a question:

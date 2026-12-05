@@ -397,6 +397,11 @@ Must run on low-end phones and old desktops, so it is tiered:
       end F1 73.3 → 75.6 %, comma F1 13.5 → 15.7 % on the held-out half.
       Too small, and it cost a correct sentence end on JFK: not used by the
       formatter (docs/text-quality.md)
+- [x] A comma rule before "and", "but", "so", "or" measured and not built:
+      on all held-out sources no context (conjunction, next word, length of
+      the clause before) has a comma in more than 46 % of the places the
+      model leaves empty, so a rule would cost precision
+      (docs/text-quality.md)
 - [x] Questions inside statements (`gtscribe_punct::embedded_questions`, a
       rule applied after the model): "I am not sure. Which one is better?"
       and "Tell me what you think?" become one statement each; anything in
