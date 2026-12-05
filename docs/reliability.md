@@ -165,8 +165,8 @@ more than five minutes ended with an error and no text.
 **Handling:** a live session (`StreamingSession`, and so the sessions of
 the C, Java and .NET libraries, the relay and the command line's live
 input) that is 240 s old goes on in a new upstream session at the next
-pause of a quarter of a second or more, or 45 s later if the speaker
-never pauses. The connections for it are opened a few seconds ahead. The
+pause (how long a pause: below), or 45 s later if the speaker never
+pauses. The connections for it are opened a few seconds ahead. The
 caller notices nothing: partial results keep the earlier text in front,
 the counts of settled words and of audio covered go on from where they
 were, the final result is the whole text, and its segments keep their
