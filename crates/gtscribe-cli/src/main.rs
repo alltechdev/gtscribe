@@ -78,10 +78,11 @@ usage:
       fields not in it are reported as new_fields.
       Exit: 0 ok, 3 the service appears to have changed, 4 network problem.
   gtscribe score <manifest.tsv> <results.jsonl> [--by speaker|length|tag|confidence] [--worst N] [--confusions N]
-                 [--plain] [--fold] [--chars]
+                 [--plain] [--fold] [--chars] [--no-brackets]
       Word error rate of bench results against the manifest's third column.
       --plain  for other languages: digits and abbreviations are not read
                as English words
+      --no-brackets  leave out what the reference has in round brackets
       --fold   leave out spelling differences that are not hearing errors
                (Arabic letter forms and vowel marks, separate accents)
       --chars  character error rate: for languages written without spaces,
@@ -734,6 +735,7 @@ fn main() -> ExitCode {
                 match arg.as_str() {
                     "--by" => a.by = it.next().cloned(),
                     "--plain" => a.compare.plain = true,
+                    "--no-brackets" => a.compare.no_brackets = true,
                     "--fold" => a.compare.fold = true,
                     "--chars" => a.compare.chars = true,
                     "--worst" => a.worst = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),

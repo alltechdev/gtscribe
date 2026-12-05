@@ -114,7 +114,11 @@ What is still in these numbers besides hearing:
 - Chinese: words that sound the same ("它" and "他"), and the Mandarin
   references carry names again in Latin letters in brackets
   ("柏崎刈羽 (kashiwazaki kariwa)"), which nobody reads out: Latin letters
-  missing from the result are the most common Mandarin "error".
+  missing from the result are the most common Mandarin "error". Without
+  the bracketed parts (`score --no-brackets`) Mandarin is 15.6 %. In the
+  Thai and Cantonese references the brackets hold words that are read
+  out, so there the option makes the numbers worse (6.2 % and 11.8 %) and
+  the table does not use it.
 - Names and foreign words, as in English.
 
 So every one of these twenty languages is recognized, and for those at the

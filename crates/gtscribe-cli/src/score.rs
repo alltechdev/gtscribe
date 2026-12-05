@@ -98,11 +98,30 @@ pub fn fold(word: &str) -> String {
         .collect()
 }
 
+/// The text without what stands in round brackets (ASCII or full-width):
+/// some references repeat a name in another script there ("摩尔多瓦
+/// (Moldova)"), which nobody reads out.
+pub fn without_brackets(text: &str) -> String {
+    let mut depth = 0u32;
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '(' | '（' => depth += 1,
+            ')' | '）' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// How the words of a transcript are compared.
 #[derive(Default, Clone, Copy)]
 pub struct Compare {
     /// Nothing English: see [`normalize_plain`].
     pub plain: bool,
+    /// Leave out what the reference has in round brackets.
+    pub no_brackets: bool,
     /// Apply [`fold`] to every word.
     pub fold: bool,
     /// Compare characters instead of words (character error rate): for
@@ -316,6 +335,13 @@ pub fn score(args: &ScoreArgs) -> Result<String, String> {
         // matches the reference better.
         let cmp = args.compare;
         let words = |t: &str| if cmp.plain { normalize_plain(t) } else { normalize(t) };
+        let unbracketed;
+        let reference: &str = if cmp.no_brackets {
+            unbracketed = without_brackets(reference);
+            &unbracketed
+        } else {
+            reference
+        };
         let r = cmp.apply(words(reference));
         let plain = align(&r, &cmp.apply(words(text)));
         let as_years = if cmp.plain { (usize::MAX / 4, 0, 0, Vec::new()) } else { align(&r, &cmp.apply(normalize_with(text, true))) };
@@ -490,13 +516,14 @@ mod tests {
         assert_eq!(fold("ज़्यादा"), "ज्यादा");
         assert_eq!(normalize_plain("Dr. 2 & 1767年, 1,234"), ["dr", "2", "1767年", "1234"]);
         assert_eq!(normalize("2"), ["two"]);
+        assert_eq!(without_brackets("摩尔多瓦 (Moldova) 的（x）主要) a (b (c) d) e"), "摩尔多瓦  的主要 a  e");
         assert_eq!(fold("word"), "word");
-        let chars = Compare { plain: false, fold: false, chars: true };
+        let chars = Compare { plain: false, fold: false, chars: true, ..Compare::default() };
         assert_eq!(chars.apply(normalize("ab c")), ["a", "b", "c"]);
         // Word division does not count when characters are compared.
         let (s, d, i, _) = align(&chars.apply(normalize("zee spiegel")), &chars.apply(normalize("zeespiegel")));
         assert_eq!((s, d, i), (0, 0, 0));
-        let both = Compare { plain: true, fold: true, chars: true };
+        let both = Compare { plain: true, fold: true, chars: true, ..Compare::default() };
         assert_eq!(both.apply(normalize("ة ى")), ["ه", "ي"]);
     }
 
