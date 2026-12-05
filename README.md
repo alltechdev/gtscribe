@@ -157,6 +157,13 @@ scripts/ci-local.sh          # offline
 scripts/ci-local.sh --live   # also live against Google (sends tests/fixtures/public-jfk.pcm)
 ```
 
+On GitHub the same script runs live on Linux x86-64 and ARM64, with the
+Java, C and .NET bindings on Windows and the library and sample app in an
+Android emulator (`.github/workflows/platforms.yml`, `arm.yml`; started by
+changing `.github/run-platforms` or `.github/run-arm`). A daily canary
+(`canary.yml`) sends one recording and opens an issue if the service
+answers differently.
+
 ## More
 
 - [docs/accuracy.md](docs/accuracy.md) — measured word error rates
