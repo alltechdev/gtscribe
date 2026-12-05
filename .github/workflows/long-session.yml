@@ -1,0 +1,42 @@
+# How long may one real-time session last? Sends the public recording over
+# and over, at speaking speed, for about five and a half minutes on a
+# direct connection, and reports when results stop. Runs only when
+# .github/run-long changes or from the "Run workflow" button.
+name: long-session
+on:
+  push:
+    paths:
+      - .github/run-long
+  workflow_dispatch:
+
+jobs:
+  long:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p gtscribe-cli
+      - name: A 330 second recording (the JFK clip 30 times)
+        run: |
+          : > long.pcm
+          for i in $(seq 30); do cat tests/fixtures/public-jfk.pcm >> long.pcm; done
+          ls -la long.pcm
+      - name: Real-time session
+        run: |
+          set +e
+          target/release/gtscribe transcribe long.pcm --paced --times > final.json 2> partials.log
+          echo "exit=$?"
+          echo "partials: $(grep -c partial partials.log)"
+          echo "last partial: $(grep partial partials.log | tail -1 | cut -c1-60)"
+          grep -v '"type": "partial"' partials.log | tail -3
+          cut -c1-200 final.json
+          echo "times the clip's last word was heard: $(grep -o 'for your country' final.json | wc -l)"
+      - name: The same at full speed
+        run: |
+          set +e
+          target/release/gtscribe transcribe long.pcm --times --no-partials > fast.json 2> fast.log
+          echo "exit=$?"; tail -2 fast.log
+          cut -c1-120 fast.json
+          echo "times the clip's last word was heard: $(grep -o 'for your country' fast.json | wc -l)"
