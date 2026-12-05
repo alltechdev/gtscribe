@@ -18,6 +18,7 @@ or promised anything about these endpoints.
 | 2026 (revision12 APK) | The implementation gtscribe was derived from | Same paths, same preamble length, same framing, same field numbers |
 | December 2026 | gtscribe live tests | All of the above still accepted and answered by the live service |
 | 4 December 2026 | gtscribe canary (GitHub runner, direct connection) | A response message not seen in earlier captures: after the last segment, a field 20 holding a short label ("gmm-mercator"). Additive: the decoder skipped it and the transcript was unaffected |
+| 5 December 2026 | gtscribe canary (`scripts/canary.sh`, development machine, through its proxy) | As expected: the known transcript, HTTP 200 on both connections, 24 partial results, nine response fields the decoder does not use, none of them new. |
 
 ### Field-by-field comparison, 2016 capture vs today
 

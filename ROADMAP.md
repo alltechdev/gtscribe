@@ -543,6 +543,14 @@ Must run on low-end phones and old desktops, so it is tiered:
       68% exactly right, sentence ends 94% precision / 91% recall, question
       marks 93 / 83, commas 60 / 27. Weak on commas, lists, long dictation
       and slang
+- [~] A model that reads the whole utterance (`gtscribe_punct::recurrent`:
+      two recurrent layers over hashed word and suffix vectors, a byte per
+      weight, read by `Model::from_bytes` next to the present format;
+      trained in Rust by `examples/nn.rs` with checkpoints). Verified: the
+      gradients against loss differences, the written model against the
+      trainer, loading, damaged files, prediction from a word on, pauses
+      (unit tests, `nn --check`). Not yet: a finished training run and its
+      comparison with the built-in model, so it is not the built-in one
 - [ ] Punctuation good enough to call finished (commas and long dictation)
 
 ## 5. Speed

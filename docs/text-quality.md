@@ -231,6 +231,45 @@ machine cannot download.
 models instead (tried, worse than continuing); `examples/punctuate.rs`
 punctuates lines from standard input.
 
+## A recurrent model
+
+The built-in model looks at a few words on either side of a gap. Whether a
+comma belongs there often depends on more: where the clause began, what
+kind of sentence it is. `gtscribe_punct::recurrent` is a model that reads
+the whole utterance: every word becomes a vector (the sum of one found by
+hashing the word and one found by hashing its last three letters, so
+there is no word list), a recurrent layer (GRU) reads the words from the
+left and another from the right, and for the gap after each word the two
+states at that point decide between nothing, a comma, a full stop and a
+question mark. Every weight is stored as one byte.
+
+It is trained by `examples/nn.rs`, in Rust, on the same text as the
+built-in model and scored on the same held-out utterances. The trainer
+writes checkpoints and goes on from them, so training can be spread over
+several sittings; a run that was stopped and resumed ends with exactly the
+weights of one that was not.
+
+Checked before trusting any number from it: `nn --check` compares the
+gradient at every kind of weight with differences of the loss (largest
+disagreement 1.8 %, which is what 32-bit arithmetic gives), and the model
+file the library reads with what the trainer itself computes (probabilities
+0.001 apart).
+
+It is not the built-in model. First looks, part-way through training and
+on the first 2,000 utterances of one held-out set only (Schema-Guided
+Dialogue, the easiest): with 64 units in each layer, comma F1 56 % after
+400,000 training utterances; with 96 units, 58 % after 200,000; with 128
+units, 51 % after 100,000, against 44 % for 96 units at that point. A
+comparison with the built-in model on all the held-out text, the category
+set and the pause data comes when a training run has finished; until then
+these say only that the approach learns.
+
+Reading a whole utterance costs more than the built-in model's 2.3
+microseconds per word (34 with 64 units, before the layer was laid out for
+speed; to be measured again on a finished model). Partial results are not
+affected the same way, because only the marks not yet shown are worked out
+(`Model::predict_from`).
+
 ## Pauses in live speech
 
 Text alone cannot hear where the speaker stopped. `gtscribe_core::PauseDetector`
