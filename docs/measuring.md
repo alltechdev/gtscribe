@@ -114,7 +114,7 @@ them; `scripts/ci-local.sh` runs it.
 ```bash
 scripts/prepare-text-download.sh downloads && scripts/prepare-text-corpus.sh downloads corpus   # held-out text: corpus/*.test.txt
 cargo run --release -p gtscribe-punct --example eval -- tests/fixtures/punctuation-cases.tsv corpus/sgd.test.txt
-cargo run --release -p gtscribe-auto --example flicker             # marks changing between partials
+cargo run --release -p gtscribe-auto --example flicker             # marks changing between partials (--every=20: a twentieth of the transcripts)
 cargo test -p gtscribe-grammar                                       # 296 grammar cases
 ```
 

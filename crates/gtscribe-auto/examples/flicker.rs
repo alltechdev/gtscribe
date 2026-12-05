@@ -1,6 +1,6 @@
 //! How often punctuation shown on partial results is taken back.
 //!
-//!   cargo run --release -p gtscribe-auto --example flicker
+//!   cargo run --release -p gtscribe-auto --example flicker [hold words...] [--every=N]
 //!
 //! Sequences of partial results: the real one in the saved JFK response,
 //! and simulated ones that grow one word at a time from the 2,620
@@ -187,6 +187,13 @@ fn main() {
                 .map(|t| t.trim_end_matches("\"}").to_owned())
         })
         .collect();
+    // `--every=N`: only every Nth transcript, for a quick look with a slow
+    // model.
+    let every: usize = std::env::args()
+        .find_map(|a| a.strip_prefix("--every=").and_then(|n| n.parse().ok()))
+        .unwrap_or(1)
+        .max(1);
+    let texts: Vec<String> = texts.into_iter().step_by(every).collect();
     run(
         "LibriSpeech, one utterance",
         &texts.iter().map(|t| growing(t)).collect::<Vec<_>>(),
