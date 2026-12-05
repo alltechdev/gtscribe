@@ -638,3 +638,33 @@ fn live_post_a_recording() {
         assert!(answer.contains("\"text\":\"And so my fellow Americans") && answer.contains("\"confidence\":0."), "{answer}");
     }
 }
+
+/// A caller that announces more than it sends does not hold a session for
+/// ever: the idle limit ends it, and a caller that hangs up mid-recording
+/// gets what was heard so far.
+#[test]
+fn post_that_stops_sending() {
+    let config = || Config { upstream: scripted_upstream(final_event("hello there"), true), idle_seconds: 1, ..Config::default() };
+    // Stalls: the relay gives up after the idle limit.
+    let port = start(config());
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    s.write_all(b"POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: 10000\r\n\r\n").unwrap();
+    s.write_all(&[0u8; 3200]).unwrap();
+    let started = std::time::Instant::now();
+    let mut answer = String::new();
+    let _ = s.read_to_string(&mut answer);
+    assert!(started.elapsed() < Duration::from_secs(6), "{:?}", started.elapsed());
+    assert!(answer.starts_with("HTTP/1.1 502") && answer.contains("\"type\":\"error\""), "{answer}");
+
+    // Hangs up its sending side: the audio that arrived is transcribed.
+    let port = start(config());
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    s.write_all(b"POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: 10000\r\n\r\n").unwrap();
+    s.write_all(&[0u8; 3200]).unwrap();
+    s.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut answer = String::new();
+    let _ = s.read_to_string(&mut answer);
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.contains("hello there"), "{answer}");
+}

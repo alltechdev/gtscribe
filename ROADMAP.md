@@ -739,7 +739,9 @@ so the web path is a relay built from the same core.
       (`post_a_recording_and_get_the_final_record`): raw and WAV bodies,
       punctuated, other language, and refusals with their reason (400 bad
       locale, unreadable WAV, half a sample; 403 origin; 411 no length; 413
-      too large; 502 service failure; 405 elsewhere). Live
+      too large; 502 service failure; 405 elsewhere), and a caller that
+      stalls is ended by the idle limit while one that hangs up gets what
+      was heard (`post_that_stops_sending`). Live
       (`live_post_a_recording`): the JFK recording as raw PCM and as stereo
       WAV, exact words, punctuated, with confidence, in 2.0 to 2.4 s; and
       by hand with `curl --data-binary @a-44k-stereo.wav`
