@@ -45,3 +45,6 @@ editor (it was never confirmed by a final result) and an error is shown.
 ## Status
 
 Written, not yet run inside a Discourse instance. See the project roadmap.
+The microphone capture (the part that turns the browser's 44.1 or 48 kHz
+audio into 16 kHz) is the same code as in the relay's own client, which is
+tested in real Chrome.
