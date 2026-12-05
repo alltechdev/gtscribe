@@ -46,6 +46,11 @@ caller sees a single session and a single text. The same happens when a
 connection is lost in the middle of one: the text so far stays and a new
 session takes over from the audio not yet recognized.
 
+The browser client does the same one step out: if its connection to the
+relay is lost in the middle of a dictation (a phone changing networks),
+it goes on in a new relay session, keeps the text shown, sends the audio
+not yet recognized again, and tries for 20 seconds before giving up.
+
 **Rust** — `crates/gtscribe-core`
 
 ```rust

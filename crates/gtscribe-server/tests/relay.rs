@@ -195,6 +195,17 @@ fn live_browser_style_session_in_real_time() {
         "{last}"
     );
     assert!(partials.len() > 5);
+    // Each says how far into the audio it reaches, further every time.
+    let reaches: Vec<f64> = partials
+        .iter()
+        .filter_map(|p| p.split("\"audio_seconds\":").nth(1))
+        .filter_map(|rest| rest.trim_end_matches('}').parse().ok())
+        .collect();
+    assert_eq!(reaches.len(), partials.len(), "{partials:?}");
+    assert!(
+        reaches.windows(2).all(|w| w[0] <= w[1]) && reaches[reaches.len() - 1] > 9.0,
+        "{reaches:?}"
+    );
     assert!(partials
         .iter()
         .all(|p| p.starts_with("{\"type\":\"partial\",\"text\":\"")));

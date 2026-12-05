@@ -209,6 +209,59 @@ fn live_dictation_in_chrome_without_audio_worklet() {
 /// Start the relay and Chrome on its test page; `None` when the live tests
 /// are off or there is no Chrome.
 fn open_page(tag: &str, high_band: bool) -> Option<(Chrome, DevTools)> {
+    open_page_through_forwarder(tag, high_band).map(|(chrome, page, _)| (chrome, page))
+}
+
+/// Every connection between the page and the relay, to be cut at will: the
+/// page reaches the relay through a forwarder on this machine.
+struct Forwarder(std::sync::Arc<std::sync::Mutex<Vec<TcpStream>>>);
+
+impl Forwarder {
+    fn start(relay: u16) -> (u16, Forwarder) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let open = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let list = open.clone();
+        std::thread::spawn(move || {
+            for client in listener.incoming().flatten() {
+                let Ok(server) = TcpStream::connect(("127.0.0.1", relay)) else {
+                    continue;
+                };
+                let mut list = list.lock().unwrap();
+                list.push(client.try_clone().unwrap());
+                list.push(server.try_clone().unwrap());
+                drop(list);
+                let (mut c, mut s) = (client.try_clone().unwrap(), server.try_clone().unwrap());
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut c, &mut s);
+                    let _ = s.shutdown(std::net::Shutdown::Both);
+                });
+                let (mut c, mut s) = (client, server);
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut s, &mut c);
+                    let _ = c.shutdown(std::net::Shutdown::Both);
+                });
+            }
+        });
+        (port, Forwarder(open))
+    }
+
+    /// Close everything open now; new connections work.
+    fn cut(&self) -> usize {
+        let mut open = self.0.lock().unwrap();
+        for stream in open.iter() {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        let n = open.len() / 2;
+        open.clear();
+        n
+    }
+}
+
+fn open_page_through_forwarder(
+    tag: &str,
+    high_band: bool,
+) -> Option<(Chrome, DevTools, Forwarder)> {
     if !std::env::var("GTSCRIBE_LIVE").is_ok_and(|v| v == "1") {
         eprintln!("skipped: set GTSCRIBE_LIVE=1");
         return None;
@@ -231,6 +284,8 @@ fn open_page(tag: &str, high_band: bool) -> Option<(Chrome, DevTools)> {
             },
         )
     });
+
+    let (relay, forwarder) = Forwarder::start(relay);
 
     let dir = std::env::temp_dir().join(format!("gtscribe-chrome-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -298,7 +353,7 @@ fn open_page(tag: &str, high_band: bool) -> Option<(Chrome, DevTools)> {
     };
     let mut page = DevTools::connect(devtools_port, &page_path);
     page.wait_for("status", "idle", Duration::from_secs(15));
-    Some((chrome, page))
+    Some((chrome, page, forwarder))
 }
 
 fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
@@ -363,6 +418,71 @@ fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
     assert!(text.starts_with("And so"));
     let fallbacks = page.eval("window.__fallback").as_u64();
     assert_eq!(fallbacks, Some(u64::from(without_worklet)), "capture path");
+    drop(page);
+    drop(chrome);
+}
+
+/// The connection between the page and the relay is lost five seconds into
+/// a dictation (a phone changing networks): the page goes on in a new relay
+/// session by itself, keeps what it had shown, and ends with the whole text.
+#[test]
+fn live_dictation_in_chrome_survives_a_lost_relay_connection() {
+    let Some((chrome, mut page, forwarder)) = open_page_through_forwarder("cut", false) else {
+        return;
+    };
+    page.eval(
+        "window.__sockets = 0; \
+         window.WebSocket = new Proxy(WebSocket, { construct(target, args) { window.__sockets++; return new target(...args); } });",
+    );
+    page.eval("document.getElementById('toggle').click()");
+    page.wait_for("status", "listening", Duration::from_secs(20));
+    let began = Instant::now();
+    let mut shown_at_cut = None;
+    let mut after_cut = Vec::new();
+    while began.elapsed() < Duration::from_secs(13) {
+        let now = page.text_of("text");
+        if shown_at_cut.is_none() && began.elapsed() >= Duration::from_secs(5) {
+            let cut = forwarder.cut();
+            eprintln!(
+                "cut {cut} connections at {:?}; shown so far: {now:?}",
+                began.elapsed()
+            );
+            assert!(cut >= 1 && !now.is_empty());
+            shown_at_cut = Some(now.clone());
+        } else if shown_at_cut.is_some() && after_cut.last() != Some(&now) {
+            after_cut.push(now);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    page.eval("document.getElementById('toggle').click()");
+    let status = page.wait_for("status", "done", Duration::from_secs(30));
+    let text = page.text_of("text");
+    let sockets = page.eval("window.__sockets").as_u64();
+    eprintln!("status {status:?}, {sockets:?} connections to the relay, {} updates after the cut, final text: {text:?}", after_cut.len());
+    let shown_at_cut = shown_at_cut.unwrap().to_lowercase();
+    let lower = text.to_lowercase();
+    assert_eq!(sockets, Some(2), "one connection lost, one more made");
+    assert!(lower.starts_with(&shown_at_cut), "what was shown stays");
+    // The new session's first word is not given a sentence's capital.
+    let next = text[shown_at_cut.len()..].trim_start().chars().next();
+    assert!(next.is_some_and(char::is_lowercase), "{text}");
+    assert!(
+        after_cut
+            .iter()
+            .all(|t| t.to_lowercase().starts_with(&shown_at_cut)),
+        "{after_cut:?}"
+    );
+    assert!(
+        after_cut.len() >= 3,
+        "text kept coming after the cut: {after_cut:?}"
+    );
+    assert!(lower.ends_with("for your country"), "{text}");
+    let heard = lower.split_whitespace().count();
+    let expected = EXPECTED.split_whitespace().count();
+    assert!(
+        heard + 3 >= expected && heard <= expected + 3,
+        "{heard} words: {text}"
+    );
     drop(page);
     drop(chrome);
 }

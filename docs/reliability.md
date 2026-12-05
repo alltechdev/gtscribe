@@ -255,6 +255,30 @@ away, and the ninth took over.
 recording took 54.5 s of it. How long a recording fits in one is not
 measured.
 
+## The browser's connection to the relay is lost
+
+The page talks to the relay over one WebSocket; when that drops, the
+relay's session ends with it. The relay's partial records now say how far
+into the audio they reach (`audio_seconds`), and both browser clients keep
+the audio sent beyond that point (up to 30 s). When the socket closes
+before a final result or an error record, the client opens a new one
+(trying twice a second for 20 s), sends the kept audio and whatever comes
+after, and shows the new session's text behind what was already shown; the
+count of settled words and the audio position go on, and a sentence
+capital the new session gives its first word in mid-sentence is taken
+back. A session that closes again without a single result is replaced at
+most five times in a row.
+
+Tested in Chrome (live, four runs): every connection between page and
+relay cut 5 s into the JFK recording; the page made one more connection,
+text kept coming (14 or 15 further updates), what had been shown stayed,
+and the final text had all 22 words, one of them heard differently where
+the new session began. The logic by itself is tested in Node with
+pretend sockets and clock: counts and positions across sessions, a loss
+while finishing, no network for 19 s (goes on) and for more than 20 s
+(gives up with what was shown), sessions that close without a word,
+relay errors and cancel.
+
 ## Results that stop coming while the connections stay open
 
 Seen once, in the third 330 s run: from 156 s on no result came for 86 s,

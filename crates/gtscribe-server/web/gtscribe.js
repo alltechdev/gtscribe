@@ -20,6 +20,11 @@
 // If the relay runs with --auto-stop it ends the session by itself when the
 // speaker stops; `session.result` resolves with the final text either way.
 //
+// If the connection to the relay is lost in the middle (a phone changing
+// networks), the session goes on in a new one by itself: the text so far
+// stays, the audio not yet recognized is sent again, and it keeps trying
+// for 20 seconds before giving up.
+//
 // If the session fails after partial results were shown, the rejection's
 // error has `partial`: the last partial text. It was never confirmed, but it
 // is what the user saw; keep it rather than clearing it.
@@ -106,32 +111,190 @@
     }
     registerProcessor("gtscribe-capture", GtscribeCapture);`;
 
+  // One dictation over as many relay sessions as it takes. When the
+  // connection to the relay is lost before the final result (a phone
+  // changing networks), a new session takes over: what was shown stays in
+  // front of its text, and it is sent the audio that no result had
+  // covered yet. `open()` resolves with a connected WebSocket; `fail`
+  // makes the error for a message and the text shown so far.
+  function relaySession(open, onPartial, onFinal, onEnd, fail) {
+    const RECONNECT_FOR_MS = 20000;    // how long it keeps trying
+    const KEEP_SAMPLES = 30 * 16000;   // audio kept for the next session
+    const join = (a, b) => (a && b ? a + " " + b : a || b || "");
+    let socket = null;
+    let settle;
+    let settled = false;
+    const done = new Promise((resolve, reject) => {
+      settle = {
+        resolve: (value) => { settled = true; resolve(value); },
+        reject: (error) => { settled = true; reject(error); },
+      };
+    });
+    done.catch(() => {});
+    // What earlier sessions of this dictation had shown.
+    const before = { text: "", raw: "", words: 0, seconds: 0 };
+    let current = null;                // the current session's latest partial record
+    // Audio sent to the current session that no result has covered yet;
+    // `keptFrom` is where it starts, in samples of this session's audio.
+    let kept = [];
+    let keptFrom = 0;
+    let keptSamples = 0;
+    let finishing = false;
+    let cancelled = false;
+    let barren = 0;                    // sessions in a row that ended without any result
+
+    function trim() {
+      const reach = current && current.audio_seconds ? Math.floor(current.audio_seconds * 16000) : 0;
+      while (kept.length > 1 &&
+             (keptFrom + kept[0].byteLength / 2 <= reach || keptSamples > KEEP_SAMPLES)) {
+        const gone = kept.shift().byteLength / 2;
+        keptFrom += gone;
+        keptSamples -= gone;
+      }
+    }
+    // A record of the current session as the page sees it: with the earlier
+    // sessions' text in front and counts that cover the whole dictation.
+    function whole(message) {
+      let text = message.text || "";
+      // A new session's text begins with a capital as a sentence would;
+      // in the middle of one it is taken back, unless the word has it in
+      // the unformatted text as well (a name).
+      const raw = typeof message.raw_text === "string" ? message.raw_text : "";
+      if (before.text && !/[.?!]$/.test(before.text) && raw && text &&
+          text[0] !== raw[0] && text[0].toLowerCase() === raw[0]) {
+        text = raw[0] + text.slice(1);
+      }
+      const out = Object.assign({}, message, { text: join(before.text, text) });
+      if (typeof message.raw_text === "string") out.raw_text = join(before.raw, message.raw_text);
+      if (typeof message.settled_words === "number") out.settled_words = before.words + message.settled_words;
+      if (typeof message.audio_seconds === "number") out.audio_seconds = before.seconds + message.audio_seconds;
+      return out;
+    }
+    function give_up() {
+      onEnd();
+      settle.reject(fail("speech session closed", before.text));
+    }
+    function attach(next) {
+      socket = next;
+      socket.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.type === "partial") {
+          current = message;
+          barren = 0;
+          trim();
+          const record = whole(message);
+          onPartial(record.text, record);
+        } else if (message.type === "final") {
+          onEnd();
+          const record = whole(message);
+          onFinal(record);
+          settle.resolve(record.text);
+        } else if (message.type === "error") {
+          settle.reject(fail(message.message, join(before.text, typeof message.partial === "string" ? message.partial : "")));
+        }
+      };
+      socket.onerror = null;
+      socket.onclose = () => {
+        if (!settled && !cancelled) reconnect();
+      };
+    }
+    async function reconnect() {
+      barren = current ? 0 : barren + 1;
+      if (barren > 5) return give_up();
+      if (current) {
+        const text = whole(current).text;
+        before.raw = join(before.raw, typeof current.raw_text === "string" ? current.raw_text : current.text);
+        before.text = text;
+        before.words = text.trim() ? text.trim().split(/\s+/).length : 0;
+      }
+      trim();
+      before.seconds += keptFrom / 16000;
+      current = null;
+      keptFrom = 0;
+      const until = Date.now() + RECONNECT_FOR_MS;
+      for (;;) {
+        if (settled || cancelled) return;
+        try {
+          const next = await open();
+          if (settled || cancelled) return next.close();
+          attach(next);
+          for (const buffer of kept) socket.send(buffer);
+          if (finishing) socket.send("finish");
+          return;
+        } catch (error) {
+          if (Date.now() >= until) return give_up();
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      }
+    }
+    const live = () => socket && socket.readyState === WebSocket.OPEN;
+    return {
+      begin: () => open().then(attach),
+      send(buffer) {
+        kept.push(buffer);
+        keptSamples += buffer.byteLength / 2;
+        trim();
+        if (live()) socket.send(buffer);
+      },
+      finish() {
+        finishing = true;
+        if (live()) socket.send("finish");
+        return done.finally(() => socket.close());
+      },
+      cancel() {
+        cancelled = true;
+        if (live()) socket.send("cancel");
+        if (socket) socket.close();
+      },
+      ended: () => settled || cancelled,
+      result: done,
+    };
+  }
+
   async function start(options) {
-    const onPartial = options.onPartial || function () {};
     const stream = options.stream || await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
     let url = options.url;
     if (options.locale) url += (url.includes("?") ? "&" : "?") + "locale=" + encodeURIComponent(options.locale);
-    const socket = new WebSocket(url);
-    socket.binaryType = "arraybuffer";
-    await new Promise((resolve, reject) => {
-      socket.onopen = resolve;
+    const open = () => new Promise((resolve, reject) => {
+      const socket = new WebSocket(url);
+      socket.binaryType = "arraybuffer";
+      socket.onopen = () => resolve(socket);
       socket.onerror = () => reject(new Error("cannot reach the speech relay"));
     });
+    let capturing = true;
+    let context, source, node;
+    function stopCapture() {
+      if (!capturing) return;
+      capturing = false;
+      if (source) source.disconnect();
+      if (node && node.port) node.port.onmessage = null;
+      else if (node) node.onaudioprocess = null;
+      if (!options.stream) stream.getTracks().forEach((track) => track.stop());
+      if (context) context.close();
+    }
+    const session = relaySession(
+      open,
+      options.onPartial || function () {},
+      options.onFinal || function () {},
+      stopCapture,
+      (message, partial) => {
+        const error = new Error(message);
+        if (partial) error.partial = partial;
+        return error;
+      },
+    );
+    await session.begin();
 
-    const context = new (root.AudioContext || root.webkitAudioContext)();
-    const source = context.createMediaStreamSource(stream);
-    const send = (buffer) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(buffer);
-    };
-    let node;
+    context = new (root.AudioContext || root.webkitAudioContext)();
+    source = context.createMediaStreamSource(stream);
     try {
       const module = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
       await context.audioWorklet.addModule(module);
       URL.revokeObjectURL(module);
       node = new AudioWorkletNode(context, "gtscribe-capture");
-      node.port.onmessage = (event) => send(event.data);
+      node.port.onmessage = (event) => session.send(event.data);
       source.connect(node);
     } catch (error) {
       // Pages whose security policy forbids worklets from blob: URLs (and
@@ -140,56 +303,29 @@
       node = context.createScriptProcessor(4096, 1, 1);
       node.onaudioprocess = (event) => {
         const out = Int16Array.from(resample(event.inputBuffer.getChannelData(0)));
-        if (out.length) send(out.buffer);
+        if (out.length) session.send(out.buffer);
       };
       source.connect(node);
       node.connect(context.destination);
     }
-
-    let settle;
-    const done = new Promise((resolve, reject) => { settle = { resolve, reject }; });
-    done.catch(() => {});
-    socket.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      if (message.type === "partial") onPartial(message.text, message);
-      else if (message.type === "final") {
-        stopCapture();
-        if (options.onFinal) options.onFinal(message);
-        settle.resolve(message.text);
-      }
-      else if (message.type === "error") {
-        const error = new Error(message.message);
-        if (typeof message.partial === "string") error.partial = message.partial;
-        settle.reject(error);
-      }
-    };
-    socket.onclose = () => settle.reject(new Error("speech session closed"));
-
-    let capturing = true;
-    function stopCapture() {
-      if (!capturing) return;
-      capturing = false;
-      source.disconnect();
-      if (node.port) node.port.onmessage = null;
-      else node.onaudioprocess = null;
-      if (!options.stream) stream.getTracks().forEach((track) => track.stop());
-      context.close();
+    // Ended while the capture was being set up.
+    if (session.ended()) {
+      capturing = true;
+      stopCapture();
     }
 
     return {
       // Stop listening and resolve with the final text.
       finish() {
         stopCapture();
-        if (socket.readyState === WebSocket.OPEN) socket.send("finish");
-        return done.finally(() => socket.close());
+        return session.finish();
       },
       // Abort; nothing more is delivered.
       cancel() {
         stopCapture();
-        if (socket.readyState === WebSocket.OPEN) socket.send("cancel");
-        socket.close();
+        session.cancel();
       },
-      result: done,
+      result: session.result,
     };
   }
 

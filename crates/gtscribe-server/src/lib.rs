@@ -7,7 +7,9 @@
 //! * client → server, text `finish`: no more audio, send the final result
 //! * client → server, text `cancel` (or closing the socket): abort
 //! * with auto-stop on, the server finishes by itself when the speaker stops
-//! * server → client, text JSON: `{"type":"partial","text":…}`,
+//! * server → client, text JSON: `{"type":"partial","text":…}` (with
+//!   `settled_words`, and `audio_seconds` when the service says how far
+//!   into the audio the result reaches),
 //!   `{"type":"final","text":…}` or `{"type":"error","message":…}`
 //! * when a session fails after partial results were shown (the connection
 //!   stalls or drops before the final result), the error also carries
@@ -344,18 +346,26 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         let (send, shown, live) = (send.clone(), shown.clone(), live.clone());
         move |raw: &str| {
             let settled = settled.load(Ordering::SeqCst);
+            // How far into the audio this result reaches, when the service
+            // says: a client that loses its connection to the relay can go
+            // on in a new session from there.
+            let at = reach.load(Ordering::SeqCst);
+            let position = match at {
+                0 => String::new(),
+                at => format!(",\"audio_seconds\":{:.2}", at as f64 / 1e6),
+            };
             let text = if punctuate {
                 live.lock()
                     .unwrap_or_else(|p| p.into_inner())
-                    .partial_at(raw, reach.load(Ordering::SeqCst) as f64 / 1e6)
+                    .partial_at(raw, at as f64 / 1e6)
             } else {
                 partial_text(raw, format, grammar)
             };
             let record = if format || punctuate || grammar {
-                format!("{{\"type\":\"partial\",\"raw_text\":{},\"text\":{},\"settled_words\":{settled}}}", json_str(raw), json_str(&text))
+                format!("{{\"type\":\"partial\",\"raw_text\":{},\"text\":{},\"settled_words\":{settled}{position}}}", json_str(raw), json_str(&text))
             } else {
                 format!(
-                    "{{\"type\":\"partial\",\"text\":{},\"settled_words\":{settled}}}",
+                    "{{\"type\":\"partial\",\"text\":{},\"settled_words\":{settled}{position}}}",
                     json_str(raw)
                 )
             };
