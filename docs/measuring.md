@@ -78,6 +78,32 @@ GTSCRIBE_LIVE=1 cargo test -p gtscribe-core --test live live_session_survives --
 The `long-session` workflow does the first part on a GitHub runner, which
 reaches the service directly.
 
+## Checking a platform by hand
+
+The `platforms` and `arm` workflows do this on GitHub. Where they cannot
+run, the same steps on the machine itself take a few minutes:
+
+```bash
+# Windows (PowerShell or Git Bash; Rust with the MSVC toolchain), Linux, macOS
+cargo test --workspace                                   # offline
+cargo build --release --workspace
+GTSCRIBE_LIVE=1 cargo test -p gtscribe-core --test live -- --nocapture --test-threads=1
+#   PowerShell: $env:GTSCRIBE_LIVE = "1"; cargo test ...
+target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --paced --text-mode auto
+```
+
+The live core tests include the long, cut, muted and no-network sessions.
+C, Java and .NET: the commands in `.github/workflows/platforms.yml`, as
+they stand. Android: `android/README.md`; with the sample installed,
+
+```bash
+adb shell am start -n dev.alltech.gtscribe.sample/.MainActivity --ez selftest true
+adb logcat -s gtscribe      # "Self-test PASSED in ... ms" or FAILED
+```
+
+checks a phone without speaking, and Start/Stop in the app checks its
+microphone.
+
 ## Punctuation and grammar
 
 ```bash
