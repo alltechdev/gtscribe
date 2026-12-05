@@ -799,13 +799,14 @@ quickly, capture evidence, and make most fixes shippable as data.
       Verified live: a profile file changing the locale changes the result
 - [x] Locale exposed in the C and Java interfaces (verified live with
       `en_GB` and `en_AU`)
-- [~] Full profile override (client values, settings, paths) in the C
+- [x] Full profile override (client values, settings, paths) in the C
       (`gts_options.profile`) and Java (`profile` argument) interfaces, same
       text as the CLI's `--profile`. Offline: parsing, locale precedence and
       rejection before any connection (`crates/gtscribe-ffi` unit tests and
       a JNI check). Live checks added to both test programs (full profile
-      gives the exact transcript, a wrong upload path fails); first live run
-      pending
+      gives the exact transcript, a wrong upload path fails, a fallback
+      profile is used after a rejected one): pass live in C and in Java
+      (local runs of `ci-local.sh --live` and `LiveTest`)
 - [x] Canary workflow (`canary.yml`, daily, about two runner minutes): first
       run on GitHub healthy, no new response fields
 - [x] Its issue handling exercised with a drill (the marker file starting
