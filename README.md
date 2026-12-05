@@ -91,6 +91,9 @@ curl --data-binary @clip.wav "http://127.0.0.1:8787/transcribe?locale=en_US"
 # {"type":"final","raw_text":"and so my fellow americans ...","text":"And so my fellow Americans ...","confidence":0.957}
 ```
 
+Pages on an origin given with `--allow-origin` may post to it with
+`fetch` as well.
+
 ```js
 const session = await Gtscribe.start({ url, onPartial: (text) => show(text) });   // microphone
 const text = await session.finish();
