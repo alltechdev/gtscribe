@@ -103,7 +103,7 @@ used the same 10 ms of CPU, so there is nothing to gain from it here.
 | `libgtscribe_jni.so`, Android arm64-v8a | 2.6 MB |
 | `libgtscribe_jni.so`, Android armeabi-v7a | 2.0 MB |
 | `libgtscribe.so` (C library), Linux x86-64 | 2.7 MB |
-| `libgtscribe_jni.so`, Linux x86-64 | 2.7 MB |
+| `libgtscribe_jni.so`, Linux x86-64 | 2.8 MB |
 | `gtscribe` command, Linux x86-64 | 3.0 MB |
 | `libgtscribe.so` and `libgtscribe_jni.so`, Linux ARM64 | 2.6 MB |
 | `gtscribe` command, Linux ARM64 | 2.8 MB |

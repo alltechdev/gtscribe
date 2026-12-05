@@ -21,8 +21,11 @@ full speed: with retries off 11 of 300 were lost this way (each within
 default, 300 of 300 completed, 7 of them at the second attempt.
 The same 300 clips at recording speed, eight at a time, retries off,
 while the machine was also running the test suite: none lost, none
-empty. The drop at startup has only been seen on sessions that send their
-audio at once.
+empty; and again with the default retries: none lost, none retried. The
+drop at startup has only been seen on sessions that send their audio at
+once. (All four runs: `evidence/librispeech-lost-sessions.jsonl`; the
+word error rate was 5.66 % at full speed and at recording speed alike,
+with the same 276 substitutions, 31 deletions and 17 insertions.)
 
 ## No connection at all
 
