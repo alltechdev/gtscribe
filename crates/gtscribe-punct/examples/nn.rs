@@ -52,10 +52,13 @@ fn ids(word: &str) -> (usize, usize) {
 }
 
 /// One recurrent layer (GRU) and the parameters' running squared gradients.
+/// The weights lie as the computation wants them: for each input the
+/// `3 * hidden` weights it has into the update, reset and candidate rows,
+/// then the same for each state unit, then the biases. A step and its
+/// gradient are then sums and products over vectors of `3 * hidden`.
 struct Gru {
     d: usize,
     h: usize,
-    /// Rows z, r, n: each `h` rows of `d + h + 1` (input, state, bias).
     w: Vec<f32>,
     g2: Vec<f32>,
 }
@@ -90,6 +93,13 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     lanes.iter().sum::<f32>() + tail
 }
 
+/// `out += scale * v`.
+fn add_scaled(out: &mut [f32], v: &[f32], scale: f32) {
+    for (o, v) in out.iter_mut().zip(v) {
+        *o += scale * v;
+    }
+}
+
 fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
 }
@@ -98,9 +108,11 @@ impl Gru {
     fn new(d: usize, h: usize, rng: &mut Rng) -> Self {
         let n = 3 * h * (d + h + 1);
         let scale = (1.0 / (d + h) as f32).sqrt();
-        let w = (0..n)
+        let mut w: Vec<f32> = (0..n)
             .map(|_| ((rng.next() % 2001) as f32 / 1000.0 - 1.0) * scale)
             .collect();
+        // Biases start at nothing.
+        w[3 * h * (d + h)..].iter_mut().for_each(|v| *v = 0.0);
         Gru {
             d,
             h,
@@ -109,68 +121,88 @@ impl Gru {
         }
     }
 
-    fn row(&self, gate: usize, i: usize) -> &[f32] {
-        let width = self.d + self.h + 1;
-        let at = (gate * self.h + i) * width;
-        &self.w[at..at + width]
+    /// The weights as the library's file has them: `3 * hidden` rows of
+    /// input weights, state weights and a bias.
+    fn rows(&self) -> Vec<f32> {
+        let (d, h) = (self.d, self.h);
+        let mut rows = Vec::with_capacity(self.w.len());
+        for r in 0..3 * h {
+            rows.extend((0..d + h).map(|k| self.w[k * 3 * h + r]));
+            rows.push(self.w[(d + h) * 3 * h + r]);
+        }
+        rows
     }
 
-    fn step(&self, x: &[f32], prev: &[f32], s: &mut Step) {
+    fn step(&self, x: &[f32], prev: &[f32], s: &mut Step, sums: &mut [Vec<f32>; 2]) {
         let (d, h) = (self.d, self.h);
+        let rows = 3 * h;
         s.x.clear();
         s.x.extend_from_slice(x);
         s.prev.clear();
         s.prev.extend_from_slice(prev);
-        s.z.resize(h, 0.0);
-        s.r.resize(h, 0.0);
-        s.n.resize(h, 0.0);
-        s.a.resize(h, 0.0);
-        s.out.resize(h, 0.0);
+        for v in [&mut s.z, &mut s.r, &mut s.n, &mut s.a, &mut s.out] {
+            v.resize(h, 0.0);
+        }
+        let [from_input, from_state] = sums;
+        from_input.clear();
+        from_input.extend_from_slice(&self.w[(d + h) * rows..]);
+        from_state.clear();
+        from_state.resize(rows, 0.0);
+        for (k, &v) in x.iter().enumerate() {
+            add_scaled(from_input, &self.w[k * rows..(k + 1) * rows], v);
+        }
+        for (k, &v) in prev.iter().enumerate() {
+            add_scaled(from_state, &self.w[(d + k) * rows..(d + k + 1) * rows], v);
+        }
         for i in 0..h {
-            for (gate, out) in [(0, &mut s.z), (1, &mut s.r)] {
-                let row = self.row(gate, i);
-                out[i] = sigmoid(row[d + h] + dot(&row[..d], x) + dot(&row[d..d + h], prev));
-            }
-            let row = self.row(2, i);
-            let from_x = row[d + h] + dot(&row[..d], x);
-            s.a[i] = dot(&row[d..d + h], prev);
-            s.n[i] = (from_x + s.r[i] * s.a[i]).tanh();
+            s.z[i] = sigmoid(from_input[i] + from_state[i]);
+            s.r[i] = sigmoid(from_input[h + i] + from_state[h + i]);
+            s.a[i] = from_state[2 * h + i];
+            s.n[i] = (from_input[2 * h + i] + s.r[i] * s.a[i]).tanh();
             s.out[i] = (1.0 - s.z[i]) * s.n[i] + s.z[i] * prev[i];
         }
     }
 
     /// Gradient of one step: `dout` is the gradient at its output. Adds to
     /// `grad`, and writes the gradients at the input and the earlier state.
-    fn back(&self, s: &Step, dout: &[f32], grad: &mut [f32], dx: &mut [f32], dprev: &mut [f32]) {
+    fn back(
+        &self,
+        s: &Step,
+        dout: &[f32],
+        grad: &mut [f32],
+        dx: &mut [f32],
+        dprev: &mut [f32],
+        sums: &mut [Vec<f32>; 2],
+    ) {
         let (d, h) = (self.d, self.h);
-        let width = d + h + 1;
-        dx.iter_mut().for_each(|v| *v = 0.0);
-        for i in 0..h {
-            dprev[i] = dout[i] * s.z[i];
-        }
+        let rows = 3 * h;
+        // At the sums that went into the three kinds of row: through the
+        // input weights, and through the state weights (where the
+        // candidate's share is scaled by the reset gate).
+        let [at_input, at_state] = sums;
+        at_input.clear();
+        at_input.resize(rows, 0.0);
+        at_state.clear();
+        at_state.resize(rows, 0.0);
         for i in 0..h {
             let dn = dout[i] * (1.0 - s.z[i]) * (1.0 - s.n[i] * s.n[i]);
             let dz = dout[i] * (s.prev[i] - s.n[i]) * s.z[i] * (1.0 - s.z[i]);
             let dr = dn * s.a[i] * s.r[i] * (1.0 - s.r[i]);
-            for (gate, g, state_scale) in [(0usize, dz, 1.0f32), (1, dr, 1.0), (2, dn, s.r[i])] {
-                if g == 0.0 {
-                    continue;
-                }
-                let at = (gate * h + i) * width;
-                let row = &self.w[at..at + width];
-                let out = &mut grad[at..at + width];
-                for k in 0..d {
-                    out[k] += g * s.x[k];
-                    dx[k] += g * row[k];
-                }
-                let gs = g * state_scale;
-                for k in 0..h {
-                    out[d + k] += gs * s.prev[k];
-                    dprev[k] += gs * row[d + k];
-                }
-                out[d + h] += g;
-            }
+            (at_input[i], at_input[h + i], at_input[2 * h + i]) = (dz, dr, dn);
+            (at_state[i], at_state[h + i], at_state[2 * h + i]) = (dz, dr, dn * s.r[i]);
+            dprev[i] = dout[i] * s.z[i];
         }
+        for k in 0..d {
+            let column = k * rows..(k + 1) * rows;
+            dx[k] = dot(&self.w[column.clone()], at_input);
+            add_scaled(&mut grad[column], at_input, s.x[k]);
+        }
+        for k in 0..h {
+            let column = (d + k) * rows..(d + k + 1) * rows;
+            dprev[k] += dot(&self.w[column.clone()], at_state);
+            add_scaled(&mut grad[column], at_state, s.prev[k]);
+        }
+        add_scaled(&mut grad[(d + h) * rows..], at_input, 1.0);
     }
 }
 
@@ -196,6 +228,7 @@ struct Trace {
     fwd: Vec<Step>,
     bwd: Vec<Step>,
     probs: Vec<[f32; 4]>,
+    sums: [Vec<f32>; 2],
 }
 
 impl Net {
@@ -258,12 +291,14 @@ impl Net {
         for i in 0..n {
             let (done, rest) = t.fwd.split_at_mut(i);
             let prev = done.last().map_or(&zero[..], |s| &s.out[..]);
-            self.forward.step(&t.inputs[i], prev, &mut rest[0]);
+            self.forward
+                .step(&t.inputs[i], prev, &mut rest[0], &mut t.sums);
         }
         for i in (0..n).rev() {
             let (rest, done) = t.bwd.split_at_mut(i + 1);
             let prev = done.first().map_or(&zero[..], |s| &s.out[..]);
-            self.backward.step(&t.inputs[i], prev, &mut rest[i]);
+            self.backward
+                .step(&t.inputs[i], prev, &mut rest[i], &mut t.sums);
         }
         // The gap after word i: what is before it and what comes after.
         t.probs.clear();
@@ -298,9 +333,51 @@ fn adagrad(w: &mut [f32], g2: &mut [f32], grad: &[f32], lr: f32) {
 /// One utterance: forward, loss, gradients, update. Returns the loss.
 fn train_one(
     net: &mut Net,
-    (words, marks): &Utterance,
+    utterance: &Utterance,
     t: &mut Trace,
     lr: f32,
+    scratch: &mut Scratch,
+    open_end: bool,
+) -> f32 {
+    let loss = gradients(net, utterance, t, scratch, open_end);
+    let d = net.dim;
+    adagrad(&mut net.out, &mut net.out_g2, &scratch.out, lr);
+    adagrad(
+        &mut net.forward.w,
+        &mut net.forward.g2,
+        &scratch.forward,
+        lr,
+    );
+    adagrad(
+        &mut net.backward.w,
+        &mut net.backward.g2,
+        &scratch.backward,
+        lr,
+    );
+    for (i, &(w, s)) in t.ids.iter().enumerate() {
+        adagrad(
+            &mut net.words[w * d..(w + 1) * d],
+            &mut net.words_g2[w * d..(w + 1) * d],
+            &scratch.dinput[i],
+            lr,
+        );
+        adagrad(
+            &mut net.suffixes[s * d..(s + 1) * d],
+            &mut net.suffixes_g2[s * d..(s + 1) * d],
+            &scratch.dinput[i],
+            lr,
+        );
+    }
+    loss / utterance.0.len().max(1) as f32
+}
+
+/// The loss of one utterance (summed over its gaps) and, in `scratch`, its
+/// gradient at every weight; `dinput[i]` is the gradient at the vector of
+/// word i, which is that of its word row and of its suffix row.
+fn gradients(
+    net: &mut Net,
+    (words, marks): &Utterance,
+    t: &mut Trace,
     scratch: &mut Scratch,
     open_end: bool,
 ) -> f32 {
@@ -343,6 +420,7 @@ fn train_one(
             &mut scratch.forward,
             &mut dx,
             &mut dprev,
+            &mut t.sums,
         );
         for k in 0..d {
             scratch.dinput[i][k] += dx[k];
@@ -360,6 +438,7 @@ fn train_one(
             &mut scratch.backward,
             &mut dx,
             &mut dprev,
+            &mut t.sums,
         );
         for k in 0..d {
             scratch.dinput[i][k] += dx[k];
@@ -370,34 +449,7 @@ fn train_one(
             }
         }
     }
-    adagrad(&mut net.out, &mut net.out_g2, &scratch.out, lr);
-    adagrad(
-        &mut net.forward.w,
-        &mut net.forward.g2,
-        &scratch.forward,
-        lr,
-    );
-    adagrad(
-        &mut net.backward.w,
-        &mut net.backward.g2,
-        &scratch.backward,
-        lr,
-    );
-    for (i, &(w, s)) in t.ids.iter().enumerate() {
-        adagrad(
-            &mut net.words[w * d..(w + 1) * d],
-            &mut net.words_g2[w * d..(w + 1) * d],
-            &scratch.dinput[i],
-            lr,
-        );
-        adagrad(
-            &mut net.suffixes[s * d..(s + 1) * d],
-            &mut net.suffixes_g2[s * d..(s + 1) * d],
-            &scratch.dinput[i],
-            lr,
-        );
-    }
-    loss / n.max(1) as f32
+    loss
 }
 
 #[derive(Default)]
@@ -478,7 +530,115 @@ fn evaluate(net: &Net, test: &[Utterance], comma_at: f32) -> Stats {
     s
 }
 
+/// `--check`: the gradients against differences of the loss, on a small
+/// net. Prints the largest disagreement and fails if it is not small.
+fn check_gradients() {
+    VOCAB_BITS.set(4).unwrap();
+    let mut rng = Rng(0x1234_5678_9abc_def1);
+    let mut net = Net::new(5, 6, &mut rng);
+    // Larger weights than a fresh net has, so that every path matters.
+    for part in [&mut net.words, &mut net.suffixes, &mut net.out] {
+        part.iter_mut().for_each(|v| *v *= 6.0);
+    }
+    let words: Vec<String> = "so what do you think of it then"
+        .split(' ')
+        .map(str::to_owned)
+        .collect();
+    let marks = vec![
+        Mark::Comma,
+        Mark::None,
+        Mark::None,
+        Mark::None,
+        Mark::None,
+        Mark::Question,
+        Mark::None,
+        Mark::Period,
+    ];
+    let utterance: Utterance = (words, marks);
+    let (mut trace, mut scratch) = (Trace::default(), Scratch::default());
+    let mut worst = 0.0f64;
+    for open_end in [false, true] {
+        gradients(&mut net, &utterance, &mut trace, &mut scratch, open_end);
+        let d = net.dim;
+        // The gradient at each weight, as the trainer would apply it.
+        let mut analytic: Vec<Vec<f32>> = vec![
+            vec![0.0; net.words.len()],
+            vec![0.0; net.suffixes.len()],
+            scratch.forward.clone(),
+            scratch.backward.clone(),
+            scratch.out.clone(),
+        ];
+        for (i, &(w, s)) in trace.ids.iter().enumerate() {
+            for k in 0..d {
+                analytic[0][w * d + k] += scratch.dinput[i][k];
+                analytic[1][s * d + k] += scratch.dinput[i][k];
+            }
+        }
+        for part in 0..5 {
+            let len = analytic[part].len();
+            for at in (0..len).step_by((len / 60).max(1)) {
+                let mut loss_at = |delta: f32, net: &mut Net| -> f64 {
+                    let weights = [
+                        &mut net.words,
+                        &mut net.suffixes,
+                        &mut net.forward.w,
+                        &mut net.backward.w,
+                        &mut net.out,
+                    ];
+                    weights.into_iter().nth(part).unwrap()[at] += delta;
+                    let mut scratch = Scratch::default();
+                    f64::from(gradients(
+                        net,
+                        &utterance,
+                        &mut trace,
+                        &mut scratch,
+                        open_end,
+                    ))
+                };
+                let step = 5e-3f32;
+                let up = loss_at(step, &mut net);
+                let down = loss_at(-2.0 * step, &mut net);
+                loss_at(step, &mut net);
+                let numeric = (up - down) / f64::from(2.0 * step);
+                let differs = (numeric - f64::from(analytic[part][at])).abs()
+                    / (numeric.abs() + f64::from(analytic[part][at].abs()) + 1e-2);
+                worst = worst.max(differs);
+            }
+        }
+    }
+    println!("largest relative disagreement between gradient and loss difference: {worst:.4}");
+    assert!(worst < 0.03, "the gradients are wrong");
+    // And the model the library reads from these weights answers as this
+    // code does, up to what one byte per weight costs.
+    let bytes = gtscribe_punct::recurrent::quantize(&gtscribe_punct::recurrent::Floats {
+        dim: net.dim,
+        hidden: net.hidden,
+        vocab_bits: 4,
+        suffix_bits: SUFFIXES.trailing_zeros(),
+        words: &net.words,
+        suffixes: &net.suffixes,
+        forward: &net.forward.rows(),
+        backward: &net.backward.rows(),
+        out: &net.out,
+        comma_at: 0.5,
+    });
+    let shipped = gtscribe_punct::recurrent::Recurrent::from_bytes(&bytes).expect("model");
+    let refs: Vec<&str> = utterance.0.iter().map(String::as_str).collect();
+    net.run(&utterance.0, &mut trace);
+    let apart = shipped
+        .probabilities(&refs, 0)
+        .iter()
+        .zip(&trace.probs)
+        .flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).abs()))
+        .fold(0.0f32, f32::max);
+    println!("largest difference between the trainer's probabilities and the written model's: {apart:.4}");
+    assert!(apart < 0.05, "the written model is not this model");
+}
+
 fn main() {
+    if std::env::args().any(|a| a == "--check") {
+        return check_gradients();
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str, default: f64| -> f64 {
         args.iter()
@@ -714,6 +874,7 @@ fn main() {
         dev.truncate(3000);
         tune.extend(dev);
     }
+    let (forward_rows, backward_rows) = (net.forward.rows(), net.backward.rows());
     let build = |comma_at: f32| {
         gtscribe_punct::recurrent::quantize(&gtscribe_punct::recurrent::Floats {
             dim,
@@ -722,8 +883,8 @@ fn main() {
             suffix_bits: SUFFIXES.trailing_zeros(),
             words: &net.words,
             suffixes: &net.suffixes,
-            forward: &net.forward.w,
-            backward: &net.backward.w,
+            forward: &forward_rows,
+            backward: &backward_rows,
             out: &net.out,
             comma_at,
         })
