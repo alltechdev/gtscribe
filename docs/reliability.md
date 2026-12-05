@@ -62,13 +62,18 @@ first partial and start over itself.
 Seen once in 175 real-time sessions under load: partials arrived, then no
 final result within the read timeout (18 s).
 
-**Handling:** it stays an error. Replaying could deliver words twice, and
-the last partial is never passed off as the final text. The application
-already holds that partial (it was delivered through the callback) and
-should keep it on screen marked as unconfirmed: the sample app and the
-relay test page do, and the relay's error record carries it as
-`"partial"` (tested offline with a fake service that stalls after one
-partial).
+**Handling:** a live session now goes on in a new upstream session from
+the audio that no result had covered (see "A connection lost in the
+middle of a live session" and "Results that stop coming" below), so its
+`finish` returns a result. Where that is not possible (one-shot
+`recognize`, retries or continuation off, results that carried no
+position, a second failure before any result) it stays an error:
+replaying everything could deliver words twice, and the last partial is
+never passed off as the final text. The application already holds that
+partial (it was delivered through the callback) and should keep it on
+screen marked as unconfirmed: the sample app and the relay test page do,
+and the relay's error record carries it as `"partial"` (tested offline
+with a fake service that stalls after one partial).
 
 ## Long recording sent faster than it was spoken
 
@@ -162,6 +167,14 @@ For the first 20 s after a session is due only a pause of 0.7 s or more
 is taken, then any of a quarter of a second: a short pause is often in the
 middle of a phrase.
 
+The fourth 330 s run on the development machine (30 repetitions of the
+JFK clip at recording speed, with everything described on this page) had
+all 660 words (two of them heard differently: "watch" for "what"), no
+partial result longer than the text, and never more than 2.2 s between
+partial results. A GitHub runner's (`long-session` run 47556749240) had
+the clip's last words 30 times. The runs before it are how the rest of
+this page came about.
+
 **What a new session does with a beginning in mid-speech.** The first
 330 s run that passed (30 repetitions of the JFK clip, real time, exit 0,
 no partial result ever longer than the text) had 658 of 660 words: the
@@ -238,6 +251,8 @@ gone to the new one). Quiet audio never counts: nothing is expected to
 come of it. A replacement that shows nothing either is replaced once
 more, and then no more until results come: loud audio that is not speech
 (music) costs two extra sessions, not one every ten seconds.
+`finish` checks the same before it waits, so stopping a dictation whose
+session has stalled does not wait for the stalled one.
 
 Tested live through a local proxy that, 5 s into the JFK recording played
 twice (22 s, recording speed), lets nothing more come back through the

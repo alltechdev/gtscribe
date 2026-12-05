@@ -124,6 +124,7 @@ including the command-line program itself):
 | 11 s clip at full speed (2.3 s) | 5.3 MB | 10 ms | 3 |
 | 11 s clip in real time | 4.8 MB | 30 ms (0.3 % of one core) | 3 |
 | 11 s clip at full speed, with punctuation and grammar | 7.0 MB | 10 ms | 3 |
+| 330 s live session (continues once in a new upstream session; keeps the audio not yet recognized) | 5.7 MB | 1.76 s (0.5 % of one core) | 3 |
 
 The same on ARM64 Linux (GitHub `ubuntu-24.04-arm`, Neoverse N2, run
 47442226527):

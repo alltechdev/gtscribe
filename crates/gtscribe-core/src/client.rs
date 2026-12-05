@@ -1808,6 +1808,8 @@ impl StreamingSession {
 
     /// Normal stop: send the end marker and wait for the final transcript.
     pub fn finish(mut self) -> Result<Transcript> {
+        // Stalled already: do not wait for it.
+        self.replace_if_stalled(&[]);
         let last = loop {
             self.tx = None;
             match self.result() {

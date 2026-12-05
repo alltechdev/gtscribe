@@ -1885,3 +1885,28 @@ fn live_session_whose_results_stop_is_taken_over() {
     assert_eq!(s.finish().unwrap().text, "hello");
     assert_eq!(attempts(&log, 1), 1);
 }
+
+/// `finish` on a session that has stalled does not wait for it either.
+#[test]
+fn finish_does_not_wait_for_a_stalled_upstream_session() {
+    let Act::Raw(partial) = partial_then_lost() else {
+        unreachable!()
+    };
+    let stalled = Act::Timed(vec![(0, partial), (4_000, Vec::new())]);
+    let (mut o, _) = serve(empty(), first(1, stalled, hello()));
+    o.retries = 1;
+    o.stalled_after = Some(Duration::from_millis(400));
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    let start = Instant::now();
+    for _ in 0..5 {
+        s.write(&loud(1600)).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(s.finish().unwrap().text, "hel hello");
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        start.elapsed()
+    );
+}

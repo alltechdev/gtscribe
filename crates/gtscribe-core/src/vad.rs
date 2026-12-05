@@ -285,6 +285,26 @@ mod tests {
         assert!((14.0..=15.5).contains(&t), "fired at {t} s");
     }
 
+    #[test]
+    fn speaking_follows_the_audio() {
+        let mut d = PauseDetector::new();
+        assert!(!d.speaking());
+        d.push(&vec![0u8; 16_000]);
+        assert!(!d.speaking(), "silence before any speech");
+        // The recording is speech for most of its length: counted in 50 ms
+        // pieces, between half and all of it.
+        let audio = speech();
+        let mut spoken = 0;
+        for piece in audio.chunks(1600) {
+            d.push(piece);
+            spoken += usize::from(d.speaking());
+        }
+        let pieces = audio.len() / 1600;
+        assert!(spoken > pieces / 2 && spoken < pieces, "{spoken} of {pieces}");
+        d.push(&vec![0u8; 16_000]);
+        assert!(!d.speaking(), "silence after speech");
+    }
+
     fn pauses_of(audio: &[u8], chunk: usize) -> Vec<Pause> {
         let mut d = PauseDetector::new();
         audio.chunks(chunk).flat_map(|c| d.push(c)).collect()
