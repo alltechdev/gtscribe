@@ -91,9 +91,11 @@ static class Program
         {
             Session live = null;
             int calls = 0, most = 0, beyond = 0, open = 0;
+            double reach = 0;
             live = new Session(p =>
             {
                 int settled = live.SettledWords;
+                reach = Math.Max(reach, live.AudioSeconds);
                 int words = p.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length;
                 calls++;
                 most = Math.Max(most, settled);
@@ -102,6 +104,7 @@ static class Program
             });
             for (int off = 0; off < pcm.Length; off += 3200) live.Write(pcm, off, Math.Min(3200, pcm.Length - off));
             live.Finish();
+            Check(reach > 5 && reach < 12, "partials say how far into the audio they reach (" + reach.ToString("F2") + " s)");
             Check(calls > 5 && most >= 7 && beyond == 0 && open > 0, "settled words (" + calls + " partials, up to " + most + ")");
             live.Dispose();
         }

@@ -445,8 +445,10 @@ fn later_sessions_resume_the_tls_session() {
             seen.push((c.down_tls_resumed, c.up_tls_resumed));
         }
         // The first session's two connections start together, before any
-        // session exists to resume; every later connection resumes.
-        assert_eq!(seen[0], (Some(false), Some(false)), "{versions:?}");
+        // session exists to resume; if one happens to finish its handshake
+        // before the other begins, that other may already resume (seen on
+        // Windows). Every later connection resumes.
+        assert!(seen[0] != (Some(true), Some(true)) && seen[0].0.is_some() && seen[0].1.is_some(), "{versions:?}: {:?}", seen[0]);
         assert_eq!(seen[1..], [(Some(true), Some(true)); 2], "{versions:?}");
     }
 }

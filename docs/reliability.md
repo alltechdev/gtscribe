@@ -118,6 +118,24 @@ of ordinary 32 kHz conversation, dropping samples without a filter gave
 the same error rate as filtering ([accuracy.md](accuracy.md)); it is loud
 sound above 8 kHz that does the damage.
 
+## Long recordings
+
+One speaker reading for 276 s (38 consecutive LibriSpeech utterances of
+one chapter, joined), sent as a single recording at full speed (80 s):
+4.3 % WER, against 4.4 % for the same utterances sent one by one. Nothing
+is lost by sending a long recording in one piece.
+
+Forty utterances by different speakers joined into 313 s lost four short
+ones altogether ("took the papers sheet by sheet from the central table"
+came back as "she table"), the same four at full speed, at speaking
+speed and with 0.7 s of silence between the pieces; each is recognized
+when sent on its own. The recognizer appears to settle on a voice: a
+short remark by a new voice right after another speaker can go missing.
+Audio spliced from different speakers is not what dictation looks like,
+but a recording of several people talking is.
+
+LONG_SESSION_LIMIT
+
 ## Cancel or deadline while a system call holds the session
 
 A cancel or the deadline closes the session's sockets, which ends any read

@@ -312,7 +312,7 @@ impl LivePunctuator {
     /// before that point followed the words shown until now.
     pub fn partial_at(&mut self, raw: &str, reach_seconds: f64) -> String {
         self.settle_pauses(reach_seconds);
-        self.partial(raw)
+        self.show(raw)
     }
 
     /// Pauses that ended before `reach` belong after the last word shown.
@@ -326,8 +326,15 @@ impl LivePunctuator {
         }
     }
 
-    /// Text to show for this partial result.
+    /// Text to show for this partial result. Without a position in the
+    /// audio, every pause reported so far counts as before these words'
+    /// newest: right while audio is sent as it is spoken.
     pub fn partial(&mut self, raw: &str) -> String {
+        self.settle_pauses(f64::INFINITY);
+        self.show(raw)
+    }
+
+    fn show(&mut self, raw: &str) -> String {
         use gtscribe_punct::Mark;
         let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
         if left_alone(raw) {

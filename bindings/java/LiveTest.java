@@ -221,6 +221,37 @@ public class LiveTest {
             check(live.finish("and so my fellow americans ask not what your country can do for you ask what you can do for your country").contains("Americans ask not"),
                     "no mark there without the pause");
             check(codeOf(() -> live.audio(null, 0, 4)) == GtscribeException.ARGUMENT, "live audio null");
+            // By position: the audio is all known before any words, as
+            // when a recording is uploaded.
+            live.audio(speech, 0, speech.length);
+            live.audio(new byte[19200], 0, 19200);
+            live.audio(speech, 0, 6400);
+            live.partial("and so my fellow americans", 0.9);
+            live.partial("and so my fellow americans ask not what your", 2.5);
+            check(live.finish("and so my fellow americans ask not what your country can do for you ask what you can do for your country").contains("Americans, ask not"),
+                    "pause placed by its position in the audio");
+            // Live: the whole recording written at once, its pauses still found.
+            live.audio(pcm, 0, pcm.length);
+            final Gtscribe.Session[] holder = new Gtscribe.Session[1];
+            final double[] reach = new double[1];
+            try (Gtscribe.Session s = new Gtscribe.Session(p -> {
+                Gtscribe.Session current = holder[0];
+                if (current == null) return;
+                try {
+                    double at = current.audioSeconds();
+                    reach[0] = Math.max(reach[0], at);
+                    live.partial(p, at);
+                } catch (GtscribeException e) {
+                    throw new RuntimeException(e);
+                }
+            })) {
+                holder[0] = s;
+                s.write(pcm, 0, pcm.length);
+                String placed = live.finish(s.finish());
+                check(placed.contains("Americans, ask not"), "recording sent at once keeps the comma its pause gives (" + placed + ")");
+                check(reach[0] > 5 && reach[0] < 12, "partials say how far into the audio they reach (" + reach[0] + " s)");
+                holder[0] = null;
+            }
             live.close();
             live.close();
             check(codeOf(() -> live.partial("x")) == GtscribeException.ARGUMENT, "live punctuation after close");

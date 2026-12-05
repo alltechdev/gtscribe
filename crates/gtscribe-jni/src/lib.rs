@@ -158,6 +158,15 @@ struct Session {
     cancel: CancelToken,
     inner: Mutex<Option<StreamingSession>>,
     settled: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    reach: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeAudioSeconds<'l>(_: JNIEnv<'l>, _: JClass<'l>, handle: jlong) -> jdouble {
+    match unsafe { (handle as *const Session).as_ref() } {
+        Some(s) => s.reach.load(std::sync::atomic::Ordering::SeqCst) as f64 / 1e6,
+        None => 0.0,
+    }
 }
 
 #[no_mangle]
@@ -230,9 +239,11 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeStart<'l>(
         let cancel = opts.cancel.clone();
         let settled = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         opts.settled_words = Some(settled.clone());
+        let reach = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        opts.audio_micros = Some(reach.clone());
         let cb = listener(env, &on_partial)?;
         let s = StreamingSession::start(opts, cb)?;
-        Ok(Box::into_raw(Box::new(Session { cancel, inner: Mutex::new(Some(s)), settled })) as jlong)
+        Ok(Box::into_raw(Box::new(Session { cancel, inner: Mutex::new(Some(s)), settled, reach })) as jlong)
     })
 }
 
@@ -387,14 +398,14 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveAudio<'l>(
         if !pauses.is_empty() {
             let mut p = live.punctuator.lock().unwrap_or_else(|p| p.into_inner());
             for pause in pauses {
-                p.pause(pause.length.as_secs_f32());
+                p.pause_at(pause.length.as_secs_f32(), (pause.start + pause.length).as_secs_f64());
             }
         }
         Ok(())
     })
 }
 
-fn live_text(env: &mut JNIEnv, handle: jlong, text: &JString, finish: bool) -> jstring {
+fn live_text(env: &mut JNIEnv, handle: jlong, text: &JString, finish: bool, reach: f64) -> jstring {
     run(env, std::ptr::null_mut(), |env| {
         if handle == 0 {
             return Err(Failure::Argument("punctuator is closed".into()));
@@ -409,6 +420,8 @@ fn live_text(env: &mut JNIEnv, handle: jlong, text: &JString, finish: bool) -> j
         let out = if finish {
             *live.detector.lock().unwrap_or_else(|p| p.into_inner()) = gtscribe_core::PauseDetector::new();
             p.finish(&raw)
+        } else if reach.is_finite() {
+            p.partial_at(&raw, reach)
         } else {
             p.partial(&raw)
         };
@@ -422,8 +435,9 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLivePartial<'l>(
     _: JClass<'l>,
     handle: jlong,
     text: JString<'l>,
+    audio_seconds: jdouble,
 ) -> jstring {
-    live_text(&mut env, handle, &text, false)
+    live_text(&mut env, handle, &text, false, audio_seconds)
 }
 
 #[no_mangle]
@@ -433,7 +447,7 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveFinish<'l>(
     handle: jlong,
     text: JString<'l>,
 ) -> jstring {
-    live_text(&mut env, handle, &text, true)
+    live_text(&mut env, handle, &text, true, f64::NAN)
 }
 
 #[no_mangle]

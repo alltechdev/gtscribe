@@ -180,6 +180,19 @@ namespace Gtscribe
             }
         }
 
+        /// <summary>
+        /// How far into the audio, in seconds, the latest partial result reaches. Meant to be
+        /// read from the partial callback.
+        /// </summary>
+        public double AudioSeconds
+        {
+            get
+            {
+                IntPtr h = handle;
+                return h == IntPtr.Zero ? 0 : Math.Max(0, Native.gts_session_audio_seconds(h));
+            }
+        }
+
         /// <summary>Send the end marker and wait for the final text.</summary>
         public string Finish()
         {
@@ -273,6 +286,7 @@ namespace Gtscribe
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern int gts_session_detect_end_of_speech(IntPtr session, double quietSeconds);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern int gts_session_speech_ended(IntPtr session);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern int gts_session_settled_words(IntPtr session);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern double gts_session_audio_seconds(IntPtr session);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern int gts_session_finish(IntPtr session, out IntPtr text, out IntPtr error);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern void gts_session_cancel(IntPtr session);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern void gts_session_free(IntPtr session);

@@ -36,6 +36,20 @@ static int count_words(const char *t) {
   return n;
 }
 
+/* Partial results punctuated with pauses placed by their position in the
+ * audio. The session pointer arrives only when gts_session_start returns,
+ * which can be after the first results. */
+struct placed { gts_session *session; gts_live *live; int calls; double last_seconds; };
+
+static void on_placed(const char *text, void *user) {
+  struct placed *p = user;
+  if (!p->session) return;
+  double at = gts_session_audio_seconds(p->session);
+  p->calls++;
+  if (at > p->last_seconds) p->last_seconds = at;
+  gts_string_free(gts_live_partial_at(p->live, text, at));
+}
+
 static void on_settle(const char *text, void *user) {
   struct settle *s = user;
   int settled = gts_session_settled_words(s->session), words = count_words(text);
@@ -351,6 +365,52 @@ int main(int argc, char **argv) {
     shown = gts_live_finish(live, "and so my fellow americans ask not what your country can do for you ask what you can do for your country");
     CHECK(shown && strstr(shown, "Americans ask not"), "no mark there without the pause");
     gts_string_free(shown);
+    /* By position: all the audio is known before any words, as when a
+     * recording is uploaded. The pause (1.0 to 1.6 s) goes after the last
+     * word of the last partial that does not reach past it. */
+    gts_live_audio(live, (const uint8_t *)speech, sizeof speech);
+    gts_live_audio(live, quiet, sizeof quiet);
+    gts_live_audio(live, (const uint8_t *)speech, 6400);
+    gts_string_free(gts_live_partial_at(live, "and so my fellow americans", 0.9));
+    gts_string_free(gts_live_partial_at(live, "and so my fellow americans ask not what your", 2.5));
+    shown = gts_live_finish(live, "and so my fellow americans ask not what your country can do for you ask what you can do for your country");
+    CHECK(shown && (strstr(shown, "Americans, ask not") || strstr(shown, "Americans. Ask not")), "pause placed by its position in the audio");
+    gts_string_free(shown);
+    gts_live_audio(live, (const uint8_t *)speech, sizeof speech);
+    gts_live_audio(live, quiet, sizeof quiet);
+    gts_live_audio(live, (const uint8_t *)speech, 6400);
+    gts_string_free(gts_live_partial_at(live, "and so", 0.9));
+    gts_string_free(gts_live_partial_at(live, "and so my fellow americans ask not what your", 2.5));
+    shown = gts_live_finish(live, "and so my fellow americans ask not what your country can do for you ask what you can do for your country");
+    CHECK(shown && strstr(shown, "Americans ask not"), "and not after words that came later in the audio");
+    gts_string_free(shown);
+    CHECK(gts_live_partial_at(NULL, "x", 1.0) == NULL && gts_session_audio_seconds(NULL) == -1.0, "position calls with NULL");
+
+    /* Live: the whole recording written at once, its pauses still found. */
+    {
+      struct placed pl = {0};
+      pl.live = live;
+      gts_live_audio(live, pcm, (size_t)len);
+      gts_options plain = gts_options_default();
+      plain.timeout_seconds = 60;
+      error = NULL;
+      pl.session = gts_session_start(&plain, on_placed, &pl, &error);
+      if (!pl.session && error) printf("     error: %s\n", error);
+      CHECK(pl.session != NULL, "session for a recording with pauses");
+      if (pl.session) {
+        for (long off = 0; off < len; off += 32000)
+          gts_session_write(pl.session, pcm + off, (size_t)(len - off < 32000 ? len - off : 32000), &error);
+        text = NULL;
+        rc = gts_session_finish(pl.session, &text, &error);
+        shown = rc == GTS_OK && text ? gts_live_finish(live, text) : NULL;
+        CHECK(shown && strstr(shown, "Americans, ask not"), "recording sent at once keeps the comma its pause gives");
+        CHECK(pl.last_seconds > 5.0 && pl.last_seconds < 12.0, "partials say how far into the audio they reach");
+        if (shown) printf("     %s (reach up to %.2f s, %d partials placed)\n", shown, pl.last_seconds, pl.calls);
+        gts_string_free(shown);
+        gts_string_free(text);
+        gts_session_free(pl.session);
+      }
+    }
     gts_live_audio(NULL, quiet, sizeof quiet);
     gts_live_audio(live, NULL, 4);
     gts_live_free(live);

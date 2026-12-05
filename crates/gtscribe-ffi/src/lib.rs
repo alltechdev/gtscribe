@@ -240,6 +240,7 @@ pub struct GtsSession {
     cancel: CancelToken,
     inner: Mutex<Option<StreamingSession>>,
     settled: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    reach: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// How many words at the start of the latest partial are settled; see
@@ -252,6 +253,19 @@ pub unsafe extern "C" fn gts_session_settled_words(session: *mut GtsSession) -> 
     match session.as_ref() {
         Some(s) => s.settled.load(std::sync::atomic::Ordering::SeqCst).min(c_int::MAX as usize) as c_int,
         None => -1,
+    }
+}
+
+/// How far into the audio, in seconds, the latest partial result reaches;
+/// see `gtscribe.h`. -1 for NULL.
+///
+/// # Safety
+/// `session` must be a live session pointer or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn gts_session_audio_seconds(session: *mut GtsSession) -> f64 {
+    match session.as_ref() {
+        Some(s) => s.reach.load(std::sync::atomic::Ordering::SeqCst) as f64 / 1e6,
+        None => -1.0,
     }
 }
 
@@ -274,9 +288,11 @@ pub unsafe extern "C" fn gts_session_start(
         let cancel = opts.cancel.clone();
         let settled = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         opts.settled_words = Some(settled.clone());
+        let reach = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        opts.audio_micros = Some(reach.clone());
         match StreamingSession::start(opts, callback(on_partial, user)) {
             Ok(s) => {
-                out = Box::into_raw(Box::new(GtsSession { cancel, inner: Mutex::new(Some(s)), settled }));
+                out = Box::into_raw(Box::new(GtsSession { cancel, inner: Mutex::new(Some(s)), settled, reach }));
                 OK
             }
             Err(e) => fail(&e, error),
@@ -480,7 +496,7 @@ pub unsafe extern "C" fn gts_live_audio(live: *mut GtsLive, pcm: *const u8, len:
             if !pauses.is_empty() {
                 let mut p = live.inner.lock().unwrap_or_else(|p| p.into_inner());
                 for pause in pauses {
-                    p.pause(pause.length.as_secs_f32());
+                    p.pause_at(pause.length.as_secs_f32(), (pause.start + pause.length).as_secs_f64());
                 }
             }
         }
@@ -489,7 +505,7 @@ pub unsafe extern "C" fn gts_live_audio(live: *mut GtsLive, pcm: *const u8, len:
     }));
 }
 
-unsafe fn live_text(live: *mut GtsLive, text: *const c_char, finish: bool) -> *mut c_char {
+unsafe fn live_text(live: *mut GtsLive, text: *const c_char, finish: bool, reach: Option<f64>) -> *mut c_char {
     let (Some(live), false) = (live.as_ref(), text.is_null()) else { return std::ptr::null_mut() };
     let Ok(raw) = CStr::from_ptr(text).to_str() else { return std::ptr::null_mut() };
     let out = catch_unwind(AssertUnwindSafe(|| {
@@ -500,12 +516,15 @@ unsafe fn live_text(live: *mut GtsLive, text: *const c_char, finish: bool) -> *m
                 *live.detector.lock().unwrap_or_else(|p| p.into_inner()) = gtscribe_core::PauseDetector::new();
                 p.finish(raw)
             } else {
-                p.partial(raw)
+                match reach {
+                    Some(seconds) => p.partial_at(raw, seconds),
+                    None => p.partial(raw),
+                }
             }
         }
         #[cfg(not(feature = "punctuation"))]
         {
-            let _ = (live, finish);
+            let _ = (live, finish, reach);
             gtscribe_text::format(raw, gtscribe_text::Format::default())
         }
     }));
@@ -519,14 +538,21 @@ unsafe fn live_text(live: *mut GtsLive, text: *const c_char, finish: bool) -> *m
 /// `live` from [`gts_live_new`] (or NULL); `text` NUL-terminated or NULL.
 #[no_mangle]
 pub unsafe extern "C" fn gts_live_partial(live: *mut GtsLive, text: *const c_char) -> *mut c_char {
-    live_text(live, text, false)
+    live_text(live, text, false, None)
+}
+
+/// # Safety
+/// As [`gts_live_partial`].
+#[no_mangle]
+pub unsafe extern "C" fn gts_live_partial_at(live: *mut GtsLive, text: *const c_char, audio_seconds: f64) -> *mut c_char {
+    live_text(live, text, false, audio_seconds.is_finite().then_some(audio_seconds))
 }
 
 /// # Safety
 /// As [`gts_live_partial`].
 #[no_mangle]
 pub unsafe extern "C" fn gts_live_finish(live: *mut GtsLive, text: *const c_char) -> *mut c_char {
-    live_text(live, text, true)
+    live_text(live, text, true, None)
 }
 
 /// # Safety

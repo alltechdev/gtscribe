@@ -143,14 +143,26 @@ public final class Gtscribe {
 
         /** Text to show for this partial result. */
         public synchronized String partial(String text) throws GtscribeException {
-            return nativeLivePartial(handle, text);
+            return nativeLivePartial(handle, text, Double.NaN);
+        }
+
+        /**
+         * As {@link #partial(String)}, for a partial result that reaches
+         * {@code audioSeconds} into the audio ({@link Session#audioSeconds()},
+         * read in the partial listener). Pauses from {@link #audio} are then
+         * matched to the words by their place in the audio, however fast the
+         * audio was sent and however late the result arrives.
+         */
+        public synchronized String partial(String text, double audioSeconds) throws GtscribeException {
+            return nativeLivePartial(handle, text, audioSeconds);
         }
 
         /**
          * Optional: the audio as it is captured (the same PCM that goes to the
          * session), so that pauses in the speech help place sentence ends and
-         * commas. Only for audio sent as it is spoken. May be called from the
-         * audio thread.
+         * commas. With {@link #partial(String)} the audio must be given as it
+         * is spoken; with {@link #partial(String, double)} at any speed. May
+         * be called from the audio thread.
          */
         public synchronized void audio(byte[] pcm, int offset, int length) throws GtscribeException {
             nativeLiveAudio(handle, pcm, offset, length);
@@ -241,6 +253,15 @@ public final class Gtscribe {
             return handle == 0 ? 0 : nativeSettledWords(handle);
         }
 
+        /**
+         * How far into the audio, in seconds, the latest partial result
+         * reaches. Meant to be called from the partial listener and passed
+         * to {@link LivePunctuation#partial(String, double)}; 0 once closed.
+         */
+        public synchronized double audioSeconds() {
+            return handle == 0 ? 0 : nativeAudioSeconds(handle);
+        }
+
         /** Normal stop: waits for and returns the final transcript. */
         public String finish() throws GtscribeException {
             return nativeFinish(live(), false);
@@ -275,7 +296,7 @@ public final class Gtscribe {
 
     private static native void nativeLiveAudio(long handle, byte[] pcm, int offset, int length) throws GtscribeException;
 
-    private static native String nativeLivePartial(long handle, String text) throws GtscribeException;
+    private static native String nativeLivePartial(long handle, String text, double audioSeconds) throws GtscribeException;
 
     private static native String nativeLiveFinish(long handle, String text) throws GtscribeException;
 
@@ -301,6 +322,8 @@ public final class Gtscribe {
     private static native String nativeFinish(long handle, boolean details) throws GtscribeException;
 
     private static native int nativeSettledWords(long handle);
+
+    private static native double nativeAudioSeconds(long handle);
 
     private static native void nativeCancel(long handle);
 

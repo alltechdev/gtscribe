@@ -81,6 +81,9 @@ comes from the library manifest. To punctuate partials, use one
 `Gtscribe.LivePunctuation` per session (`partial(text)` for each partial,
 `finish(text)` for the final text): `Gtscribe.format` is stateless, so
 punctuating every partial with it would make marks appear and disappear.
+Give it the microphone audio too (`audio(buf, 0, n)`) and the position of
+each partial (`partial(text, session.audioSeconds())`): pauses in the speech
+then place commas and sentence ends, whatever the network delay.
 
 ## What was verified
 

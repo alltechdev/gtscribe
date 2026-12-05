@@ -314,7 +314,12 @@ public class MainActivity extends Activity {
         String shown = partial;
         if (live != null) {
             try {
-                shown = live.partial(partial);
+                // Pauses are matched to the words by how far into the audio
+                // this result reaches, so a slow network does not misplace
+                // them. (The session is not known yet for a result that
+                // arrives while it is being opened.)
+                Gtscribe.Session current = session;
+                shown = current != null ? live.partial(partial, current.audioSeconds()) : live.partial(partial);
             } catch (GtscribeException e) {
                 // Show the raw words rather than nothing.
             }

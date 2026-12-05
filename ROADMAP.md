@@ -407,8 +407,15 @@ Must run on low-end phones and old desktops, so it is tiered:
       exactly right 24.0 → 26.5 % (`pause-clips ... reach`, slack -0.2 s
       best of -0.3 to 0.1). In the CLI (`--text-mode auto`, files at any
       speed and stdin) and the relay (WebSocket at any speed, POST). JFK
-      gives the same punctuated text at full speed and at speaking speed.
-      C and Java still place pauses by arrival (`gts_live_audio`)
+      gives the same punctuated text at full speed and at speaking speed
+- [x] The same in C (`gts_session_audio_seconds`, `gts_live_partial_at`)
+      and Java (`Session.audioSeconds()`, `LivePunctuation.partial(text,
+      audioSeconds)`); the older calls without a position keep working as
+      before. Live in both: the whole JFK recording written to a session at
+      once still gets "Americans, ask not, what ... you. Ask what ..."
+      (partials reach up to 10.46 s into the audio). The Android sample
+      uses it (compiled). .NET: `Session.AudioSeconds` written, first
+      Windows run pending
 - [x] A comma rule before "and", "but", "so", "or" measured and not built:
       on all held-out sources no context (conjunction, next word, length of
       the clause before) has a comma in more than 46 % of the places the

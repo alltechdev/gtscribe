@@ -156,8 +156,11 @@ or 3 (and grammar) in C and Java, `--text-mode auto [--grammar]` in the CLI,
 `--punctuate [--grammar]` on the relay. Partial results get punctuation that
 settles instead of flickering: `gtscribe_auto::LivePunctuator` in Rust,
 `gts_live_*` in C, `Gtscribe.LivePunctuation` in Java; the CLI and the relay
-use it. Given the audio as it is spoken, it also uses pauses in the speech
-to place sentence ends and commas. The same modes undo capitals the recognizer puts inside sentences
+use it. Given the audio, it also uses pauses in the speech to place
+sentence ends and commas; pauses are matched to words by their place in
+the audio, so this works for a recording sent in a tenth of its length as
+well as for live speech (on real speech commas go from 12 % to 47 % F1,
+see [docs/text-quality.md](docs/text-quality.md)). The same modes undo capitals the recognizer puts inside sentences
 ("a cold Lucid indifference").
 
 ## Measured

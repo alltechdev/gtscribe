@@ -133,6 +133,11 @@ int gts_session_finish(gts_session *session, char **text, char **error);
  * called from the partial callback. Returns -1 for NULL. */
 int gts_session_settled_words(gts_session *session);
 
+/* How far into the audio, in seconds, the latest partial result reaches
+ * (0 before the first one, -1 for NULL). Read it in the partial callback
+ * and pass it to gts_live_partial_at. */
+double gts_session_audio_seconds(gts_session *session);
+
 /* As gts_session_finish, with the result as JSON (see gts_recognize_details). */
 int gts_session_finish_details(gts_session *session, char **json, char **error);
 
@@ -169,12 +174,19 @@ gts_live *gts_live_new(void);
  * gts_string_free), or NULL if an argument is NULL or `text` is not UTF-8. */
 char *gts_live_partial(gts_live *live, const char *text);
 
-/* Optional: the audio as it is captured (the same PCM that goes to the
- * session), so that pauses in the speech help place sentence ends and
- * commas. Only for audio sent as it is spoken, not for a recording sent
- * faster. May be called from the audio thread while another thread calls
- * gts_live_partial. NULL arguments are ignored. */
+/* Optional: the audio (the same PCM that goes to the session), so that
+ * pauses in the speech help place sentence ends and commas. With
+ * gts_live_partial the audio must be given as it is spoken; with
+ * gts_live_partial_at it may be given at any speed, a whole recording at
+ * once included. May be called from the audio thread while another thread
+ * calls gts_live_partial. NULL arguments are ignored. */
 void gts_live_audio(gts_live *live, const uint8_t *pcm, size_t len);
+
+/* As gts_live_partial, for a partial result that reaches `audio_seconds`
+ * into the audio (gts_session_audio_seconds, read in the partial callback):
+ * pauses are then matched to the words by their place in the audio, however
+ * fast the audio was sent and however late the result arrives. */
+char *gts_live_partial_at(gts_live *live, const char *text, double audio_seconds);
 
 /* Text to show for the final result (as GTS_FORMAT_AUTO); `live` is then
  * ready for the next utterance. Same return rules as gts_live_partial. */
