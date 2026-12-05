@@ -911,7 +911,10 @@ so the web path is a relay built from the same core.
       passed in full on 5 December with the recovery and stall handling
       in (offline tests, lints, C header and builds, live core with the
       two proxy tests, live relay, live Chrome 5 of 5, live CLI, live C),
-      and the C and Java live tests passed against the newest libraries
+      and the C and Java live tests passed against the newest libraries.
+      Again in full on the tree with the outage handling and the browser
+      clients' reconnection (live core with the three proxy tests, live
+      Chrome 6 of 6, Java live)
 
 ## 10. Handling changes to the undocumented API
 
