@@ -20,6 +20,9 @@ To see that work without a real failure, push `.github/run-canary` with
 a first line starting with `drill`: the canary then expects a text the
 service never returns, and the issue it opens says it is a drill. The
 next ordinary run closes it.
+Where the workflow cannot run, `scripts/canary.sh` is the same check for a
+scheduler of your own (its exit code says whether the service changed; a
+cron line is in the script).
 Applications can do the same with `Error::drift_class()` on real sessions.
 
 ## What each class means

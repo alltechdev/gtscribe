@@ -970,6 +970,11 @@ quickly, capture evidence, and make most fixes shippable as data.
       in a new-field list ended its string. Fixed (values come through the
       environment); run 47435900014 opened issue 1 with the class and the
       record and kept the raw exchange; healthy run 47436597397 closed it.
+- [x] The same check without GitHub (`scripts/canary.sh`, for cron or
+      another scheduler; it tries once more on a network problem): live,
+      exit 0 with the record `"class": "ok"`, no new fields; and the
+      canary given a text the service never returns exits 3 with
+      `"class": "wrong-transcript"`
       The drill also showed a response field not seen before (level 2,
       field 20: a label after the last segment), now listed as known
 - [x] Fallback profiles tried in order (`Options::fallback_profiles`;
