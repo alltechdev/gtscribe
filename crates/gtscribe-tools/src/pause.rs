@@ -57,6 +57,33 @@ fn sample(ids: &[String], count: usize) -> Vec<String> {
     picked
 }
 
+/// `pause-levels <manifest.tsv>`: the level lines for recordings that are
+/// already PCM, one per manifest line (id, file relative to the manifest,
+/// reference).
+pub fn manifest_levels(args: &[String]) -> Result<(), String> {
+    let [manifest] = args else {
+        return Err("usage: gtscribe-tools pause-levels <manifest.tsv>".into());
+    };
+    let dir = Path::new(manifest).parent().unwrap_or(Path::new("."));
+    let out = std::io::stdout();
+    let mut out = out.lock();
+    for line in crate::read(manifest)?.lines() {
+        let mut fields = line.split('\t');
+        let (Some(id), Some(file)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        let path = dir.join(file);
+        let pcm = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let rms = levels(&pcm)
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(out, "{{\"id\": \"{id}\", \"rms\": [{rms}]}}").map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// `pause-data`: pick LibriSpeech utterances that have punctuated
 /// references (LibriSpeech-PC), convert them to 16 kHz PCM and record the
 /// level of every 20 ms frame. Writes `<out>/manifest.tsv` (id, pcm path,

@@ -3,6 +3,7 @@
 //! ```text
 //! gtscribe-tools case-words lower|upper <min count> <min share> <text files...>
 //! gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>
+//! gtscribe-tools pause-levels <manifest.tsv>
 //! gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds]
 //! gtscribe-tools segment-clips <results.jsonl> <references.jsonl>
 //! gtscribe-tools score-formatting <references.jsonl> <formatted.tsv> [more formatted.tsv ...]
@@ -22,6 +23,10 @@ const USAGE: &str = "usage:
   gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>
       Pick utterances with punctuated references, convert them to PCM
       (needs ffmpeg) and record the level of every 20 ms frame.
+  gtscribe-tools pause-levels <manifest.tsv>
+      The level of every 20 ms frame of each recording in a manifest of
+      your own (id, PCM file, punctuated reference), on stdout: what
+      pause-clips needs for recordings that pause-data did not prepare.
   gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds] [reach]
       Words, the silence after each and the reference mark after each, for
       the punctuation crate's `pauses` example. With `reach`, pauses are
@@ -42,6 +47,7 @@ fn main() {
     let result = match args.first().map(String::as_str) {
         Some("case-words") => case_words::run(rest),
         Some("pause-data") => pause::prepare(rest),
+        Some("pause-levels") => pause::manifest_levels(rest),
         Some("pause-clips") => pause::clips(rest),
         Some("segment-clips") => pause::segment_clips(rest),
         Some("score-formatting") => score_formatting::run(rest),
