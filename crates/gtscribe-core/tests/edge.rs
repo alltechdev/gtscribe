@@ -1172,3 +1172,34 @@ fn trailing_silence_is_not_paced() {
     assert!(took >= Duration::from_millis(350) && took < Duration::from_millis(2000), "{took:?}");
     assert_eq!(upload_pcm(&log.lock().unwrap().ups[0]).len(), 16_000 + 96_000);
 }
+
+/// A WAV file given to `recognize` through `Audio` reaches the service as
+/// the same upload, byte for byte after the request id, as its samples
+/// given raw: same audio, same chunks.
+#[test]
+fn wav_through_audio_uploads_like_raw_pcm() {
+    let pcm = sample(40_000);
+    let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    wav.extend_from_slice(&16_000u32.to_le_bytes());
+    wav.extend_from_slice(&32_000u32.to_le_bytes());
+    wav.extend_from_slice(&[2, 0, 16, 0]);
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&pcm);
+
+    let (o, log) = serve(empty(), hello());
+    assert_eq!(recognize(&pcm[..], false, &o, |_| {}).unwrap().text, "hello");
+    let raw_upload = upload_pcm(&log.lock().unwrap().ups[0]);
+    let (o, log) = serve(empty(), hello());
+    assert_eq!(recognize(gtscribe_core::Audio::new(&wav[..]), false, &o, |_| {}).unwrap().text, "hello");
+    let wav_upload = upload_pcm(&log.lock().unwrap().ups[0]);
+    assert_eq!(raw_upload, pcm);
+    assert_eq!(wav_upload, raw_upload);
+
+    // A WAV that cannot be read fails before anything is recognized, with
+    // the reason.
+    wav[20] = 2;
+    let (o, _) = serve(empty(), hello());
+    let error = recognize(gtscribe_core::Audio::new(&wav[..]), false, &o, |_| {}).unwrap_err();
+    assert!(error.to_string().contains("unsupported WAV encoding"), "{error}");
+}
