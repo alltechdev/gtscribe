@@ -108,7 +108,25 @@ The error columns all come from the same results
 What is still in these numbers besides hearing:
 
 - Numbers: the references spell them out ("dertiende", "treizième"), the
-  recognizer writes digits ("13", "13e").
+  recognizer writes digits ("13", "13e"). `score --numbers LANG` counts
+  every number as one token however it is written (it does not check the
+  value), for the nine languages whose number words it knows:
+
+  | | WER, spelling folded | With numbers set aside |
+  |---|---|---|
+  | Spanish | 4.7 % | 4.5 % |
+  | Italian | 6.4 % | 5.9 % |
+  | Portuguese | 7.2 % | 6.6 % |
+  | Indonesian | 7.9 % | 6.6 % |
+  | German | 8.8 % | 8.3 % |
+  | Turkish | 10.0 % | 8.5 % |
+  | French | 15.2 % | 14.1 % |
+  | Swahili | 21.6 % | 20.4 % |
+  | Dutch | 23.4 % | 22.2 % |
+
+  So the way numbers are written explains about one point, not the
+  distance between languages. What is left in Dutch are misheard words
+  ("skiër maciej krezel" as "skiën maat Secret del").
 - French: endings that sound the same ("géographiques" / "géographique",
   "n'étaient" / "n'était") count as errors.
 - Chinese: words that sound the same ("它" and "他"), and the Mandarin

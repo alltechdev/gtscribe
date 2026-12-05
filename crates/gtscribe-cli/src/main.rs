@@ -3,6 +3,7 @@
 //! Partial records go to stderr and the final record to stdout, one JSON
 //! object per line. Exit status: 0 success, 1 error, 130 cancelled.
 
+mod numbers;
 mod score;
 
 use gtscribe_core::{wire, CancelToken, Error, Options, StreamingSession, Transcript};
@@ -78,11 +79,13 @@ usage:
       fields not in it are reported as new_fields.
       Exit: 0 ok, 3 the service appears to have changed, 4 network problem.
   gtscribe score <manifest.tsv> <results.jsonl> [--by speaker|length|tag|confidence] [--worst N] [--confusions N]
-                 [--plain] [--fold] [--chars] [--no-brackets]
+                 [--plain] [--fold] [--chars] [--no-brackets] [--numbers LANG]
       Word error rate of bench results against the manifest's third column.
       --plain  for other languages: digits and abbreviations are not read
                as English words
       --no-brackets  leave out what the reference has in round brackets
+      --numbers LANG  count each number as one token however it is written
+                      (digits or the language's words; implies --plain)
       --fold   leave out spelling differences that are not hearing errors
                (Arabic letter forms and vowel marks, separate accents)
       --chars  character error rate: for languages written without spaces,
@@ -736,6 +739,13 @@ fn main() -> ExitCode {
                     "--by" => a.by = it.next().cloned(),
                     "--plain" => a.compare.plain = true,
                     "--no-brackets" => a.compare.no_brackets = true,
+                    "--numbers" => match it.next().and_then(|l| numbers::LANGUAGES.iter().find(|k| **k == l.as_str())) {
+                        Some(language) => {
+                            a.compare.numbers = Some(language);
+                            a.compare.plain = true;
+                        }
+                        None => return usage_error(&format!("--numbers needs one of: {}", numbers::LANGUAGES.join(" "))),
+                    },
                     "--fold" => a.compare.fold = true,
                     "--chars" => a.compare.chars = true,
                     "--worst" => a.worst = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),

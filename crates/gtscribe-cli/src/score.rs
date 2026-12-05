@@ -122,6 +122,9 @@ pub struct Compare {
     pub plain: bool,
     /// Leave out what the reference has in round brackets.
     pub no_brackets: bool,
+    /// Count every number, written in digits or in this language's
+    /// words, as one token (see `numbers.rs`).
+    pub numbers: Option<&'static str>,
     /// Apply [`fold`] to every word.
     pub fold: bool,
     /// Compare characters instead of words (character error rate): for
@@ -132,6 +135,10 @@ pub struct Compare {
 
 impl Compare {
     pub fn apply(&self, words: Vec<String>) -> Vec<String> {
+        let words = match self.numbers {
+            Some(language) => crate::numbers::collapse(language, words),
+            None => words,
+        };
         let words: Vec<String> = if self.fold { words.iter().map(|w| fold(w)).filter(|w| !w.is_empty()).collect() } else { words };
         if self.chars {
             words.iter().flat_map(|w| w.chars()).map(String::from).collect()
