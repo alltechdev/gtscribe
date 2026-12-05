@@ -300,7 +300,10 @@ mod tests {
             spoken += usize::from(d.speaking());
         }
         let pieces = audio.len() / 1600;
-        assert!(spoken > pieces / 2 && spoken < pieces, "{spoken} of {pieces}");
+        assert!(
+            spoken > pieces / 2 && spoken < pieces,
+            "{spoken} of {pieces}"
+        );
         d.push(&vec![0u8; 16_000]);
         assert!(!d.speaking(), "silence after speech");
     }
