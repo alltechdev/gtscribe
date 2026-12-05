@@ -39,10 +39,11 @@ The list rule (`gtscribe_punct::list_commas`, applied after the model) puts
 commas between two or more known things of one kind before "and" or "or"
 ("eggs, milk, bread and butter"; colours, days, languages, places, foods,
 plurals...), when a word that takes a list comes before them. The list
-category went from 1 of 11 to 10 of 11. The rule was written with those 11 cases in view, so that jump shows it
-works on them, not how often lists in real dictation match it. On the 85,493 held-out utterances
-below it changes little, in the right direction: comma precision 60.5 % to
-60.7 %, recall 22.1 % to 22.3 %, the share exactly right unchanged (31.1 %).
+category went from 1 of 11 to 10 of 11. The rule was written with those
+11 cases in view, so that jump shows it works on them, not how often lists
+in real dictation match it. On the 85,493 held-out utterances below it
+changes little, in the right direction: comma precision 60.5 % to 60.7 %,
+recall 22.1 % to 22.3 %, the share exactly right unchanged (31.1 %).
 
 The held-out column was not rerun on the same 41,524 utterances after the
 list rule. The copy of those five sources on the development machine now
