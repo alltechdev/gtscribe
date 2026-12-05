@@ -772,7 +772,11 @@ so the web path is a relay built from the same core.
       Android passed in full; Linux stopped at the new lint step, because
       the runner's newer toolchain deprecates an atomic call used in a test
       (the call is gone, and lints from a newer toolchain are now reported
-      without failing the run)
+      without failing the run). Run 47471191693 (WAV input,
+      the rule for questions inside statements, relay live tests in the
+      script): Linux passed in full, lints clean on the runner's toolchain,
+      core live 17 of 17, relay live 16 of 16, C with the WAV checks; ARM64
+      (run 47471192734) passed in full as well
 
 ## 10. Handling changes to the undocumented API
 
