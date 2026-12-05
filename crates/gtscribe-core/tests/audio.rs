@@ -246,3 +246,39 @@ fn reads_fill_the_buffer() {
     cut.truncate(30);
     assert!(Audio::new(&cut[..]).read(&mut [0u8; 64]).is_err());
 }
+
+/// An MP3 file without a tag is known by two frames in a row; raw PCM that
+/// merely starts with the same bytes is passed through whole.
+#[test]
+fn untagged_mp3_and_pcm_that_looks_like_one() {
+    // MPEG-1 layer III, 128 kbit/s, 44.1 kHz: frames of 417 bytes.
+    let mut mp3 = vec![0u8; 2000];
+    for start in [0usize, 417, 834] {
+        mp3[start..start + 4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+    }
+    let mut out = Vec::new();
+    let error = Audio::new(&mp3[..]).read_to_end(&mut out).unwrap_err();
+    assert!(error.to_string().contains("an MP3 file"), "{error}");
+
+    // The same first bytes, no second frame: PCM (two samples of -1025
+    // and 144), every byte of it, also when shorter than a frame and when
+    // it trickles in.
+    for len in [2usize, 4, 12, 13, 300, 417, 420, 421, 5000] {
+        let mut pcm: Vec<u8> = (0..len).map(|i| (i * 31 % 251) as u8).collect();
+        let head = [0xFF, 0xFB, 0x90, 0x00];
+        let n = len.min(4);
+        pcm[..n].copy_from_slice(&head[..n]);
+        if len > 419 {
+            pcm[417] = 0x00;
+        }
+        for trickle in [false, true] {
+            let mut out = Vec::new();
+            if trickle {
+                Audio::new(Trickle(&pcm)).read_to_end(&mut out).unwrap();
+            } else {
+                Audio::new(&pcm[..]).read_to_end(&mut out).unwrap();
+            }
+            assert_eq!(out, pcm, "{len} bytes");
+        }
+    }
+}

@@ -48,6 +48,29 @@ impl Format {
     }
 }
 
+/// If `bytes` begin like an MPEG audio layer III frame, its length.
+fn mp3_frame_length(bytes: &[u8]) -> Option<usize> {
+    let &[a, b, c, ..] = bytes else { return None };
+    // Eleven sync bits, a valid version, layer III.
+    if a != 0xFF || b & 0xE0 != 0xE0 || b & 0x18 == 0x08 || b & 0x06 != 0x02 {
+        return None;
+    }
+    let version1 = b & 0x18 == 0x18;
+    let bitrate = match (version1, c >> 4) {
+        (_, 0 | 15) => return None,
+        (true, i) => [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320][usize::from(i) - 1],
+        (false, i) => [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][usize::from(i) - 1],
+    };
+    let rate = match (b & 0x18, (c >> 2) & 3) {
+        (_, 3) => return None,
+        (0x18, i) => [44_100, 48_000, 32_000][usize::from(i)],
+        (0x10, i) => [22_050, 24_000, 16_000][usize::from(i)],
+        (_, i) => [11_025, 12_000, 8_000][usize::from(i)],
+    };
+    let padding = usize::from((c >> 1) & 1);
+    Some(if version1 { 144_000 } else { 72_000 } * bitrate / rate + padding)
+}
+
 fn alaw(byte: u8) -> f32 {
     let a = byte ^ 0x55;
     let mantissa = i32::from(a & 0x0f);
@@ -289,6 +312,17 @@ impl<R: Read> Audio<R> {
                 return Err(invalid(format!("this is {what}; only WAV and raw PCM are read (convert it first: ffmpeg -i FILE -f wav -)")));
             }
             self.ready.extend_from_slice(&head[..got]);
+            // An MP3 file without a tag starts with a frame; raw PCM can
+            // start with the same two bytes, so the frame after it is
+            // looked for as well.
+            if let Some(length) = mp3_frame_length(&head[..got]) {
+                let mut more = vec![0u8; length + 4 - got];
+                let n = self.read_full(&mut more)?;
+                self.ready.extend_from_slice(&more[..n]);
+                if n == more.len() && mp3_frame_length(&self.ready[length..]).is_some() {
+                    return Err(invalid("this is an MP3 file; only WAV and raw PCM are read (convert it first: ffmpeg -i FILE -f wav -)"));
+                }
+            }
             self.kind = Kind::Raw;
             return Ok(());
         }
