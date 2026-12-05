@@ -557,8 +557,10 @@ Must run on low-end phones and old desktops, so it is tiered:
       end F1 84.6 % against 81.2 %, comma 60.8 % / 33.6 % against 62.1 % /
       28.1 %; on 400 live clips with pauses sentence end F1 93.8 % against
       84.2 %; no mark taken back in partial results; 42 microseconds per
-      word against 2.3 (docs/text-quality.md). Not yet: a finished training
-      run and the decision
+      word against 2.3 (docs/text-quality.md). That snapshot is the
+      built-in model since 5 December (every offline test of the workspace
+      passes with it; the linear model is kept as `model/en-linear.bin`).
+      Not yet: the finished training run
 - [ ] Punctuation good enough to call finished (commas and long dictation)
 
 ## 5. Speed

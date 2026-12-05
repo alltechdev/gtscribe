@@ -2,7 +2,13 @@
 
 The endpoint returns words without punctuation. `crates/gtscribe-punct` adds
 sentence ends, question marks and commas with a small built-in English
-model (0.79 MB, three hashed linear classifiers, no runtime dependencies).
+model (0.61 MB, no runtime dependencies). Since 5 December 2026 that is
+the recurrent model described under "A recurrent model" below, which reads
+the whole utterance; its scores against the model before it are in the
+table there. The model before it (0.79 MB, three hashed linear
+classifiers) is kept as `crates/gtscribe-punct/model/en-linear.bin`, and
+"the built-in model" in the sections up to that one means it: they are the
+record of how it was measured and improved.
 `gtscribe-auto` then capitalizes, and falls back to plain capitalization if
 the result would change any word. Text the recognizer already punctuated,
 or that holds inline code, a URL or an email address, is only capitalized;
@@ -256,8 +262,9 @@ disagreement 1.8 %, which is what 32-bit arithmetic gives), and the model
 file the library reads with what the trainer itself computes (probabilities
 0.001 apart).
 
-It is not the built-in model yet: training it takes longer than one
-sitting on the development machine. Two snapshots of one run (128 units
+Training it takes longer than one sitting on the development machine, so
+it was measured as it went. In the table "Built-in" is the linear model
+that was built in until then. Two snapshots of one run (128 units
 in each layer, 0.61 MB against 0.79 MB), after 100,000 and after 350,000
 of the 1.27 million training utterances of one pass, with the comma
 threshold at 0.45:
@@ -296,9 +303,14 @@ In partial results (`flicker --every=20`: 131 LibriSpeech transcripts
 growing a word at a time, alone and four in a row) no model takes a mark
 back. Marks shown that the final text contradicts, for four in a row:
 12.7 % built-in, 10.3 % and 14.5 % for the snapshots; final marks already
-on screen before the end: 75.4 %, 86.5 % and 77.8 %. The unit tests of
-the punctuation crates pass with the second snapshot built in. The
-decision comes with a finished run.
+on screen before the end: 75.4 %, 86.5 % and 77.8 %.
+
+The second snapshot is now the built-in model: it is ahead on the
+category set, on held-out text as a whole and on live clips, at the
+price of 42 microseconds per word instead of 2.3. Every offline test of
+the workspace passes with it. The run goes on, and a later state of it
+replaces this one if it scores better the same way
+(`scripts/eval-punctuation.sh`).
 
 Reading a whole utterance costs more than the built-in model's 2.3
 microseconds per word: with 128 units, 42 (measured while the machine was
