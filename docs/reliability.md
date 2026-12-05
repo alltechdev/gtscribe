@@ -98,6 +98,23 @@ audio, before the end marker, all at once also in a session paced at
 speaking speed. It costs about 0.04 s. Nothing is added when no audio was
 sent.
 
+## Words misheard in the browser when the microphone hears hiss
+
+A browser delivers microphone audio at 44.1 or 48 kHz; the service takes
+16 kHz. The browser client used to pick every third sample (with straight
+lines between them), and then everything between 8 and 24 kHz, which
+16 kHz audio cannot carry, shows up inside the speech band instead. With a
+warbling 9 to 15 kHz sound added to the test microphone, real Chrome
+transcribed the JFK recording as "And stole my fellow America ASK not
+what your country..." and, on the fallback capture path, dropped "ask
+not" altogether.
+
+**Handling:** the client filters before it reduces the rate
+(`makeResampler` in `gtscribe.js`, in the AudioWorklet and in the
+fallback). The same recording with the same added sound now gives the
+exact text on both paths. Files read by `gtscribe_core::Audio` get the
+same treatment.
+
 ## Cancel or deadline while a system call holds the session
 
 A cancel or the deadline closes the session's sockets, which ends any read

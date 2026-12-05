@@ -610,8 +610,8 @@ Verified live on Linux with the release binary, 2026-12-04:
 - [x] WAV buffers in the one-shot calls of the C, Java and .NET libraries
       (`gts_recognize`, `recognize`, `Recognize` and their details forms):
       a stereo WAV built in memory gives the exact text live in C (shared
-      and static) and Java; an unreadable WAV fails with its reason; .NET
-      check written, first Windows run pending
+      and static) and Java, and on Windows in C, Java and .NET (run 47471191693); an
+      unreadable WAV fails with its reason
 - [x] Uploads have the same 100 ms chunks through `Audio` as from a plain
       file (`reads_fill_the_buffer`; `build-request` output byte-identical,
       checked in `ci-local.sh`)
@@ -712,6 +712,18 @@ so the web path is a relay built from the same core.
       worklet taken away: 20 live updates and the exact final text, one
       main-thread capture node created (0 in the normal run)
       (`live_dictation_in_chrome_without_audio_worklet`)
+- [x] Browser capture filters before it reduces the rate
+      (`makeResampler` in `gtscribe.js`, used by the worklet and the
+      fallback). Before, samples were picked by straight-line interpolation,
+      and sound above 8 kHz landed inside the speech band: with a warbling
+      9 to 15 kHz sound added to the fake microphone, real Chrome gave "And
+      stole my fellow America ASK not..." (worklet) and lost "ask not"
+      altogether (fallback). Now both give the exact text
+      (`live_dictation_in_chrome_with_sound_above_the_speech_band`, and
+      `..._without_audio_worklet`); the two plain runs are unchanged. In
+      numbers (Node, 48 / 44.1 / 96 kHz in): a 12 kHz tone comes out at
+      0.0001 of full scale, 440 Hz and 3 kHz within 0.2 % of the ideal,
+      the same samples whatever the block size
 - [ ] The same in Firefox. Tried here with Firefox 155: no audio server on
       this machine, so no AudioContext ever leaves "suspended" and nothing
       can be captured; needs a machine with one
@@ -775,8 +787,10 @@ so the web path is a relay built from the same core.
       without failing the run). Run 47471191693 (WAV input,
       the rule for questions inside statements, relay live tests in the
       script): Linux passed in full, lints clean on the runner's toolchain,
-      core live 17 of 17, relay live 16 of 16, C with the WAV checks; ARM64
-      (run 47471192734) passed in full as well
+      core live 17 of 17, relay live 16 of 16, C with the WAV checks;
+      Windows passed in full (C, Java and .NET each with the WAV buffer
+      check), Android passed in full; ARM64 (run 47471192734) passed in
+      full as well
 
 ## 10. Handling changes to the undocumented API
 

@@ -21,31 +21,75 @@
 // is what the user saw; keep it rather than clearing it.
 //
 // Captures the microphone, converts to 16 kHz mono 16-bit PCM in an
-// AudioWorklet and streams it to the relay.
+// AudioWorklet (filtering out what 16 kHz cannot carry) and streams it to
+// the relay.
 (function (root) {
   "use strict";
 
-  const WORKLET = `
+  // Brings audio at the browser's rate (usually 44.1 or 48 kHz) to 16 kHz.
+  // A windowed-sinc filter removes what 16 kHz cannot carry before samples
+  // are dropped; without it, sound above 8 kHz (hiss, sibilants) lands
+  // inside the speech band and words are misheard. Returns a function that
+  // takes a Float32Array of input and gives the 16-bit samples it completes.
+  // Self-contained: its source is also loaded into the AudioWorklet.
+  function makeResampler(inputRate) {
+    const ratio = inputRate / 16000;
+    const cutoff = Math.min(1, 1 / ratio) * 0.94;
+    const reach = Math.ceil(8 / cutoff);
+    const PHASES = 128;
+    const kernels = [];
+    for (let p = 0; p < PHASES; p++) {
+      const kernel = new Float32Array(2 * reach);
+      let sum = 0;
+      for (let j = 0; j < 2 * reach; j++) {
+        const x = p / PHASES - (j - (reach - 1));
+        const t = x / reach;
+        let w = 0;
+        if (Math.abs(t) < 1) {
+          const phase = Math.PI * cutoff * x;
+          w = (Math.abs(phase) < 1e-9 ? 1 : Math.sin(phase) / phase) * (0.5 + 0.5 * Math.cos(Math.PI * t));
+        }
+        kernel[j] = w;
+        sum += w;
+      }
+      for (let j = 0; j < kernel.length; j++) kernel[j] /= sum;
+      kernels.push(kernel);
+    }
+    // Input not yet left behind, after `reach - 1` samples of silence so the
+    // first output sample has a full window.
+    let held = new Float32Array(reach - 1);
+    let position = reach - 1;                     // of the next output, in `held`
+    return function (input) {
+      const data = new Float32Array(held.length + input.length);
+      data.set(held);
+      data.set(input, held.length);
+      const out = [];
+      while (Math.floor(position) + reach < data.length) {
+        const centre = Math.floor(position);
+        const kernel = kernels[Math.min(PHASES - 1, Math.round((position - centre) * PHASES))];
+        let sum = 0;
+        for (let j = 0, k = centre - reach + 1; j < kernel.length; j++, k++) sum += kernel[j] * data[k];
+        out.push(Math.max(-32768, Math.min(32767, Math.round(sum * 32767))));
+        position += ratio;
+      }
+      const keep = Math.max(0, Math.min(data.length, Math.floor(position) - reach + 1));
+      held = data.subarray(keep);
+      position -= keep;
+      return out;
+    };
+  }
+
+  const WORKLET = makeResampler.toString() + `
     class GtscribeCapture extends AudioWorkletProcessor {
       constructor(options) {
         super();
-        this.ratio = sampleRate / 16000;
-        this.position = 0;
+        this.resample = makeResampler(sampleRate);
         this.pending = [];
       }
       process(inputs) {
         const input = inputs[0] && inputs[0][0];
         if (!input) return true;
-        // Linear-interpolating resampler to 16 kHz.
-        const data = this.carry ? Float32Array.of(this.carry, ...input) : input;
-        let i = this.position;
-        for (; i + 1 < data.length; i += this.ratio) {
-          const k = Math.floor(i), f = i - k;
-          const s = data[k] * (1 - f) + data[k + 1] * f;
-          this.pending.push(Math.max(-32768, Math.min(32767, Math.round(s * 32767))));
-        }
-        this.position = i - (data.length - 1);
-        this.carry = data[data.length - 1];
+        for (const s of this.resample(input)) this.pending.push(s);
         if (this.pending.length >= 800) {              // 50 ms
           const out = new Int16Array(this.pending);
           this.pending = [];
@@ -86,17 +130,11 @@
     } catch (error) {
       // Pages whose security policy forbids worklets from blob: URLs (and
       // old browsers) fall back to the main-thread capture node.
-      const ratio = context.sampleRate / 16000;
+      const resample = makeResampler(context.sampleRate);
       node = context.createScriptProcessor(4096, 1, 1);
       node.onaudioprocess = (event) => {
-        const input = event.inputBuffer.getChannelData(0);
-        const out = new Int16Array(Math.floor(input.length / ratio));
-        for (let i = 0; i < out.length; i++) {
-          const position = i * ratio, k = Math.floor(position), f = position - k;
-          const sample = input[k] * (1 - f) + (input[k + 1] === undefined ? input[k] : input[k + 1]) * f;
-          out[i] = Math.max(-32768, Math.min(32767, Math.round(sample * 32767)));
-        }
-        send(out.buffer);
+        const out = Int16Array.from(resample(event.inputBuffer.getChannelData(0)));
+        if (out.length) send(out.buffer);
       };
       source.connect(node);
       node.connect(context.destination);

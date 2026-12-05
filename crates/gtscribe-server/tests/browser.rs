@@ -116,28 +116,66 @@ fn http_get(port: u16, path: &str) -> String {
 }
 
 /// A WAV file of the fixture for Chrome's fake microphone.
-fn write_wav(path: &std::path::Path) {
+/// The JFK recording as the fake microphone's file. With `high_band`, at
+/// 48 kHz with a loud warbling sound between 9 and 15 kHz added: sound that
+/// a real microphone picks up (hiss, sibilants, electronics) and that must
+/// not end up inside the speech band when the audio is brought to 16 kHz.
+fn write_wav(path: &std::path::Path, high_band: bool) {
     let pcm = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm")).unwrap();
-    let mut wav = Vec::with_capacity(pcm.len() + 44);
+    let speech: Vec<f64> = pcm.chunks_exact(2).map(|b| f64::from(i16::from_le_bytes([b[0], b[1]]))).collect();
+    let (rate, samples): (u32, Vec<i16>) = if high_band {
+        let mut phase = 0.0f64;
+        let out = (0..speech.len() * 3)
+            .map(|i| {
+                // Three times the rate, straight lines between samples.
+                let (k, f) = (i / 3, (i % 3) as f64 / 3.0);
+                let s = speech[k] * (1.0 - f) + speech.get(k + 1).copied().unwrap_or(0.0) * f;
+                // 9 to 15 kHz, sweeping seven times a second, pulsing.
+                let t = i as f64 / 48_000.0;
+                let hz = 12_000.0 + 3_000.0 * (2.0 * std::f64::consts::PI * 7.0 * t).sin();
+                phase += 2.0 * std::f64::consts::PI * hz / 48_000.0;
+                let level = 6_000.0 * (0.6 + 0.4 * (2.0 * std::f64::consts::PI * 3.0 * t).sin());
+                (s * 0.7 + level * phase.sin()).clamp(-32768.0, 32767.0) as i16
+            })
+            .collect();
+        (48_000, out)
+    } else {
+        (16_000, speech.iter().map(|&s| s as i16).collect())
+    };
+    let bytes = samples.len() as u32 * 2;
+    let mut wav = Vec::with_capacity(bytes as usize + 44);
     wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&(36 + bytes).to_le_bytes());
     wav.extend_from_slice(b"WAVEfmt ");
     wav.extend_from_slice(&16u32.to_le_bytes());
     wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
     wav.extend_from_slice(&1u16.to_le_bytes()); // mono
-    wav.extend_from_slice(&16_000u32.to_le_bytes());
-    wav.extend_from_slice(&32_000u32.to_le_bytes());
+    wav.extend_from_slice(&rate.to_le_bytes());
+    wav.extend_from_slice(&(rate * 2).to_le_bytes());
     wav.extend_from_slice(&2u16.to_le_bytes());
     wav.extend_from_slice(&16u16.to_le_bytes());
     wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
-    wav.extend_from_slice(&pcm);
+    wav.extend_from_slice(&bytes.to_le_bytes());
+    for s in samples {
+        wav.extend_from_slice(&s.to_le_bytes());
+    }
     std::fs::write(path, wav).unwrap();
 }
 
 #[test]
 fn live_dictation_in_chrome() {
-    dictate_in_chrome(false);
+    dictate_in_chrome(false, false);
+}
+
+/// A microphone that also delivers sound above what 16 kHz audio can carry.
+#[test]
+fn live_dictation_in_chrome_with_sound_above_the_speech_band() {
+    dictate_in_chrome(false, true);
+}
+
+#[test]
+fn live_dictation_in_chrome_with_sound_above_the_speech_band_without_audio_worklet() {
+    dictate_in_chrome(true, true);
 }
 
 /// The same with the AudioWorklet taken away, as in an old browser or on a
@@ -145,10 +183,10 @@ fn live_dictation_in_chrome() {
 /// thread.
 #[test]
 fn live_dictation_in_chrome_without_audio_worklet() {
-    dictate_in_chrome(true);
+    dictate_in_chrome(true, false);
 }
 
-fn dictate_in_chrome(without_worklet: bool) {
+fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
     if !std::env::var("GTSCRIBE_LIVE").is_ok_and(|v| v == "1") {
         eprintln!("skipped: set GTSCRIBE_LIVE=1");
         return;
@@ -163,10 +201,10 @@ fn dictate_in_chrome(without_worklet: bool) {
     let relay = listener.local_addr().unwrap().port();
     std::thread::spawn(move || serve(listener, Config { format: true, ..Config::default() }));
 
-    let dir = std::env::temp_dir().join(format!("gtscribe-chrome-{}-{}", std::process::id(), u8::from(without_worklet)));
+    let dir = std::env::temp_dir().join(format!("gtscribe-chrome-{}-{}{}", std::process::id(), u8::from(without_worklet), u8::from(high_band)));
     std::fs::create_dir_all(&dir).unwrap();
     let wav = dir.join("jfk.wav");
-    write_wav(&wav);
+    write_wav(&wav, high_band);
     let mut child = Command::new(&chrome_path)
         .args([
             "--headless=new",
