@@ -95,13 +95,17 @@ pub fn quantize(f: &Floats) -> Vec<u8> {
 
 /// One recurrent layer, laid out for speed: the weights of one input (or
 /// one state unit) for all `3 * hidden` rows lie together, so a step is a
-/// few dozen scaled vector additions.
+/// few dozen scaled vector additions. The weights stay bytes: a step reads
+/// every one of them, and as bytes a layer fits in a small processor cache
+/// where four times the size as floating-point numbers does not.
 struct Layer {
     /// `dim` blocks of `3 * hidden`.
-    from_input: Vec<f32>,
+    from_input: Vec<i8>,
     /// `hidden` blocks of `3 * hidden`.
-    from_state: Vec<f32>,
+    from_state: Vec<i8>,
     bias: Vec<f32>,
+    /// What one step of a byte is worth.
+    unit: f32,
 }
 
 /// Working memory of a step.
@@ -112,12 +116,13 @@ struct Sums {
 
 impl Layer {
     /// From the file's layout: `3 * hidden` rows of `dim + hidden + 1`.
-    fn new(rows: &[f32], d: usize, h: usize) -> Layer {
+    fn new(rows: &[i8], unit: f32, d: usize, h: usize) -> Layer {
         let width = d + h + 1;
         let mut layer = Layer {
-            from_input: vec![0.0; d * 3 * h],
-            from_state: vec![0.0; h * 3 * h],
+            from_input: vec![0; d * 3 * h],
+            from_state: vec![0; h * 3 * h],
             bias: vec![0.0; 3 * h],
+            unit,
         };
         for (r, row) in rows.chunks_exact(width).enumerate() {
             for (k, w) in row[..d].iter().enumerate() {
@@ -126,7 +131,7 @@ impl Layer {
             for (k, w) in row[d..d + h].iter().enumerate() {
                 layer.from_state[k * 3 * h + r] = *w;
             }
-            layer.bias[r] = row[d + h];
+            layer.bias[r] = f32::from(row[d + h]) * unit;
         }
         layer
     }
@@ -135,14 +140,16 @@ impl Layer {
         let rows = 3 * h;
         sums.input.copy_from_slice(&self.bias);
         for (&v, column) in x.iter().zip(self.from_input.chunks_exact(rows)) {
-            for (sum, w) in sums.input.iter_mut().zip(column) {
-                *sum += w * v;
+            let v = v * self.unit;
+            for (sum, &w) in sums.input.iter_mut().zip(column) {
+                *sum += f32::from(w) * v;
             }
         }
         sums.state.iter_mut().for_each(|v| *v = 0.0);
         for (&v, column) in prev.iter().zip(self.from_state.chunks_exact(rows)) {
-            for (sum, w) in sums.state.iter_mut().zip(column) {
-                *sum += w * v;
+            let v = v * self.unit;
+            for (sum, &w) in sums.state.iter_mut().zip(column) {
+                *sum += f32::from(w) * v;
             }
         }
         for i in 0..h {
@@ -230,8 +237,8 @@ impl Recurrent {
             words: bytes(w),
             suffixes_unit: s.1,
             suffixes: bytes(s),
-            forward: Layer::new(&floats(f), dim, hidden),
-            backward: Layer::new(&floats(b), dim, hidden),
+            forward: Layer::new(&bytes(f), f.1, dim, hidden),
+            backward: Layer::new(&bytes(b), b.1, dim, hidden),
             out: floats(o),
         })
     }
@@ -408,12 +415,13 @@ mod tests {
     #[test]
     fn the_fast_step_is_the_step_the_trainer_takes() {
         let (d, h) = (7usize, 9usize);
-        let rows: Vec<f32> = (0..3 * h * (d + h + 1))
-            .map(|i| ((i * 37 % 101) as f32 - 50.0) / 60.0)
+        let bytes: Vec<i8> = (0..3 * h * (d + h + 1))
+            .map(|i| (i * 37 % 101) as i8 - 50)
             .collect();
+        let rows: Vec<f32> = bytes.iter().map(|&b| f32::from(b) / 60.0).collect();
         let x: Vec<f32> = (0..d).map(|i| (i as f32 - 3.0) / 4.0).collect();
         let prev: Vec<f32> = (0..h).map(|i| ((i * 5 % 7) as f32 - 3.0) / 5.0).collect();
-        let layer = Layer::new(&rows, d, h);
+        let layer = Layer::new(&bytes, 1.0 / 60.0, d, h);
         let mut sums = Sums {
             input: vec![0.0; 3 * h],
             state: vec![0.0; 3 * h],
