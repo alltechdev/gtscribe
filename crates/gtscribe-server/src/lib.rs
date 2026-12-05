@@ -370,6 +370,27 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let _ = ws::write_frame(&mut *w, 0x8, &[], false);
 }
 
+/// Notes how much came through, and whether the source ended before the
+/// announced length (a file may also simply not be read to its end: a WAV
+/// with other chunks after its audio).
+struct Counted<R> {
+    inner: R,
+    announced: u64,
+    received: Arc<std::sync::atomic::AtomicU64>,
+    cut_short: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl<R: Read> Read for Counted<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        let so_far = self.received.fetch_add(n as u64, Ordering::SeqCst) + n as u64;
+        if n == 0 && !buf.is_empty() && so_far < self.announced {
+            self.cut_short.store(true, Ordering::SeqCst);
+        }
+        Ok(n)
+    }
+}
+
 /// `POST /transcribe[?locale=es_ES]`: the body is one recording, a WAV file
 /// of any usual kind or raw 16 kHz mono 16-bit PCM; the answer is the final
 /// record as JSON (as on the WebSocket, without partial results). For
@@ -425,8 +446,17 @@ fn transcribe_post(
     let (punctuate, grammar) = (config.punctuate && english, config.grammar && english);
     let format = config.format || ((config.punctuate || config.grammar) && !english);
     // The recording is read from the socket as it is sent on.
-    let audio = gtscribe_core::Audio::new(reader.take(length));
+    let received = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let cut_short = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let counted = Counted { inner: reader.take(length), announced: length, received: received.clone(), cut_short: cut_short.clone() };
+    let audio = gtscribe_core::Audio::new(counted);
     match gtscribe_core::recognize(audio, false, &upstream, |_| {}) {
+        // The caller hung up before the recording was complete: half a
+        // recording is not answered as if it were the whole.
+        Ok(_) if cut_short.load(Ordering::SeqCst) => {
+            let got = received.load(Ordering::SeqCst);
+            fail(&mut stream, "400 Bad Request", &format!("recording ended after {got} of {length} bytes"))
+        }
         Ok(t) => {
             let mut body = if punctuate {
                 let text = gtscribe_auto::LivePunctuator::new().finish(&t.text);
