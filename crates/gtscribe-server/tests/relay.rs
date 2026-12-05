@@ -80,7 +80,7 @@ fn pages_health_and_errors() {
     assert!(http(port, "GET /health HTTP/1.1\r\n\r\n").ends_with("ok\n"));
     let page = http(port, "GET / HTTP/1.1\r\n\r\n");
     assert!(page.starts_with("HTTP/1.1 200") && page.contains("<title>gtscribe test page</title>"));
-    assert!(http(port, "GET /gtscribe.js HTTP/1.1\r\n\r\n").contains("root.Gtscribe = { start }"));
+    assert!(http(port, "GET /gtscribe.js HTTP/1.1\r\n\r\n").contains("root.Gtscribe = { start, transcribeFile }"));
     assert!(http(port, "GET /nope HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 404"));
     assert!(http(port, "POST / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 405"));
     assert!(http(port, "GET /ws HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 400"));
