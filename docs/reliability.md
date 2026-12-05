@@ -179,6 +179,11 @@ For the first 20 s after a session is due only a pause of 0.7 s or more
 is taken, then any of a quarter of a second: a short pause is often in the
 middle of a phrase.
 
+`Options::continue_after` sets the age (`None` turns it off). One-shot
+`recognize` is a single upstream session; at full speed the 330 s
+recording took 54.5 s of it. How long a recording fits in one is not
+measured.
+
 The fourth 330 s run on the development machine (30 repetitions of the
 JFK clip at recording speed, with everything described on this page) had
 all 660 words (two of them heard differently: "watch" for "what"), no
@@ -265,10 +270,6 @@ be opened for four seconds, 5 s into 22 s of speech (three runs, the
 same each time): all 44 words in the result, one heard differently
 where the new session began; eight attempts failed while the network was
 away, and the ninth took over.
-`Options::continue_after` sets the age (`None` turns it off). One-shot
-`recognize` is a single upstream session; at full speed the 330 s
-recording took 54.5 s of it. How long a recording fits in one is not
-measured.
 
 ## The browser's connection to the relay is lost
 
@@ -301,10 +302,10 @@ with no error on either connection and the audio still being taken. The
 text of those 86 s was lost (489 of 660 words in the result); the session
 went on only when it continued in a new upstream session at 242 s.
 
-**Handling:** a live session watches how far into the audio its results
-have come. When that has not moved for ten seconds
-(`Options::stalled_after`) while speech, or anything as loud, was written
-for at least half that time, a new upstream session takes over from the
+**Handling:** a live session watches for results arriving (any partial
+result counts, with or without a position in the audio). When none has
+come for ten seconds (`Options::stalled_after`) while speech, or anything
+as loud, was written for at least half that time, a new upstream session takes over from the
 audio not covered, as after a lost connection. The stalled one is left to
 end by itself, and anything it still delivers is not used (its audio has
 gone to the new one). Quiet audio never counts: nothing is expected to
@@ -316,8 +317,8 @@ session has stalled does not wait for the stalled one.
 
 Tested live through a local proxy that, 5 s into the JFK recording played
 twice (22 s, recording speed), lets nothing more come back through the
-open tunnels (four runs, all the same): the result had all 44 words (one heard differently where
-the new session began), and the longest stretch without a partial result
+open tunnels (four runs, all the same): the result had all 44 words (one
+heard differently where the new session began), and the longest stretch without a partial result
 was 13 s, the ten seconds and the time the new session needs to catch up
 with ten seconds of audio.
 
