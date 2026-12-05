@@ -874,7 +874,7 @@ impl PcmSource for Tracked<'_> {
 /// Call it when a recording is about to start, e.g. when the microphone
 /// button is pressed. The next session to the same endpoint through the same
 /// proxy takes these connections if they are still open and were opened less
-/// than [`PRECONNECT_MAX_IDLE`] ago; otherwise it connects as usual, so
+/// than [`PRECONNECT_MAX_IDLE`](crate::PRECONNECT_MAX_IDLE) ago; otherwise it connects as usual, so
 /// calling this is never required and never makes a session fail. Blocks
 /// until both connections are open (bounded by `connect_timeout`).
 pub fn preconnect(options: &Options) -> Result<()> {

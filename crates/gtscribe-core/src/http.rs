@@ -207,7 +207,7 @@ pub(crate) struct Conn {
     pub preconnected: bool,
 }
 
-/// How long a connection opened by [`preconnect`] stays usable. Servers
+/// How long a connection opened by [`preconnect`](crate::preconnect) stays usable. Servers
 /// close idle connections; one found closed is never used anyway.
 pub const PRECONNECT_MAX_IDLE: Duration = Duration::from_secs(20);
 

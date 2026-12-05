@@ -1,10 +1,12 @@
 //! Data preparation and scoring for gtscribe's text models.
 //!
-//!   gtscribe-tools case-words lower|upper <min count> <min share> <text files...>
-//!   gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>
-//!   gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds]
-//!   gtscribe-tools segment-clips <results.jsonl> <references.jsonl>
-//!   gtscribe-tools score-formatting <references.jsonl> <formatted.tsv> [more formatted.tsv ...]
+//! ```text
+//! gtscribe-tools case-words lower|upper <min count> <min share> <text files...>
+//! gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>
+//! gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds]
+//! gtscribe-tools segment-clips <results.jsonl> <references.jsonl>
+//! gtscribe-tools score-formatting <references.jsonl> <formatted.tsv> [more formatted.tsv ...]
+//! ```
 
 mod align;
 mod case_words;
