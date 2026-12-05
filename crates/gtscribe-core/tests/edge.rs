@@ -1548,6 +1548,7 @@ fn long_live_session_continues_in_a_new_upstream_session() {
     let second = loud(3200);
     s.write(&second).unwrap();
     s.write(&loud(1600)).unwrap();
+    assert_eq!(s.upstream_sessions(), 2);
     let result = s.finish().unwrap();
     assert_eq!(result.text, "hello hello");
     let log = log.lock().unwrap();
@@ -1598,6 +1599,7 @@ fn continuation_can_be_turned_off() {
     std::thread::sleep(Duration::from_millis(350));
     s.write(&vec![0u8; 12_800]).unwrap();
     s.write(&loud(4800)).unwrap();
+    assert_eq!(s.upstream_sessions(), 1);
     assert_eq!(s.finish().unwrap().text, "hello");
     assert_eq!(log.lock().unwrap().ups.len(), 1);
 }
@@ -1909,4 +1911,36 @@ fn finish_does_not_wait_for_a_stalled_upstream_session() {
         "{:?}",
         start.elapsed()
     );
+}
+
+/// Segment times of a continued session: each part's are moved to its
+/// place, and those of an earlier part stay within its stretch of audio
+/// (the service counts the silence sent after the last audio as well).
+#[test]
+fn segments_of_a_continued_session_keep_their_order() {
+    // Every upstream session answers with one segment from 0.6 s to 5 s of
+    // what it was sent.
+    let mut segment = blob(3, &blob(1, b"hello"));
+    put_integer(&mut segment, 1, 600_000);
+    put_integer(&mut segment, 2, 5_000_000);
+    let mut m = blob(1_253_625, &blob(1, &blob(3, &segment)));
+    put_integer(&mut m, 1, 1);
+    let (mut o, _) = serve(empty(), Act::Reply(200, frame(&m).unwrap()));
+    o.continue_after = Some(Duration::from_millis(200));
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    s.write(&loud(8000)).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    s.write(&vec![0u8; 25_600]).unwrap();
+    s.write(&loud(8000)).unwrap();
+    assert_eq!(s.upstream_sessions(), 2);
+    let result = s.finish().unwrap();
+    let times: Vec<(u128, u128)> = result
+        .segments
+        .iter()
+        .map(|s| (s.start.unwrap().as_millis(), s.end.unwrap().as_millis()))
+        .collect();
+    // The first part had 1.3 s of audio (0.5 s of speech, 0.8 s of pause):
+    // its segment ends there. The second begins at 1.3 s; its times do not
+    // count the half second of silence it was sent first.
+    assert_eq!(times, [(600, 1300), (1400, 5800)]);
 }

@@ -39,10 +39,14 @@ usage:
       --details      add the segments to the final record: where each is in
                      the audio, its confidence and the other readings
       --identifier   never rewrite the text (codes, identifiers)
+      --continue-after S
+                     live input: go on in a new session at the first pause
+                     once this one is S seconds old (default 240)
       --no-continue  live input: do not go on in a new session when this one
                      nears the service's five-minute limit (it then ends
                      with an error there)
       --stats        report peak memory and CPU time on stderr (Linux, Android)
+                     and, for live input, how many upstream sessions it took
       --auto-stop S  with '-': stop by itself once speech is followed by S
                      seconds of quiet, instead of waiting for end of input
       --trailing-silence S
@@ -291,6 +295,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut details = false;
     let mut text_only = false;
     let mut no_continue = false;
+    let mut continue_after = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -303,6 +308,12 @@ fn transcribe(args: &[String]) -> ExitCode {
             "--times" => times = true,
             "--identifier" => identifier = true,
             "--no-continue" => no_continue = true,
+            "--continue-after" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
+                Some(s) if s.is_finite() && (1.0..=280.0).contains(&s) => {
+                    continue_after = Some(Duration::from_secs_f64(s))
+                }
+                _ => return usage_error("--continue-after needs seconds (1 to 280)"),
+            },
             "--stats" => stats = true,
             "--trailing-silence" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
                 Some(s) if s.is_finite() && (0.0..=30.0).contains(&s) => {
@@ -373,6 +384,9 @@ fn transcribe(args: &[String]) -> ExitCode {
         fallback_profiles: profiles,
         ..Options::default()
     };
+    if let Some(after) = continue_after {
+        options.continue_after = Some(after);
+    }
     if no_continue {
         options.continue_after = None;
     }
@@ -517,7 +531,15 @@ fn transcribe(args: &[String]) -> ExitCode {
             // if the session is alive; cancellation above unblocks it.
             Err(e) => Err(e),
             Ok(()) => match session.lock().unwrap().take() {
-                Some(s) => s.finish(),
+                Some(s) => {
+                    if stats {
+                        eprintln!(
+                            "{{\"type\": \"sessions\", \"upstream\": {}}}",
+                            s.upstream_sessions()
+                        );
+                    }
+                    s.finish()
+                }
                 None => Err(Error::Cancelled),
             },
         }

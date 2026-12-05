@@ -60,6 +60,24 @@ cargo run --release -p gtscribe-core --example connect_time -- 12
 ls -la target/release/libgtscribe.so target/release/gtscribe
 ```
 
+## Long and interrupted live sessions
+
+```bash
+# Five and a half minutes at recording speed: longer than the service lets
+# one session last. All thirty repetitions must come back.
+for i in $(seq 30); do cat tests/fixtures/public-jfk.pcm; done > long.pcm
+gtscribe transcribe long.pcm --paced --times --details --stats > final.json 2> partials.log
+grep -o 'for your country' final.json | wc -l      # with --details the readings count too; see the text field
+gtscribe transcribe long.pcm --paced --times --no-continue   # the service's own limit: an error at 300 s
+
+# Connections cut, and results that stop while the connections stay open,
+# in the middle of a session (through a proxy the tests start themselves):
+GTSCRIBE_LIVE=1 cargo test -p gtscribe-core --test live live_session_survives -- --nocapture --test-threads=1
+```
+
+The `long-session` workflow does the first part on a GitHub runner, which
+reaches the service directly.
+
 ## Punctuation and grammar
 
 ```bash

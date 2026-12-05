@@ -15,6 +15,15 @@ affected (0 of 30), so it grows with concurrency.
 a fresh session with a new pair and sends the audio again. With this on (the
 default, `retries: 2`), 2,620 of 2,620 clips completed.
 
+Measured again on 5 December on the same 300 clips, eight at a time, at
+full speed: with retries off 11 of 300 were lost this way (each within
+0.3 s, "connection closed before HTTP response" on `/up`); with the
+default, 300 of 300 completed, 7 of them at the second attempt.
+The same 300 clips at recording speed, eight at a time, retries off,
+while the machine was also running the test suite: none lost, none
+empty. The drop at startup has only been seen on sessions that send their
+audio at once. PACED2
+
 ## No connection at all
 
 A name lookup that fails, a refused connection, an unreachable network or

@@ -337,7 +337,9 @@ fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
     );
     assert!(
         seen.len() >= 5,
-        "expected live updates in the page, saw {seen:?}"
+        "expected live updates in the page, saw {seen:?}; status {:?}, main-thread capture nodes made: {:?}",
+        page.text_of("status"),
+        page.eval("window.__fallback"),
     );
     assert!(
         seen[0].len() < EXPECTED.len() / 2,

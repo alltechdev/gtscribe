@@ -1629,20 +1629,32 @@ impl StreamingSession {
             .collect::<Vec<_>>()
             .join(" ");
         let mut segments = Vec::new();
-        let shifted = |segments: &mut Vec<wire::Segment>, part: &Transcript, offset: f64| {
+        // A part's times are moved to its place in the session and kept
+        // within its own stretch of audio: the silence sent after its last
+        // audio would otherwise carry its last segment into the next part.
+        let shifted = |segments: &mut Vec<wire::Segment>,
+                       part: &Transcript,
+                       offset: f64,
+                       until: Option<f64>| {
+            let place = |t: Duration| {
+                let t = t.as_secs_f64() + offset;
+                Duration::from_secs_f64(until.map_or(t, |u| t.min(u)))
+            };
             for s in &part.segments {
                 let mut s = s.clone();
-                s.start = s.start.map(|t| t + Duration::from_secs_f64(offset));
-                s.end = s.end.map(|t| t + Duration::from_secs_f64(offset));
+                s.start = s.start.map(place);
+                s.end = s.end.map(place);
                 segments.push(s);
             }
         };
-        for part in &self.earlier {
+        let now = state.micros_before as f64 / 1e6;
+        for (i, part) in self.earlier.iter().enumerate() {
             if let Some(t) = &part.result {
-                shifted(&mut segments, t, part.offset);
+                let until = self.earlier.get(i + 1).map_or(now, |next| next.offset);
+                shifted(&mut segments, t, part.offset, Some(until));
             }
         }
-        shifted(&mut segments, &last, state.micros_before as f64 / 1e6);
+        shifted(&mut segments, &last, now, None);
         Transcript {
             text,
             channel: last.channel,
@@ -1794,6 +1806,13 @@ impl StreamingSession {
                 self.recover(lost).map(|()| false)
             }
         }
+    }
+
+    /// How many upstream sessions this session has used so far: one, plus
+    /// one for each time it continued near the service's time limit or
+    /// took over from a lost or stalled one.
+    pub fn upstream_sessions(&self) -> usize {
+        self.earlier.len() + 1
     }
 
     /// A token that cancels this session from any thread.
