@@ -223,3 +223,12 @@ in [docs/measuring.md](docs/measuring.md); the canary is then
 - [docs/api-history.md](docs/api-history.md) and [docs/api-drift.md](docs/api-drift.md) — how stable the service has been and what happens if it changes
 - [docs/measuring.md](docs/measuring.md) — the commands behind every number
 - [docs/protocol.md](docs/protocol.md) — the wire protocol
+
+## Licence
+
+The code is under either of the [Apache License, Version 2.0](LICENSE-APACHE)
+or the [MIT licence](LICENSE-MIT), at your option. The built-in punctuation
+model was trained on public text whose sources and licences are listed in
+[docs/text-quality.md](docs/text-quality.md). These licences cover this
+code only: the speech service is Google's and undocumented, and nothing
+here grants a right to use it (see [docs/api-drift.md](docs/api-drift.md)).

@@ -1013,5 +1013,6 @@ quickly, capture evidence, and make most fixes shippable as data.
       dependency). Built again with 1.85 at the end of 4 December
       (`cargo +1.85.0 build --workspace`), after WAV input, the relay's
       POST endpoint and the scorer's additions
-- [ ] Packaging: crates.io, Maven/AAR, Swift Package. No LICENSE files in
-      the repository yet although the manifests say MIT OR Apache-2.0
+- [ ] Packaging: crates.io, Maven/AAR, Swift Package
+- [x] Licence texts in the repository (`LICENSE-APACHE`, `LICENSE-MIT`), as
+      the manifests say (MIT OR Apache-2.0)
