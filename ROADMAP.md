@@ -895,6 +895,8 @@ quickly, capture evidence, and make most fixes shippable as data.
 - [x] Minimum Rust version checked: the workspace builds with Rust 1.85
       (`cargo +1.85.0 check --workspace`; 1.75, declared before, fails on a
       dependency that needs the 2024 edition). The tests need 1.88 (a test
-      dependency)
+      dependency). Built again with 1.85 at the end of 4 December
+      (`cargo +1.85.0 build --workspace`), after WAV input, the relay's
+      POST endpoint and the scorer's additions
 - [ ] Packaging: crates.io, Maven/AAR, Swift Package. No LICENSE files in
       the repository yet although the manifests say MIT OR Apache-2.0
