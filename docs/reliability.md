@@ -1,8 +1,8 @@
 # Reliability
 
 What goes wrong in practice, found by running thousands of live sessions,
-and what the library does about each. Counts are from 4 December 2026, from
-one machine behind an HTTP proxy.
+and what the library does about each. Counts are from 4 and 5 December
+2026, from one machine behind an HTTP proxy, unless a GitHub run is named.
 
 ## Session dropped at startup
 

@@ -151,7 +151,9 @@ Each partial also comes with the number of words at its start that the
 service has settled on; the last one or two usually still change, and an
 application can show them lighter (`Options::settled_words`,
 `gts_session_settled_words`, `Session.settledWords()`, `settled_words` in
-the relay's partial records).
+the relay's partial records). It also says how far into the audio it
+reaches (`Options::audio_micros`, `gts_session_audio_seconds`,
+`Session.audioSeconds()`, `audio_seconds` in the relay's records).
 
 A result also says how sure the service is and what else it considered:
 `Transcript::segments` in Rust gives each stretch of speech with its place
