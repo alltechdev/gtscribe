@@ -257,49 +257,48 @@ file the library reads with what the trainer itself computes (probabilities
 0.001 apart).
 
 It is not the built-in model yet: training it takes longer than one
-sitting on the development machine. A snapshot after 100,000 of the 1.27
-million training utterances of one pass (128 units in each layer, 0.61 MB
-against 0.79 MB), with its comma threshold set to 0.45:
+sitting on the development machine. Two snapshots of one run (128 units
+in each layer, 0.61 MB against 0.79 MB), after 100,000 and after 350,000
+of the 1.27 million training utterances of one pass, with the comma
+threshold at 0.45:
 
-| | Built-in | Snapshot, 8 % of one pass |
-|---|---|---|
-| Category set: exactly right | 79 % | 82 % |
-| Category set: sentence ends right | 82 % | 84 % |
-| Category set: comma precision / recall | 82 % / 73 % | 94 % / 73 % |
-| Category set: question mark precision / recall | 91 % / 88 % | 100 % / 83 % |
-| Held-out (43,741 utterances): exactly right | 35.4 % | 33.6 % |
-| Held-out: sentence end F1 | 81.2 % | 82.7 % |
-| Held-out: question mark F1 | 73.7 % | 75.9 % |
-| Held-out: comma precision / recall | 62.1 % / 28.1 % | 58.8 % / 30.0 % |
-| 400 live clips, text only: sentence end F1 | 71.8 % | 80.2 % |
-| 400 live clips, with pauses: sentence end F1 | 84.2 % | 92.5 % |
-| 400 live clips, with pauses: comma F1 | 37.9 % | 41.9 % |
-| 400 live clips, with pauses: exactly right | 24.5 % | 26.2 % |
+| | Built-in | At 100,000 | At 350,000 |
+|---|---|---|---|
+| Category set: exactly right | 79 % | 82 % | **87 %** |
+| Category set: sentence ends right | 82 % | 84 % | **90 %** |
+| Category set: comma precision / recall | 82 % / 73 % | 94 % / 73 % | **92 % / 76 %** |
+| Category set: question mark precision / recall | 91 % / 88 % | 100 % / 83 % | **100 % / 88 %** |
+| Held-out (43,741 utterances): exactly right | 35.4 % | 33.6 % | **36.7 %** |
+| Held-out: sentence end F1 | 81.2 % | 82.7 % | **84.6 %** |
+| Held-out: question mark F1 | 73.7 % | 75.9 % | **79.5 %** |
+| Held-out: comma precision / recall | 62.1 % / 28.1 % | 58.8 % / 30.0 % | 60.8 % / **33.6 %** |
+| 400 live clips, text only: sentence end F1 | 71.8 % | 80.2 % | 79.5 % |
+| 400 live clips, with pauses: sentence end F1 | 84.2 % | 92.5 % | **93.8 %** |
+| 400 live clips, with pauses: comma F1 | 37.9 % | 41.9 % | **43.2 %** |
+| 400 live clips, with pauses: exactly right | 24.5 % | 26.2 % | **27.5 %** |
 
-By source it is behind on the two dialogue sets the built-in model knows
-best (exactly right 47.4 % against 53.0 % on Schema-Guided Dialogue, 35.3 %
-against 38.6 % on Taskmaster) and ahead on read sentences and novels
-(30.6 % against 29.4 %, 14.2 % against 12.8 %). What it already does that
-the built-in model cannot is end a sentence where nothing nearby marks it:
-"It's late. I'm going to bed.", "I'm running late. Can you start without
-me?", "He said it might be the battery. I'll know more tomorrow." all come
-out right, and the built-in model writes each as one sentence. The live
-clips (the recognizer's own words for 400 LibriSpeech utterances, with
-the pauses measured in them; see below) are where that
-shows most, with pause weights fitted for each model the same way.
+By source, exactly right at 350,000 against the built-in model: 51.1 %
+against 53.0 % on Schema-Guided Dialogue (the one set where it is still
+behind), 39.6 % against 38.6 % on Taskmaster, 26.4 % against 26.7 % on
+casual chat, 33.6 % against 29.4 % on read sentences, 14.6 % against
+12.8 % on novels. What it does that the built-in model cannot is end a
+sentence where nothing nearby marks it: "It's late. I'm going to bed.",
+"I'm running late. Can you start without me?", "He said it might be the
+battery. I'll know more tomorrow." all come out right, and the built-in
+model writes each as one sentence. The live clips (the recognizer's own
+words for 400 LibriSpeech utterances, with the pauses measured in them;
+see below) are where that shows most, with pause weights fitted for each
+model the same way. It also makes mistakes of its own: from the text
+alone the second snapshot writes "what your country can do for. You. Ask
+what you can do for your country."
 
 In partial results (`flicker --every=20`: 131 LibriSpeech transcripts
-growing a word at a time, alone and four in a row) neither model takes a
-mark back. Of the marks shown, the final text contradicts 12.1 % with the
-snapshot against 10.9 % for single utterances, 10.3 % against 12.7 % for
-four in a row; of the final marks, 75.0 % against 68.1 % and 86.5 %
-against 75.4 % were already on screen before the end. On the real partial
-results of the JFK recording the snapshot shows a mark that its final
-text does not have (half of what it shows there); the built-in model
-shows none. The decision comes with a
-finished run. Along the way, on the first
-2,000 utterances of Schema-Guided Dialogue, comma F1 went from 54 % at
-100,000 utterances to 57 % at 200,000.
+growing a word at a time, alone and four in a row) no model takes a mark
+back. Marks shown that the final text contradicts, for four in a row:
+12.7 % built-in, 10.3 % and 14.5 % for the snapshots; final marks already
+on screen before the end: 75.4 %, 86.5 % and 77.8 %. The unit tests of
+the punctuation crates pass with the second snapshot built in. The
+decision comes with a finished run.
 
 Reading a whole utterance costs more than the built-in model's 2.3
 microseconds per word: with 128 units, 42 (measured while the machine was
