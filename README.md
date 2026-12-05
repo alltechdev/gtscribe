@@ -81,6 +81,10 @@ use `gtscribe.js` (served by it); a Discourse component is in
 gtscribe-server --listen 127.0.0.1:8787 --allow-origin https://your.site
 ```
 
+The client captures the microphone at the browser's rate and brings it to
+16 kHz with a filter, so hiss above the speech band cannot turn into
+misheard words; tested in real Chrome, also without AudioWorklet.
+
 Each partial **replaces** the previous one. If a session fails after
 partials were shown, the last partial was never confirmed: keep it on
 screen marked as such (the relay's error record carries it as `partial`).

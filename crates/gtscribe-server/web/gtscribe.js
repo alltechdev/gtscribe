@@ -79,7 +79,9 @@
     };
   }
 
-  const WORKLET = makeResampler.toString() + `
+  // Assigned by name inside the worklet, so that a minifier renaming the
+  // function here does not break the call there.
+  const WORKLET = "const makeResampler = " + makeResampler.toString() + ";" + `
     class GtscribeCapture extends AudioWorkletProcessor {
       constructor(options) {
         super();

@@ -723,13 +723,19 @@ so the web path is a relay built from the same core.
       `..._without_audio_worklet`); the two plain runs are unchanged. In
       numbers (Node, 48 / 44.1 / 96 kHz in): a 12 kHz tone comes out at
       0.0001 of full scale, 440 Hz and 3 kHz within 0.2 % of the ideal,
-      the same samples whatever the block size
+      the same samples whatever the block size; the worklet code of both
+      clients run as a whole with a 440 Hz tone plus 12 kHz gives the
+      clean tone in 802-sample messages
 - [ ] The same in Firefox. Tried here with Firefox 155: no audio server on
       this machine, so no AudioContext ever leaves "suspended" and nothing
       can be captured; needs a machine with one
 - [~] Discourse theme component (`discourse-gtscribe/`): mic button in the
       composer, live text at the cursor, relay URL and group settings.
-      Written; not yet installed in a Discourse instance
+      Written; not yet installed in a Discourse instance. Its capture code
+      is the relay client's (same filtering resampler, checked identical
+      by `tests/clients.rs`;
+      both name the function inside the worklet so that a minifier cannot
+      break the call)
 - [ ] Discourse plugin live in a real Discourse instance
 
 ## 9. CI
@@ -746,10 +752,11 @@ so the web path is a relay built from the same core.
       `ubuntu-24.04-arm`): run 47442226527 passed `ci-local.sh --live` in
       full (offline suite, release build, live core, live CLI, live C
       shared and static)
-- [~] GitHub Actions `platforms.yml` (runs when `.github/run-platforms`
+- [x] GitHub Actions `platforms.yml` (runs when `.github/run-platforms`
       changes): Linux (`ci-local.sh --live`), Windows (offline + live
-      core/CLI/C/Java) and the Android emulator (live CLI + live test
-      binary). Run 47399749620 (Windows, Android): everything
+      core/CLI/C/Java/.NET) and the Android emulator (live CLI, live test
+      binary, sample app). All three jobs green in run 47471191693; the
+      history of earlier runs follows. Run 47399749620 (Windows, Android): everything
       live passed except two wrong C checks and a stale count check in the
       workflow; both fixed. Run 47401738185: Linux and Android passed;
       Windows passed everything except two wrong Java checks (section 7),
