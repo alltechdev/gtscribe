@@ -5,6 +5,7 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-sessions N]
                        [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--grammar] [--auto-stop S] [--locale L] [--profile FILE]
+                       [--max-upload-mb N]
 
   --listen ADDR        address to bind (default 127.0.0.1:8787)
   --allow-origin O     allow pages from this origin, e.g. https://forum.example
@@ -13,6 +14,7 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
   --max-sessions N     simultaneous sessions (default 16)
   --max-seconds N      longest session (default 120)
   --idle-seconds N     drop a session that sends nothing for N seconds (default 30)
+  --max-upload-mb N    largest recording POST /transcribe accepts (default 64)
   --format             capitalize sentences in results
   --punctuate          also add punctuation: in full to the final result, and
                        to partials once settled (never taken back)
@@ -26,8 +28,9 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
                        sent to the service, with fallbacks after --- lines
                        (see docs/api-drift.md)
 
-Serves a test page at /, the browser client at /gtscribe.js and the WebSocket
-at /ws. Put a TLS-terminating reverse proxy in front for anything but localhost:
+Serves a test page at /, the browser client at /gtscribe.js, the WebSocket
+at /ws, and POST /transcribe for a whole recording (WAV or raw PCM in, the
+final record as JSON out: curl --data-binary @clip.wav HOST/transcribe). Put a TLS-terminating reverse proxy in front for anything but localhost:
 browsers only give microphone access to https pages.
 ";
 
@@ -47,6 +50,7 @@ fn main() -> ExitCode {
             "--max-sessions" => number("--max-sessions").map(|n| config.max_sessions = n as usize),
             "--max-seconds" => number("--max-seconds").map(|n| config.max_seconds = n),
             "--idle-seconds" => number("--idle-seconds").map(|n| config.idle_seconds = n),
+            "--max-upload-mb" => number("--max-upload-mb").map(|n| config.max_upload_bytes = n.saturating_mul(1 << 20)),
             "--format" => {
                 config.format = true;
                 Ok(())

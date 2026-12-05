@@ -732,6 +732,17 @@ so the web path is a relay built from the same core.
       the same samples whatever the block size; the worklet code of both
       clients run as a whole with a 440 Hz tone plus 12 kHz gives the
       clean tone in 802-sample messages
+- [x] `POST /transcribe[?locale=L]` on the relay: a whole recording (WAV
+      of any usual kind or raw PCM) in, the final record as JSON out, with
+      the relay's punctuation, grammar, origin list, session limit and
+      `--max-upload-mb` (default 64). Offline
+      (`post_a_recording_and_get_the_final_record`): raw and WAV bodies,
+      punctuated, other language, and refusals with their reason (400 bad
+      locale, unreadable WAV, half a sample; 403 origin; 411 no length; 413
+      too large; 502 service failure; 405 elsewhere). Live
+      (`live_post_a_recording`): the JFK recording as raw PCM and as stereo
+      WAV, exact words, punctuated, with confidence, in 2.0 to 2.4 s; and
+      by hand with `curl --data-binary @a-44k-stereo.wav`
 - [x] A recording instead of the microphone in the browser
       (`Gtscribe.transcribeFile(file, options)`; file field on the test
       page): decoded by the browser (any format it reads), mixed to one

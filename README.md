@@ -82,6 +82,15 @@ use `gtscribe.js` (served by it); a Discourse component is in
 gtscribe-server --listen 127.0.0.1:8787 --allow-origin https://your.site
 ```
 
+The relay also takes a whole recording over plain HTTP, for servers and
+scripts that have a file and no need for live text (WAV of any usual kind
+or raw PCM in, the final record as JSON out):
+
+```bash
+curl --data-binary @clip.wav "http://127.0.0.1:8787/transcribe?locale=en_US"
+# {"type":"final","raw_text":"and so my fellow americans ...","text":"And so my fellow Americans ...","confidence":0.957}
+```
+
 ```js
 const session = await Gtscribe.start({ url, onPartial: (text) => show(text) });   // microphone
 const text = await session.finish();

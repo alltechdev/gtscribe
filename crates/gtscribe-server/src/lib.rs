@@ -52,6 +52,8 @@ pub struct Config {
     /// Finish a session by itself once speech is followed by this many
     /// seconds of quiet (0 disables; the page then has to send `finish`).
     pub auto_stop_seconds: f64,
+    /// Largest recording accepted by `POST /transcribe`, in bytes.
+    pub max_upload_bytes: u64,
     /// Settings for the upstream recognition session.
     pub upstream: Options,
 }
@@ -67,6 +69,7 @@ impl Default for Config {
             punctuate: false,
             grammar: false,
             auto_stop_seconds: 0.0,
+            max_upload_bytes: 64 << 20,
             upstream: Options::default(),
         }
     }
@@ -156,6 +159,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let mut reader = BufReader::new(clone);
     let mut request = String::new();
     let (mut key, mut origin, mut upgrade) = (None, None, false);
+    let mut content_length: Option<u64> = None;
     let mut lines = 0;
     loop {
         let mut line = String::new();
@@ -175,6 +179,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
                 "sec-websocket-key" => key = Some(value.to_owned()),
                 "origin" => origin = Some(value.to_owned()),
                 "upgrade" => upgrade = value.eq_ignore_ascii_case("websocket"),
+                "content-length" => content_length = value.parse().ok(),
                 _ => {}
             }
         }
@@ -182,8 +187,11 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let mut parts = request.split_whitespace();
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    if method == "POST" && path == "/transcribe" {
+        return transcribe_post(stream, reader, config, active, query, origin, content_length);
+    }
     if method != "GET" {
-        return respond(&mut stream, "405 Method Not Allowed", "text/plain", "GET only\n");
+        return respond(&mut stream, "405 Method Not Allowed", "text/plain", "GET only (POST for /transcribe)\n");
     }
     match path {
         "/" => return respond(&mut stream, "200 OK", "text/html; charset=utf-8", PAGE),
@@ -348,6 +356,77 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     }
     let mut w = writer.lock().unwrap_or_else(|p| p.into_inner());
     let _ = ws::write_frame(&mut *w, 0x8, &[], false);
+}
+
+/// `POST /transcribe[?locale=es_ES]`: the body is one recording, a WAV file
+/// of any usual kind or raw 16 kHz mono 16-bit PCM; the answer is the final
+/// record as JSON (as on the WebSocket, without partial results). For
+/// callers that have a file and no need for live text: other servers,
+/// scripts, `curl --data-binary @clip.wav`.
+fn transcribe_post(
+    mut stream: TcpStream,
+    reader: BufReader<TcpStream>,
+    config: &Config,
+    active: &AtomicUsize,
+    query: &str,
+    origin: Option<String>,
+    content_length: Option<u64>,
+) {
+    let json = "application/json; charset=utf-8";
+    let fail = |stream: &mut TcpStream, status: &str, message: &str| respond(stream, status, json, &(error_record(message, None) + "\n"));
+    let locale = match query.split('&').find_map(|p| p.strip_prefix("locale=")) {
+        None | Some("") => None,
+        Some(l) if valid_locale(l) => Some(l.replace('-', "_")),
+        Some(_) => return fail(&mut stream, "400 Bad Request", "locale must look like en_GB"),
+    };
+    if !config.allowed_origins.is_empty() && !origin.is_some_and(|o| config.allowed_origins.contains(&o)) {
+        return fail(&mut stream, "403 Forbidden", "origin not allowed");
+    }
+    let Some(length) = content_length else {
+        return fail(&mut stream, "411 Length Required", "send the recording with a Content-Length");
+    };
+    if length > config.max_upload_bytes {
+        return fail(&mut stream, "413 Payload Too Large", &format!("recording larger than {} bytes", config.max_upload_bytes));
+    }
+    if active.fetch_add(1, Ordering::SeqCst) >= config.max_sessions {
+        active.fetch_sub(1, Ordering::SeqCst);
+        return fail(&mut stream, "503 Service Unavailable", "too many sessions");
+    }
+    let _slot = Slot(active);
+    let mut upstream = config.upstream.clone();
+    upstream.cancel = gtscribe_core::CancelToken::new();
+    let limit = Duration::from_secs(config.max_seconds.max(1));
+    upstream.timeout = Some(upstream.timeout.map_or(limit, |t| t.min(limit)));
+    if let Some(l) = &locale {
+        upstream.profile.locale = l.clone();
+        upstream.fallback_profiles.iter_mut().for_each(|p| p.locale = l.clone());
+    }
+    let english = upstream.profile.locale.to_ascii_lowercase().starts_with("en");
+    let (punctuate, grammar) = (config.punctuate && english, config.grammar && english);
+    let format = config.format || ((config.punctuate || config.grammar) && !english);
+    // The recording is read from the socket as it is sent on.
+    let audio = gtscribe_core::Audio::new(reader.take(length));
+    match gtscribe_core::recognize(audio, false, &upstream, |_| {}) {
+        Ok(t) => {
+            let mut body = if punctuate {
+                let text = gtscribe_auto::LivePunctuator::new().finish(&t.text);
+                let text = if grammar { gtscribe_grammar::correct(&text).0 } else { text };
+                format!("{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}", json_str(&t.text), json_str(&text))
+            } else {
+                record("final", &t.text, format, punctuate, grammar)
+            };
+            if let Some(c) = t.confidence() {
+                body.pop();
+                body.push_str(&format!(",\"confidence\":{c:.3}}}"));
+            }
+            respond(&mut stream, "200 OK", json, &(body + "\n"))
+        }
+        // A file that is not audio this can read is the caller's mistake;
+        // anything else went wrong further on.
+        Err(gtscribe_core::Error::Io(e)) if e.kind() == std::io::ErrorKind::InvalidData => fail(&mut stream, "400 Bad Request", &e.to_string()),
+        Err(gtscribe_core::Error::Protocol(m)) if m.contains("half a 16-bit sample") => fail(&mut stream, "400 Bad Request", &m),
+        Err(e) => fail(&mut stream, "502 Bad Gateway", &e.to_string()),
+    }
 }
 
 /// Serve connections from `listener` until the process exits.

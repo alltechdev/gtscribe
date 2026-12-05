@@ -554,3 +554,87 @@ fn live_locale_asked_by_the_client_reaches_the_service() {
     assert!(spanish.starts_with("{\"type\":\"final\"") && !spanish.contains("fellow Americans"), "{spanish}");
     assert!(british.contains("my fellow Americans"), "{british}");
 }
+
+fn post(port: u16, path: &str, headers: &str, body: &[u8]) -> String {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+    s.write_all(format!("POST {path} HTTP/1.1\r\nHost: x\r\n{headers}Content-Length: {}\r\n\r\n", body.len()).as_bytes()).unwrap();
+    s.write_all(body).unwrap();
+    let mut out = String::new();
+    let _ = s.read_to_string(&mut out);
+    out
+}
+
+fn stereo_wav(pcm: &[u8]) -> Vec<u8> {
+    let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0".to_vec();
+    wav.extend_from_slice(&16_000u32.to_le_bytes());
+    wav.extend_from_slice(&64_000u32.to_le_bytes());
+    wav.extend_from_slice(&[4, 0, 16, 0]);
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(pcm.len() as u32 * 2).to_le_bytes());
+    for sample in pcm.chunks_exact(2) {
+        wav.extend_from_slice(sample);
+        wav.extend_from_slice(sample);
+    }
+    wav
+}
+
+#[test]
+fn post_a_recording_and_get_the_final_record() {
+    // The scripted service answers one session, so each request gets its
+    // own relay.
+    let config = |punctuate| Config { upstream: scripted_upstream(final_event("hello there"), true), punctuate, ..Config::default() };
+    // Raw PCM and a WAV file alike.
+    for body in [vec![0u8; 6400], stereo_wav(&[0u8; 6400])] {
+        let answer = post(start(config(false)), "/transcribe", "", &body);
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\nContent-Type: application/json"), "{answer}");
+        assert!(answer.ends_with("\r\n\r\n{\"type\":\"final\",\"text\":\"hello there\"}\n"), "{answer}");
+    }
+    // Punctuated when the relay is set up for it; another language is
+    // capitalized only.
+    let answer = post(start(config(true)), "/transcribe", "", &[0u8; 3200]);
+    assert!(answer.ends_with("{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there.\"}\n"), "{answer}");
+    let answer = post(start(config(true)), "/transcribe?locale=es_ES", "", &[0u8; 3200]);
+    assert!(answer.ends_with("{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there\"}\n"), "{answer}");
+
+    // What cannot be served says why, as JSON.
+    let refused = |answer: String, status: &str, message: &str| {
+        assert!(answer.starts_with(&format!("HTTP/1.1 {status}")), "{answer}");
+        assert!(answer.contains("{\"type\":\"error\",\"message\":\"") && answer.contains(message), "{answer}");
+    };
+    let port = start(config(false));
+    refused(post(port, "/transcribe?locale=../x", "", &[0u8; 320]), "400", "locale must look like en_GB");
+    refused(http(port, "POST /transcribe HTTP/1.1\r\nHost: x\r\n\r\n"), "411", "Content-Length");
+    // Other paths still take GET only.
+    assert!(post(port, "/", "", b"x").starts_with("HTTP/1.1 405"));
+    let mut adpcm = stereo_wav(&[0u8; 640]);
+    adpcm[20] = 2;
+    refused(post(start(config(false)), "/transcribe", "", &adpcm), "400", "unsupported WAV encoding");
+    refused(post(start(config(false)), "/transcribe", "", &[0u8; 321]), "400", "16-bit");
+    let small = start(Config { max_upload_bytes: 1000, ..config(false) });
+    refused(post(small, "/transcribe", "", &[0u8; 1002]), "413", "larger than 1000 bytes");
+    let guarded = start(Config { allowed_origins: vec!["https://forum.example".into()], ..config(false) });
+    refused(post(guarded, "/transcribe", "", &[0u8; 320]), "403", "origin not allowed");
+    refused(post(guarded, "/transcribe", "Origin: https://evil.example\r\n", &[0u8; 320]), "403", "origin not allowed");
+    assert!(post(guarded, "/transcribe", "Origin: https://forum.example\r\n", &[0u8; 320]).starts_with("HTTP/1.1 200"));
+    // The service failing is a gateway error, with its reason.
+    let down = start(Config { upstream: stalling_upstream("hello"), ..Config::default() });
+    refused(post(down, "/transcribe", "", &[0u8; 3200]), "502", "");
+}
+
+#[test]
+fn live_post_a_recording() {
+    if !live() {
+        return;
+    }
+    let pcm = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/public-jfk.pcm")).unwrap();
+    let port = start(Config { punctuate: true, ..Config::default() });
+    for body in [pcm.clone(), stereo_wav(&pcm)] {
+        let started = std::time::Instant::now();
+        let answer = post(port, "/transcribe", "", &body);
+        eprintln!("{:.1} s: {}", started.elapsed().as_secs_f64(), answer.lines().last().unwrap_or(""));
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        assert!(answer.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{answer}");
+        assert!(answer.contains("\"text\":\"And so my fellow Americans") && answer.contains("\"confidence\":0."), "{answer}");
+    }
+}
