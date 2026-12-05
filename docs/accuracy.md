@@ -275,8 +275,23 @@ misheard in the browser" in [reliability.md](reliability.md).
 Other languages, including those written without spaces, are in
 [languages.md](languages.md).
 
+## Numbers and names
+
+The 647 FLEURS en_us sentences, split by what the reference contains (a
+digit or number word; a capitalized word after the first), from the same
+stored results (`score --by tag`):
+
+| Sentence has | Clips | Words | WER | Exactly right |
+|---|---|---|---|---|
+| Neither | 181 | 3,606 | 8.2 % | 29.8 % |
+| Numbers | 71 | 1,641 | 9.5 % | 21.1 % |
+| Names | 236 | 5,448 | 10.0 % | 27.5 % |
+| Both | 159 | 3,989 | 11.4 % | 13.2 % |
+
+Names and numbers each cost one to two points; a plain sentence is not
+free of errors either, so they are not where most errors come from.
+
 ## Not measured yet
 
-- Numbers, dates and names as a category of their own
 - A wide-band (44.1 or 48 kHz) speech corpus through the rate conversion;
   the clips above were 16 kHz to begin with
