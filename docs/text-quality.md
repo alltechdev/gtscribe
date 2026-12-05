@@ -256,20 +256,40 @@ disagreement 1.8 %, which is what 32-bit arithmetic gives), and the model
 file the library reads with what the trainer itself computes (probabilities
 0.001 apart).
 
-It is not the built-in model. First looks, part-way through training and
-on the first 2,000 utterances of one held-out set only (Schema-Guided
-Dialogue, the easiest): with 64 units in each layer, comma F1 56 % after
-400,000 training utterances; with 96 units, 58 % after 200,000; with 128
-units, 51 % after 100,000, against 44 % for 96 units at that point. A
-comparison with the built-in model on all the held-out text, the category
-set and the pause data comes when a training run has finished; until then
-these say only that the approach learns.
+It is not the built-in model yet: training it takes longer than one
+sitting on the development machine. A snapshot after 100,000 of the 1.27
+million training utterances of one pass (128 units in each layer, 0.61 MB
+against 0.79 MB), with its comma threshold set to 0.45:
+
+| | Built-in | Snapshot, 8 % of one pass |
+|---|---|---|
+| Category set: exactly right | 79 % | 82 % |
+| Category set: sentence ends right | 82 % | 84 % |
+| Category set: comma precision / recall | 82 % / 73 % | 94 % / 73 % |
+| Category set: question mark precision / recall | 91 % / 88 % | 100 % / 83 % |
+| Held-out (43,741 utterances): exactly right | 35.4 % | 33.6 % |
+| Held-out: sentence end F1 | 81.2 % | 82.7 % |
+| Held-out: question mark F1 | 73.7 % | 75.9 % |
+| Held-out: comma precision / recall | 62.1 % / 28.1 % | 58.8 % / 30.0 % |
+
+By source it is behind on the two dialogue sets the built-in model knows
+best (exactly right 47.4 % against 53.0 % on Schema-Guided Dialogue, 35.3 %
+against 38.6 % on Taskmaster) and ahead on read sentences and novels
+(30.6 % against 29.4 %, 14.2 % against 12.8 %). What it already does that
+the built-in model cannot is end a sentence where nothing nearby marks it:
+"It's late. I'm going to bed.", "I'm running late. Can you start without
+me?", "He said it might be the battery. I'll know more tomorrow." all come
+out right, and the built-in model writes each as one sentence. It is not
+yet scored with pauses or for marks taken back in partial results; that
+and the decision come with a finished run. Along the way, on the first
+2,000 utterances of Schema-Guided Dialogue, comma F1 went from 54 % at
+100,000 utterances to 57 % at 200,000.
 
 Reading a whole utterance costs more than the built-in model's 2.3
-microseconds per word (34 with 64 units, before the layer was laid out for
-speed; to be measured again on a finished model). Partial results are not
-affected the same way, because only the marks not yet shown are worked out
-(`Model::predict_from`).
+microseconds per word: with 128 units, 87 to 94 measured while the machine
+was also training (to be measured again on an idle machine and a finished
+model). Partial results are not affected the same way, because only the
+marks not yet shown are worked out (`Model::predict_from`).
 
 ## Pauses in live speech
 

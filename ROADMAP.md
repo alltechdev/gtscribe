@@ -551,8 +551,12 @@ Must run on low-end phones and old desktops, so it is tiered:
       trainer, loading, damaged files, prediction from a word on, pauses
       (unit tests, `nn --check`); a two-thread run stopped at 3,000 of
       6,000 utterances and taken up again wrote the same model file, byte
-      for byte, as one that ran through. Not yet: a finished training run and its
-      comparison with the built-in model, so it is not the built-in one
+      for byte, as one that ran through. A snapshot at 8 % of one pass against the
+      built-in model: category set 82 % exactly right against 79 %,
+      held-out sentence end F1 82.7 % against 81.2 %, comma 58.8 % / 30.0 %
+      against 62.1 % / 28.1 %, exactly right 33.6 % against 35.4 %
+      (docs/text-quality.md). Not yet: a finished training run, its scores
+      with pauses and in partial results, and the decision
 - [ ] Punctuation good enough to call finished (commas and long dictation)
 
 ## 5. Speed
