@@ -327,9 +327,9 @@ there, unchanged and not last, in the next partial, without that mark.
 
 | Sequences | Partials | Retractions, every partial punctuated | Retractions, live |
 |---|---|---|---|
-| JFK, real partials | 43 | 26 | 0 |
-| LibriSpeech, one utterance each (2,620) | 52,400 | 51,181 | 0 |
-| LibriSpeech, four utterances in a row (655) | 52,400 | 55,330 | 0 |
+| JFK, real partials | 43 | 28 | 0 |
+| LibriSpeech, one utterance each (2,620) | 52,400 | 51,182 | 0 |
+| LibriSpeech, four utterances in a row (655) | 52,400 | 55,333 | 0 |
 | Punctuation cases, several sentences (46) | 587 | 546 | 0 |
 
 The cost is that marks appear a few words late. Of the marks shown in the
