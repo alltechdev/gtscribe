@@ -109,7 +109,11 @@ used the same 10 ms of CPU, so there is nothing to gain from it here.
 | `gtscribe` command, Linux ARM64 | 2.8 MB |
 | `gtscribe-server` (relay), Linux x86-64 | 2.8 MB |
 
-About 1 MB of each is the built-in punctuation model (0.8 MB) and the word
+With the recurrent punctuation model built in (5 December, 0.61 MB where
+the linear one had 0.79 MB) the x86-64 library is 2.74 MB and the command
+3.00 MB, 0.15 MB less each; the other rows are from before it.
+
+About 0.8 MB of each is the built-in punctuation model (0.6 MB) and the word
 lists for capitals (0.2 MB); the C library can be built without them
 (`--no-default-features`). Most of the rest is the TLS implementation and
 the bundled root certificates.
@@ -124,6 +128,8 @@ including the command-line program itself):
 | 11 s clip at full speed (2.3 s) | 5.3 MB | 10 ms | 3 |
 | 11 s clip in real time | 4.8 MB | 30 ms (0.3 % of one core) | 3 |
 | 11 s clip at full speed, with punctuation and grammar | 7.0 MB | 10 ms | 3 |
+| The same with the recurrent punctuation model (the rows above and below are from before it) | 6.7 MB | 30 ms | 3 |
+| 11 s clip in real time with the recurrent model punctuating every partial result | 6.5 MB | 60 ms (0.5 % of one core) | 3 |
 | 330 s live session (continues once in a new upstream session; keeps the audio not yet recognized) | 5.7 MB | 1.76 s (0.5 % of one core) | 3 |
 | 20 minute live session with punctuation of every partial result (2,420 words, five upstream sessions) | 9.2 MB | 15.8 s (1.3 % of one core) | 3 |
 
@@ -136,7 +142,10 @@ The same on ARM64 Linux (GitHub `ubuntu-24.04-arm`, Neoverse N2, run
 | 11 s clip in real time | 4.1 MB | 20 ms (0.2 % of one core) | 3 |
 | 11 s clip at full speed, with punctuation and grammar | 6.0 MB | under 10 ms | 3 |
 
-Punctuation there takes 2.3 microseconds per word, the same as on x86-64.
+Punctuation there took 2.3 microseconds per word with the linear model,
+the same as on x86-64. The recurrent model that is built in now takes 42
+on x86-64 (measured while the machine was busy) and has not been timed on
+ARM.
 
 ## Budgets
 
