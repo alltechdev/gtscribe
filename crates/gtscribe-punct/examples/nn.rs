@@ -5,7 +5,7 @@
 //!   cargo run --release -p gtscribe-punct --example nn -- \
 //!       corpus/sgd:1,corpus/taskmaster:1 corpus/sgd.test.txt,corpus/topical.test.txt \
 //!       [--epochs N] [--hidden N] [--dim N] [--vocab-bits N] [--lr X] [--limit N]
-//!       [--cut P] [--checkpoint FILE] [--finish] [--save FILE] [--load FILE] [--model FILE]
+//!       [--cut P] [--threads N] [--checkpoint FILE] [--checkpoint-every N] [--finish] [--save FILE] [--load FILE] [--model FILE]
 //!       [--comma-precision X]
 //!
 //! Each training source is `<prefix>:<weight>`; `<prefix>.train.txt` holds
@@ -56,6 +56,7 @@ fn ids(word: &str) -> (usize, usize) {
 /// `3 * hidden` weights it has into the update, reset and candidate rows,
 /// then the same for each state unit, then the biases. A step and its
 /// gradient are then sums and products over vectors of `3 * hidden`.
+#[derive(Clone)]
 struct Gru {
     d: usize,
     h: usize,
@@ -206,6 +207,7 @@ impl Gru {
     }
 }
 
+#[derive(Clone)]
 struct Net {
     dim: usize,
     hidden: usize,
@@ -231,7 +233,37 @@ struct Trace {
     sums: [Vec<f32>; 2],
 }
 
+/// The parts of a net next to the same parts of another.
+fn net_parts<'a>(
+    net: &'a mut Net,
+    other: &'a mut Net,
+) -> Vec<(&'a mut Vec<f32>, &'a mut Vec<f32>)> {
+    net.parts_mut().into_iter().zip(other.parts_mut()).collect()
+}
+
 impl Net {
+    /// A net of nothing, where none is needed.
+    fn empty() -> Net {
+        let layer = || Gru {
+            d: 0,
+            h: 0,
+            w: Vec::new(),
+            g2: Vec::new(),
+        };
+        Net {
+            dim: 0,
+            hidden: 0,
+            words: Vec::new(),
+            words_g2: Vec::new(),
+            suffixes: Vec::new(),
+            suffixes_g2: Vec::new(),
+            forward: layer(),
+            backward: layer(),
+            out: Vec::new(),
+            out_g2: Vec::new(),
+        }
+    }
+
     /// Every weight and every running squared gradient, for checkpoints.
     fn parts_mut(&mut self) -> [&mut Vec<f32>; 10] {
         [
@@ -714,7 +746,8 @@ fn main() {
     let (mut trace, mut scratch) = (Trace::default(), Scratch::default());
     let started = std::time::Instant::now();
     // `--checkpoint FILE`: the state of the training is written there every
-    // 50,000 utterances, and a run that finds the file goes on from it.
+    // 50,000 utterances (`--checkpoint-every`), and a run that finds the
+    // file goes on from it.
     let checkpoint = args
         .iter()
         .position(|a| a == "--checkpoint")
@@ -722,6 +755,12 @@ fn main() {
         .cloned();
     let stop_after = flag("--stop-after", 0.0) as usize;
     let cut = flag("--cut", 0.0);
+    // How often the checkpoint is written, in utterances.
+    let every = (flag("--checkpoint-every", 50_000.0) as usize).max(1);
+    let threads = (flag("--threads", 1.0) as usize).max(1);
+    let mut workers: Vec<(Trace, Scratch)> = (0..threads)
+        .map(|_| (Trace::default(), Scratch::default()))
+        .collect();
     let (mut resume_epoch, mut resume_done) = (0usize, 0usize);
     if let Some(bytes) = checkpoint
         .as_ref()
@@ -773,51 +812,100 @@ fn main() {
         };
         let rate = lr / (1.0 + epoch as f32);
         let (mut loss, mut count) = (0.0f64, 0u64);
-        for (i, utterance) in train.iter().enumerate().skip(skip) {
-            if (i + 1) % 50_000 == 0 {
+        let mut base = if threads > 1 {
+            net.clone()
+        } else {
+            Net::empty()
+        };
+        // One utterance of the pass: `--cut P` cuts that share of them off
+        // at a random word, as the text of a partial result is, so that the
+        // model also learns to judge a gap with only a few words after it
+        // and no end in sight.
+        let learn = |net: &mut Net, i: usize, trace: &mut Trace, scratch: &mut Scratch| -> f32 {
+            let utterance = &train[i];
+            let draw = fnv(epoch as u64 + 77, &i.to_string());
+            let cut_here =
+                cut > 0.0 && utterance.0.len() > 3 && (draw % 1000) as f64 / 1000.0 < cut;
+            if cut_here {
+                let keep = 2 + (draw >> 20) as usize % (utterance.0.len() - 2);
+                let shortened = (utterance.0[..keep].to_vec(), utterance.1[..keep].to_vec());
+                train_one(net, &shortened, trace, rate, scratch, true)
+            } else {
+                train_one(net, utterance, trace, rate, scratch, false)
+            }
+        };
+        // With `--threads N` the utterances are taken a few hundred at a
+        // time: every thread trains its own copy on its share of them, and
+        // what each copy changed is then added up. The result depends on N
+        // but not on timing, so a run still goes on from a checkpoint to
+        // the same weights.
+        let block = if threads > 1 { 128 * threads } else { 1000 };
+        let mut i = skip;
+        let mut next_save = (skip / every + 1) * every;
+        while i < train.len() {
+            if i >= next_save {
                 save_checkpoint(&mut net, epoch, i);
+                next_save = (i / every + 1) * every;
             }
             // `--stop-after N` ends the run there without a word, as an
             // interruption would (to try going on from the checkpoint).
             if stop_after > 0 && i >= stop_after {
                 return;
             }
-            // `--cut P`: that share of the utterances is cut off at a
-            // random word, as the text of a partial result is, so that the
-            // model also learns to judge a gap with only a few words after
-            // it and no end in sight.
-            let draw = fnv(epoch as u64 + 77, &i.to_string());
-            let cut_here =
-                cut > 0.0 && utterance.0.len() > 3 && (draw % 1000) as f64 / 1000.0 < cut;
-            let shortened;
-            let (example, open_end) = if cut_here {
-                let keep = 2 + (draw >> 20) as usize % (utterance.0.len() - 2);
-                shortened = (utterance.0[..keep].to_vec(), utterance.1[..keep].to_vec());
-                (&shortened, true)
+            let end = (i + block).min(train.len());
+            if threads > 1 {
+                let mut copies: Vec<Net> = (0..threads).map(|_| net.clone()).collect();
+                let losses: Vec<f64> = std::thread::scope(|scope| {
+                    let handles: Vec<_> = copies
+                        .iter_mut()
+                        .zip(workers.iter_mut())
+                        .enumerate()
+                        .map(|(t, (copy, (trace, scratch)))| {
+                            let learn = &learn;
+                            scope.spawn(move || {
+                                (i..end)
+                                    .filter(|j| j % threads == t)
+                                    .map(|j| f64::from(learn(copy, j, trace, scratch)))
+                                    .sum::<f64>()
+                            })
+                        })
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().expect("a training thread"))
+                        .collect()
+                });
+                loss += losses.iter().sum::<f64>();
+                // Add up what the copies changed.
+                for copy in &mut copies {
+                    let changed = copy.parts_mut();
+                    for (part, changed) in net_parts(&mut net, &mut base).into_iter().zip(changed) {
+                        let (whole, before) = part;
+                        for ((w, b), c) in whole.iter_mut().zip(before.iter()).zip(changed.iter()) {
+                            *w += c - b;
+                        }
+                    }
+                }
+                base = net.clone();
             } else {
-                (utterance, false)
-            };
-            loss += f64::from(train_one(
-                &mut net,
-                example,
-                &mut trace,
-                rate,
-                &mut scratch,
-                open_end,
-            ));
-            count += 1;
-            if (i + 1) % 100_000 == 0 {
+                for j in i..end {
+                    loss += f64::from(learn(&mut net, j, &mut trace, &mut scratch));
+                }
+            }
+            count += (end - i) as u64;
+            if end / 100_000 != i / 100_000 {
                 let dev: Stats = evaluate(&net, &tests[0].1[..tests[0].1.len().min(2000)], 0.5);
                 eprintln!(
                     "epoch {} {:>8} utterances, loss {:.4}, {:.0} s; first set (2000): {}",
                     epoch + 1,
-                    i + 1,
+                    end,
                     loss / count as f64,
                     started.elapsed().as_secs_f64(),
                     dev.summary()
                 );
                 (loss, count) = (0.0, 0);
             }
+            i = end;
         }
         for comma_at in [0.35f32, 0.5, 0.65] {
             let mut whole = Stats::default();
