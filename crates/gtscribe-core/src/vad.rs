@@ -182,6 +182,11 @@ impl PauseDetector {
         out
     }
 
+    /// True while the audio last fed is speech (or anything as loud).
+    pub fn speaking(&self) -> bool {
+        self.heard_speech && self.quiet_from.is_none()
+    }
+
     /// How long it has been quiet since the last speech, if speech was heard.
     pub fn quiet_for(&self) -> Option<Duration> {
         match (self.heard_speech, self.quiet_from) {

@@ -1804,3 +1804,84 @@ fn leading_silence_goes_in_front_and_is_not_counted() {
     recognize(&[][..], false, &o, |_| {}).unwrap();
     assert!(upload_pcm(&log.lock().unwrap().ups[0]).is_empty());
 }
+
+// ------------------------------- a live session whose results stop coming
+
+/// The connections stay open and take the audio, but after "hel" no
+/// result comes any more while the speaker goes on: a new upstream session
+/// takes over from the audio not covered, and the stalled one is left.
+#[test]
+fn live_session_whose_results_stop_is_taken_over() {
+    let Act::Raw(partial) = partial_then_lost() else {
+        unreachable!()
+    };
+    // The same partial result, and then silence with the connection open.
+    let stalled = Act::Timed(vec![(0, partial), (4_000, Vec::new())]);
+    let (mut o, log) = serve(empty(), first(1, stalled, hello()));
+    o.retries = 1;
+    o.trailing_silence = Duration::ZERO;
+    o.stalled_after = Some(Duration::from_millis(400));
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let by_callback = seen.clone();
+    let mut s = StreamingSession::start(o.clone(), move |t| {
+        by_callback.lock().unwrap().push(t.to_owned())
+    })
+    .unwrap();
+    let data = loud(16_000);
+    let start = Instant::now();
+    for (i, piece) in data.chunks(3200).enumerate() {
+        std::thread::sleep(
+            (start + Duration::from_millis(100 * i as u64))
+                .saturating_duration_since(Instant::now()),
+        );
+        s.write(piece).unwrap();
+    }
+    let text = s.finish().unwrap().text;
+    assert_eq!(
+        text,
+        "hel hello",
+        "{:?} {:?}",
+        seen.lock().unwrap(),
+        log.lock().unwrap().order
+    );
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "the stalled one is not waited for"
+    );
+    let mut shown = seen.lock().unwrap().clone();
+    shown.dedup();
+    assert_eq!(shown, ["hel", "hel hello"]);
+    let log = log.lock().unwrap();
+    // The session that finished it (a second replacement may have come in
+    // between: this service gives its results no positions) got everything
+    // after the 0.1 s that "hel" covered.
+    let replayed = log
+        .ups
+        .iter()
+        .map(|u| upload_pcm(u))
+        .filter(|u| u.len() > 16_000 && u[..16_000].iter().all(|b| *b == 0))
+        .max_by_key(|u| u.len());
+    let replayed = replayed.expect("an upload that begins with the silence of a later session");
+    assert_eq!(replayed.len(), 16_000 + data.len() - 3200);
+    assert!(replayed[16_000..] == data[3200..]);
+
+    // Quiet audio is no reason: nothing is expected to come of it.
+    let Act::Raw(partial) = partial_then_lost() else {
+        unreachable!()
+    };
+    let last = fin("hello");
+    let mut end = format!("{:x}\r\n", last.len()).into_bytes();
+    end.extend(last);
+    end.extend(b"\r\n0\r\n\r\n");
+    let (mut o, log) = serve(empty(), Act::Timed(vec![(0, partial), (1_500, end)]));
+    o.retries = 1;
+    o.stalled_after = Some(Duration::from_millis(400));
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    s.write(&loud(1600)).unwrap();
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_millis(100));
+        s.write(&vec![0u8; 3200]).unwrap();
+    }
+    assert_eq!(s.finish().unwrap().text, "hello");
+    assert_eq!(attempts(&log, 1), 1);
+}

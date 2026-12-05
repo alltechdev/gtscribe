@@ -302,6 +302,13 @@ pub struct Options {
     /// difference (docs/reliability.md has the measurements). It goes out
     /// at once and is not counted in any position or time. Zero disables.
     pub leading_silence: Duration,
+    /// A live session's upstream session whose results have not come any
+    /// further into the audio for this long, while speech was sent to it
+    /// for at least half that time, has stalled (results normally follow
+    /// the audio by a tenth of a second): a new one takes over from the
+    /// audio not covered. `None` never does this; neither does a session
+    /// with retries or continuation off.
+    pub stalled_after: Option<Duration>,
     /// When set, it holds, each time the partial callback runs, how many
     /// words at the start of that partial the service marks as settled
     /// (they rarely change again; the words after them often do). An
@@ -346,6 +353,7 @@ impl Default for Options {
             down_ready_timeout: Duration::from_secs(5),
             trailing_silence: Duration::from_millis(500),
             leading_silence: Duration::ZERO,
+            stalled_after: Some(STALLED_AFTER),
             settled_words: None,
             audio_micros: None,
             continue_after: Some(Duration::from_secs(240)),
@@ -1141,8 +1149,16 @@ pub struct StreamingSession {
     /// The audio of the current part that no result has covered yet, and
     /// where in the part it begins (bytes): what a new upstream session
     /// is given if this one is lost.
-    unreached: Vec<u8>,
+    unreached: std::collections::VecDeque<u8>,
     unreached_from: u64,
+    /// When the current part's results last came further into the audio,
+    /// how far that was, and how much speech has been written since.
+    progress_at: Instant,
+    progress_reach: u64,
+    speech_since_progress: u64,
+    /// A part that showed no progress was replaced and the new one has
+    /// shown none either: not again until one does.
+    stalled_twice: bool,
 }
 
 /// An earlier part of a continued session.
@@ -1172,6 +1188,9 @@ struct Parts {
     current: String,
     /// Microseconds of audio before the part now running.
     micros_before: u64,
+    /// Parts given up as stalled, their audio handed to the next: whatever
+    /// they still deliver is not used, or it would be there twice.
+    left: Vec<usize>,
 }
 
 impl Parts {
@@ -1206,6 +1225,9 @@ const CONTINUE_AT_PAUSE: Duration = Duration::from_millis(250);
 /// a quarter of a second, lost "your country").
 const CONTINUE_AT_LONG_PAUSE: Duration = Duration::from_millis(700);
 const LONG_PAUSE_ONLY_FOR: Duration = Duration::from_secs(20);
+
+/// Default of [`Options::stalled_after`].
+const STALLED_AFTER: Duration = Duration::from_secs(10);
 
 /// At most this much audio is kept for a lost upstream session's successor.
 const UNREACHED_MAX: usize = 30 * 32_000;
@@ -1249,8 +1271,12 @@ impl StreamingSession {
             written: 0,
             preconnected: false,
             part_reach,
-            unreached: Vec::new(),
+            unreached: std::collections::VecDeque::new(),
             unreached_from: 0,
+            progress_at: Instant::now(),
+            progress_reach: 0,
+            speech_since_progress: 0,
+            stalled_twice: false,
         })
     }
 
@@ -1285,6 +1311,9 @@ impl StreamingSession {
                 // A result of a part that has been continued since (its
                 // last words are still coming in): it takes its place among
                 // the earlier parts, in front of the newer one's text.
+                if state.left.contains(&index) {
+                    return;
+                }
                 let superseded = state.texts.len() > index;
                 if superseded {
                     state.texts[index] = partial.to_owned();
@@ -1394,6 +1423,102 @@ impl StreamingSession {
         self.part_reach = reach;
         self.unreached.clear();
         self.unreached_from = 0;
+        self.progress();
+    }
+
+    fn progress(&mut self) {
+        self.progress_at = Instant::now();
+        self.progress_reach = self.part_reach.load(std::sync::atomic::Ordering::SeqCst);
+        self.speech_since_progress = 0;
+    }
+
+    /// After audio was queued: have the current part's results stopped
+    /// following the audio? Then a new upstream session takes over from
+    /// the audio not covered, as after a lost connection, and the stalled
+    /// one is left to end by itself.
+    fn replace_if_stalled(&mut self, pcm: &[u8]) {
+        let Some(after) = self.options.stalled_after else {
+            return;
+        };
+        if self.options.continue_after.is_none() || self.options.retries == 0 {
+            return;
+        }
+        if self.part_reach.load(std::sync::atomic::Ordering::SeqCst) != self.progress_reach {
+            self.progress();
+            self.stalled_twice = false;
+            return;
+        }
+        if self.pauses.speaking() {
+            self.speech_since_progress += pcm.len() as u64;
+        }
+        if self.stalled_twice
+            || self.speech_since_progress < (after.as_millis() as u64 / 2) * 32
+            || self.progress_at.elapsed() < after
+            || self.tx.is_none()
+        {
+            return;
+        }
+        let Ok((tx, done, reach)) = Self::part(
+            &self.options,
+            &self.shared,
+            self.deadline,
+            self.earlier.len() + 1,
+        ) else {
+            return;
+        };
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .left
+            .push(self.earlier.len());
+        // The replacement of one that never showed anything gets one try.
+        self.stalled_twice = self.progress_reach == 0 && !self.earlier.is_empty();
+        self.take_over(tx, done, reach);
+    }
+
+    /// Hand the session to a new part: what the current one has shown
+    /// stays, and the new one is given the audio no result has covered.
+    /// False if the new part ended at once.
+    fn take_over(
+        &mut self,
+        tx: SyncSender<Vec<u8>>,
+        done: Receiver<Result<Transcript>>,
+        reach: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    ) -> bool {
+        self.trim();
+        let offset = {
+            let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+            let offset = state.micros_before as f64 / 1e6;
+            // Text of a part whose results gave no position cannot be
+            // placed in the audio; all its audio goes to the next part, and
+            // the text with it.
+            let placed = self.part_reach.load(std::sync::atomic::Ordering::SeqCst) > 0;
+            let last = std::mem::take(&mut state.current);
+            state.texts.push(if placed { last } else { String::new() });
+            state.micros_before = (self.written - self.unreached.len() as u64) * 1_000_000 / 32_000;
+            offset
+        };
+        self.earlier.push(Earlier {
+            worker: None,
+            result: None,
+            offset,
+        });
+        for piece in self.unreached.make_contiguous().chunks(3200) {
+            if tx.send(piece.to_vec()).is_err() {
+                return false;
+            }
+        }
+        // The old sender is dropped here, which ends that part's audio; its
+        // result is not waited for.
+        self.tx = Some(tx);
+        self.worker = Some(done);
+        self.part_started = Instant::now();
+        self.preconnected = false;
+        self.part_reach = reach;
+        self.unreached_from = 0;
+        self.progress();
+        true
     }
 
     /// Keep the audio that no result of the current part has covered yet.
@@ -1401,7 +1526,7 @@ impl StreamingSession {
         if self.options.continue_after.is_none() || self.options.retries == 0 {
             return;
         }
-        self.unreached.extend_from_slice(pcm);
+        self.unreached.extend(pcm);
         self.trim();
     }
 
@@ -1440,31 +1565,9 @@ impl StreamingSession {
         ) else {
             return Err(error);
         };
-        self.trim();
-        let offset = {
-            let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
-            let offset = state.micros_before as f64 / 1e6;
-            let last = std::mem::take(&mut state.current);
-            state.texts.push(last);
-            state.micros_before = (self.written - self.unreached.len() as u64) * 1_000_000 / 32_000;
-            offset
-        };
-        self.earlier.push(Earlier {
-            worker: None,
-            result: None,
-            offset,
-        });
-        for piece in self.unreached.chunks(3200) {
-            if tx.send(piece.to_vec()).is_err() {
-                return Err(error);
-            }
+        if !self.take_over(tx, done, reach) {
+            return Err(error);
         }
-        self.tx = Some(tx);
-        self.worker = Some(done);
-        self.part_started = Instant::now();
-        self.preconnected = false;
-        self.part_reach = reach;
-        self.unreached_from = 0;
         Ok(())
     }
 
@@ -1620,6 +1723,7 @@ impl StreamingSession {
         self.listen(pcm);
         self.continue_if_due(pcm);
         let _ = self.collect(false);
+        self.replace_if_stalled(pcm);
         self.written += pcm.len() as u64;
         self.keep(pcm);
         let mut item = pcm.to_vec();
@@ -1662,6 +1766,7 @@ impl StreamingSession {
         let mut probe = self.pauses.clone();
         let before = (self.part_started, self.earlier.len());
         self.continue_if_due(pcm);
+        self.replace_if_stalled(pcm);
         let continued = before.1 != self.earlier.len();
         let Some(tx) = &self.tx else {
             return Err(Error::protocol("session already ended"));

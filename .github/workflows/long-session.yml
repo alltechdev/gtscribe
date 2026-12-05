@@ -37,7 +37,11 @@ jobs:
           cut -c1-200 final.json
           heard=$(grep -o 'for your country' final.json | wc -l)
           echo "times the clip's last word was heard: $heard"
+          words=$(sed 's/.*"text": "\([^"]*\)".*/\1/' final.json | wc -w)
+          echo "words in the text (the clip 30 times is 660): $words"
+          echo "longest stretch without a partial result: $(grep partial partials.log | sed 's/.*"t": \([0-9.]*\),.*/\1/' | awk 'NR > 1 && $1 - p > g { g = $1 - p; at = p } { p = $1 } END { printf "%.1f s from %.1f s", g, at }')"
           test "$heard" -eq 30
+          test "$words" -ge 650
           # No partial may ever show more than the whole text (a late result
           # of the session before the continuation must stay in its place).
           longest=$(grep partial partials.log | awk '{ if (NF > n) n = NF } END { print n }')

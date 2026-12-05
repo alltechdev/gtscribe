@@ -221,6 +221,31 @@ lost before any result of its own, the session ends with that error.
 recording took 54.5 s of it. How long a recording fits in one is not
 measured.
 
+## Results that stop coming while the connections stay open
+
+Seen once, in the third 330 s run: from 156 s on no result came for 86 s,
+with no error on either connection and the audio still being taken. The
+text of those 86 s was lost (489 of 660 words in the result); the session
+went on only when it continued in a new upstream session at 242 s.
+
+**Handling:** a live session watches how far into the audio its results
+have come. When that has not moved for ten seconds
+(`Options::stalled_after`) while speech, or anything as loud, was written
+for at least half that time, a new upstream session takes over from the
+audio not covered, as after a lost connection. The stalled one is left to
+end by itself, and anything it still delivers is not used (its audio has
+gone to the new one). Quiet audio never counts: nothing is expected to
+come of it. A replacement that shows nothing either is replaced once
+more, and then no more until results come: loud audio that is not speech
+(music) costs two extra sessions, not one every ten seconds.
+
+Tested live through a local proxy that, 5 s into the JFK recording played
+twice (22 s, recording speed), lets nothing more come back through the
+open tunnels (four runs, all the same): the result had all 44 words (one heard differently where
+the new session began), and the longest stretch without a partial result
+was 13 s, the ten seconds and the time the new session needs to catch up
+with ten seconds of audio.
+
 ## Cancel or deadline while a system call holds the session
 
 A cancel or the deadline closes the session's sockets, which ends any read
@@ -244,6 +269,7 @@ session thread held in a slow callback.
 | `read_timeout` | 18 s | Longest silence on a connection (on `/up` after the upload: on both connections) |
 | `trailing_silence` | 0.5 s | Silence sent after the last audio; 0 disables |
 | `leading_silence` | none | Silence sent before the first audio (every later upstream session of a live session gets 0.5 s regardless) |
+| `stalled_after` | 10 s | A live session's upstream session whose results stand still this long while speech is sent is replaced; none disables |
 | `continue_after` | 240 s | Age at which a live session goes on in a new upstream session at the next pause; none disables |
 
 `Capture::attempts` counts the sessions started for one recognition and

@@ -465,6 +465,10 @@ fn live_long_leading_silence_does_not_trigger_a_restart() {
 struct CuttingProxy {
     url: String,
     tunnels: Arc<Mutex<Vec<std::net::TcpStream>>>,
+    /// Tunnels opened before this many had been opened deliver nothing
+    /// more to the client, though they stay open and take what it sends.
+    muted_before: Arc<std::sync::atomic::AtomicUsize>,
+    opened: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl CuttingProxy {
@@ -494,9 +498,14 @@ impl CuttingProxy {
         );
         let tunnels = Arc::new(Mutex::new(Vec::new()));
         let list = tunnels.clone();
+        let muted_before = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (muted, count) = (muted_before.clone(), opened.clone());
         std::thread::spawn(move || {
             for client in listener.incoming().flatten() {
                 let (list, outer_addr) = (list.clone(), outer_addr.clone());
+                let muted = muted.clone();
+                let number = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 std::thread::spawn(move || {
                     let mut client = client;
                     let mut head = Vec::new();
@@ -533,12 +542,37 @@ impl CuttingProxy {
                         let _ = std::io::copy(&mut c2, &mut s2);
                         let _ = s2.shutdown(std::net::Shutdown::Both);
                     });
-                    let _ = std::io::copy(&mut server, &mut client);
+                    let mut buf = [0u8; 16 * 1024];
+                    loop {
+                        match server.read(&mut buf) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) if number < muted.load(std::sync::atomic::Ordering::SeqCst) => {}
+                            Ok(n) => {
+                                if client.write_all(&buf[..n]).is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     let _ = client.shutdown(std::net::Shutdown::Both);
                 });
             }
         });
-        CuttingProxy { url, tunnels }
+        CuttingProxy {
+            url,
+            tunnels,
+            muted_before,
+            opened,
+        }
+    }
+
+    /// Nothing more comes back through the tunnels opened so far; they
+    /// stay open. Later ones work.
+    fn mute(&self) -> usize {
+        let n = self.opened.load(std::sync::atomic::Ordering::SeqCst);
+        self.muted_before
+            .store(n, std::sync::atomic::Ordering::SeqCst);
+        n
     }
 
     /// Close every tunnel open now; later ones work again.
@@ -594,5 +628,54 @@ fn live_session_survives_a_cut_connection() {
     assert!(
         heard + 3 >= expected.len() && heard <= expected.len() + 3,
         "{heard} words: {text}"
+    );
+}
+
+/// Five seconds into a live session nothing comes back any more, though
+/// the connections stay open and take the audio (seen once in a 330 s run:
+/// no result for 86 s, no error). After ten seconds without progress
+/// while the speaker goes on, a new upstream session takes over from the
+/// audio not covered; the text has what was said in between.
+#[test]
+fn live_session_survives_results_that_stop() {
+    if !live() {
+        return;
+    }
+    let proxy = CuttingProxy::start();
+    let mut o = opts();
+    o.proxy = gtscribe_core::Proxy::Url(proxy.url.clone());
+    let partials = Arc::new(Mutex::new(Vec::<(f64, String)>::new()));
+    let p2 = partials.clone();
+    let start = Instant::now();
+    let mut s = StreamingSession::start(o, move |p| {
+        p2.lock()
+            .unwrap()
+            .push((start.elapsed().as_secs_f64(), p.to_owned()))
+    })
+    .unwrap();
+    let twice = [pcm(), pcm()].concat();
+    let begun = Instant::now();
+    for (i, chunk) in twice.chunks(1600).enumerate() {
+        let due = begun + Duration::from_millis(50 * i as u64);
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        if i == 100 {
+            eprintln!("muted {} tunnels at 5.0 s", proxy.mute());
+        }
+        s.write(chunk).unwrap();
+    }
+    let r = s.finish().unwrap();
+    let partials = partials.lock().unwrap();
+    let silent = partials
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].0, w[0].0))
+        .fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a });
+    eprintln!("after results stopped: {:?} in {:?}; longest stretch without a result {:.1} s from {:.1} s", r.text, begun.elapsed(), silent.0, silent.1);
+    let text = r.text.to_lowercase();
+    let heard = text.split_whitespace().count();
+    assert!((40..=48).contains(&heard), "{heard} words: {text}");
+    assert_eq!(text.matches("for your country").count(), 2, "{text}");
+    assert!(
+        silent.0 > 9.0 && silent.0 < 17.0,
+        "taken over ten seconds after the last result, and the new one needs a moment to catch up: {silent:?}"
     );
 }
