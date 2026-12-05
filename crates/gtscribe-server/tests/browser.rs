@@ -236,6 +236,9 @@ fn open_page(tag: &str, high_band: bool) -> Option<(Chrome, DevTools)> {
     std::fs::create_dir_all(&dir).unwrap();
     let wav = dir.join("jfk.wav");
     write_wav(&wav, high_band);
+    if let Ok(out) = Command::new(&chrome_path).arg("--version").output() {
+        eprintln!("browser: {}", String::from_utf8_lossy(&out.stdout).trim());
+    }
     let mut child = Command::new(&chrome_path)
         .args([
             "--headless=new",
