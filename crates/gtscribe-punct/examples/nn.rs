@@ -4,7 +4,8 @@
 //!
 //!   cargo run --release -p gtscribe-punct --example nn -- \
 //!       corpus/sgd:1,corpus/taskmaster:1 corpus/sgd.test.txt,corpus/topical.test.txt \
-//!       [--epochs N] [--hidden N] [--dim N] [--lr X] [--limit N] [--save FILE]
+//!       [--epochs N] [--hidden N] [--dim N] [--vocab-bits N] [--lr X] [--limit N]
+//!       [--checkpoint FILE] [--save FILE] [--load FILE] [--model FILE] [--comma-precision X]
 //!
 //! Each training source is `<prefix>:<weight>`; `<prefix>.train.txt` holds
 //! punctuated lines. For the gap after each word the model sees the state
@@ -189,6 +190,22 @@ struct Trace {
 }
 
 impl Net {
+    /// Every weight and every running squared gradient, for checkpoints.
+    fn parts_mut(&mut self) -> [&mut Vec<f32>; 10] {
+        [
+            &mut self.words,
+            &mut self.suffixes,
+            &mut self.forward.w,
+            &mut self.backward.w,
+            &mut self.out,
+            &mut self.words_g2,
+            &mut self.suffixes_g2,
+            &mut self.forward.g2,
+            &mut self.backward.g2,
+            &mut self.out_g2,
+        ]
+    }
+
     fn new(dim: usize, hidden: usize, rng: &mut Rng) -> Self {
         let mut small = |n: usize| -> Vec<f32> {
             (0..n)
@@ -499,16 +516,99 @@ fn main() {
     whole.print("built-in model, all held-out sets");
 
     let mut net = Net::new(dim, hidden, &mut rng);
+    let loaded = args
+        .iter()
+        .position(|a| a == "--load")
+        .and_then(|i| args.get(i + 1));
+    if let Some(path) = loaded {
+        let bytes = std::fs::read(path).expect("saved weights");
+        let mut floats = bytes
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        for part in [
+            &mut net.words,
+            &mut net.suffixes,
+            &mut net.forward.w,
+            &mut net.backward.w,
+            &mut net.out,
+        ] {
+            for v in part.iter_mut() {
+                *v = floats.next().expect("weights for this shape");
+            }
+        }
+        assert!(floats.next().is_none(), "weights for another shape");
+    }
+    let epochs = if loaded.is_some() { 0 } else { epochs };
     let (mut trace, mut scratch) = (Trace::default(), Scratch::default());
     let started = std::time::Instant::now();
+    // `--checkpoint FILE`: the state of the training is written there every
+    // 50,000 utterances, and a run that finds the file goes on from it.
+    let checkpoint = args
+        .iter()
+        .position(|a| a == "--checkpoint")
+        .and_then(|i| args.get(i + 1))
+        .cloned();
+    let stop_after = flag("--stop-after", 0.0) as usize;
+    let (mut resume_epoch, mut resume_done) = (0usize, 0usize);
+    if let Some(bytes) = checkpoint
+        .as_ref()
+        .and_then(|path| std::fs::read(path).ok())
+    {
+        let number = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) as usize;
+        (resume_epoch, resume_done) = (number(0), number(8));
+        let mut floats = bytes[16..]
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        for part in net.parts_mut() {
+            for v in part.iter_mut() {
+                *v = floats.next().expect("a checkpoint of this shape");
+            }
+        }
+        assert!(floats.next().is_none(), "a checkpoint of another shape");
+        eprintln!(
+            "going on from pass {}, utterance {resume_done}",
+            resume_epoch + 1
+        );
+    }
+    let save_checkpoint = |net: &mut Net, epoch: usize, done: usize| {
+        let Some(path) = &checkpoint else { return };
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&(epoch as u64).to_le_bytes());
+        bytes.extend_from_slice(&(done as u64).to_le_bytes());
+        for part in net.parts_mut() {
+            for v in part.iter() {
+                bytes.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let partial = format!("{path}.part");
+        std::fs::write(&partial, bytes).expect("write the checkpoint");
+        std::fs::rename(&partial, path).expect("put the checkpoint in place");
+    };
     for epoch in 0..epochs {
-        // A different order every pass.
+        // A different order every pass (the same in a run that goes on
+        // from a checkpoint).
         for i in (1..train.len()).rev() {
             train.swap(i, (rng.next() % (i as u64 + 1)) as usize);
         }
+        if epoch < resume_epoch {
+            continue;
+        }
+        let skip = if epoch == resume_epoch {
+            resume_done
+        } else {
+            0
+        };
         let rate = lr / (1.0 + epoch as f32);
         let (mut loss, mut count) = (0.0f64, 0u64);
-        for (i, utterance) in train.iter().enumerate() {
+        for (i, utterance) in train.iter().enumerate().skip(skip) {
+            if (i + 1) % 50_000 == 0 {
+                save_checkpoint(&mut net, epoch, i);
+            }
+            // `--stop-after N` ends the run there without a word, as an
+            // interruption would (to try going on from the checkpoint).
+            if stop_after > 0 && i >= stop_after {
+                return;
+            }
             loss += f64::from(train_one(
                 &mut net,
                 utterance,
@@ -564,5 +664,67 @@ fn main() {
             std::fs::write(path, bytes).expect("save");
             eprintln!("saved {path}");
         }
+        save_checkpoint(&mut net, epoch + 1, 0);
     }
+
+    // The model as it would ship: every weight one byte. The comma
+    // threshold is set on the sources' tuning text for the precision asked
+    // for, then everything is scored on the held-out sets.
+    let Some(path) = args
+        .iter()
+        .position(|a| a == "--model")
+        .and_then(|i| args.get(i + 1))
+    else {
+        return;
+    };
+    let target = flag("--comma-precision", 0.75);
+    let mut tune: Vec<Utterance> = Vec::new();
+    for source in args[0].split(',') {
+        let prefix = source.split_once(':').unwrap().0;
+        let mut dev = common::heldout(&format!("{prefix}.dev.txt"));
+        dev.truncate(3000);
+        tune.extend(dev);
+    }
+    let build = |comma_at: f32| {
+        gtscribe_punct::recurrent::quantize(&gtscribe_punct::recurrent::Floats {
+            dim,
+            hidden,
+            vocab_bits: *VOCAB_BITS.get().unwrap() as u32,
+            suffix_bits: SUFFIXES.trailing_zeros(),
+            words: &net.words,
+            suffixes: &net.suffixes,
+            forward: &net.forward.w,
+            backward: &net.backward.w,
+            out: &net.out,
+            comma_at,
+        })
+    };
+    let mut chosen = 0.5f32;
+    for step in 0..=12 {
+        let comma_at = 0.2 + 0.05 * step as f32;
+        let model = gtscribe_punct::Model::from_bytes(&build(comma_at)).expect("model");
+        let (p, r, _) = common::evaluate(&model, &tune).prf(1);
+        eprintln!(
+            "comma at {comma_at:.2}: precision {:.1} %, recall {:.1} % on the tuning text",
+            100.0 * p,
+            100.0 * r
+        );
+        chosen = comma_at;
+        if p >= target {
+            break;
+        }
+    }
+    let bytes = build(chosen);
+    let model = gtscribe_punct::Model::from_bytes(&bytes).expect("model");
+    let mut whole = Stats::default();
+    for (name, test) in &tests {
+        let s = common::evaluate(&model, test);
+        println!("  {name}: {}", s.summary());
+        whole.add(&s);
+    }
+    whole.print(&format!(
+        "recurrent model as shipped ({} bytes, comma at {chosen:.2}), all held-out sets",
+        bytes.len()
+    ));
+    std::fs::write(path, bytes).expect("write the model");
 }

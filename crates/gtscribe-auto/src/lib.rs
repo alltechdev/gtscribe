@@ -388,7 +388,8 @@ impl LivePunctuator {
         let settled = words.len().saturating_sub(self.hold);
         if settled > self.marks.len() {
             let refs: Vec<&str> = words.iter().map(String::as_str).collect();
-            let predicted = model().predict_timed(&refs, Some(&self.pauses));
+            // Only the marks not yet shown are worked out.
+            let predicted = model().predict_from(&refs, Some(&self.pauses), self.marks.len());
             self.marks
                 .extend_from_slice(&predicted[self.marks.len()..settled]);
         }

@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 
 /// Where predicted marks come from.
 enum Source {
-    Model(Model),
+    Model(Box<Model>),
     /// Punctuated lines, one per utterance, by test set name.
     Files(String),
 }
@@ -258,7 +258,7 @@ fn main() {
                 None => english(),
             };
             println!("model: {} bytes", model.size_bytes());
-            Source::Model(model)
+            Source::Model(Box::new(model))
         }
     };
     let mut all = common::Stats::default();

@@ -18,6 +18,7 @@ pub enum Mark {
 
 mod clauses;
 mod lists;
+pub mod recurrent;
 pub use clauses::embedded_questions;
 pub use lists::list_commas;
 
@@ -291,6 +292,9 @@ impl PauseWeights {
 /// and a decision threshold for each.
 pub struct Model {
     tables: [Table; TABLES],
+    /// When the file holds the recurrent model, it decides and the tables
+    /// are empty.
+    recurrent: Option<recurrent::Recurrent>,
     size: usize,
     pub options: Options,
 }
@@ -319,6 +323,20 @@ const MAX_BEAM: usize = 8;
 impl Model {
     /// Parse a model file produced by the trainer.
     pub fn from_bytes(data: &[u8]) -> Result<Model, &'static str> {
+        if recurrent::Recurrent::is(data) {
+            let empty = || Table {
+                mask: 0,
+                threshold: 0,
+                unit: 1.0,
+                weights: vec![0],
+            };
+            return Ok(Model {
+                tables: [empty(), empty(), empty()],
+                recurrent: Some(recurrent::Recurrent::from_bytes(data)?),
+                size: data.len(),
+                options: Options::default(),
+            });
+        }
         if data.len() < HEAD || &data[..8] != MAGIC {
             return Err("not a gtscribe punctuation model");
         }
@@ -359,6 +377,7 @@ impl Model {
         let tables: [Table; TABLES] = tables.try_into().ok().unwrap();
         Ok(Model {
             tables,
+            recurrent: None,
             size: data.len(),
             options: Options::default(),
         })
@@ -466,10 +485,24 @@ impl Model {
     /// none (noisy audio, or no detector), the words are punctuated from
     /// the text alone, as by [`Model::predict`].
     pub fn predict_timed(&self, words: &[&str], pauses: Option<&[f32]>) -> Vec<Mark> {
+        self.predict_from(words, pauses, 0)
+    }
+
+    /// As [`Model::predict_timed`] for the words from `from` on; the marks
+    /// before it are returned as [`Mark::None`] and may not have been
+    /// worked out at all. For text that grows (partial results), where the
+    /// earlier marks are already known.
+    pub fn predict_from(&self, words: &[&str], pauses: Option<&[f32]>, from: usize) -> Vec<Mark> {
         let pauses = pauses.filter(|p| p.iter().any(|&x| x >= self.options.pause.min));
         let n = words.len();
         if n == 0 {
             return Vec::new();
+        }
+        if let Some(model) = &self.recurrent {
+            let mut marks = model.predict(words, pauses, &self.options, from.min(n));
+            list_commas(words, &mut marks);
+            embedded_questions(words, &mut marks, pauses);
+            return marks;
         }
         let beam = self.options.beam.clamp(1, MAX_BEAM);
         let (b, c) = (&self.tables[BOUNDARY], &self.tables[COMMA]);

@@ -1,6 +1,6 @@
 //! Measure pauses in live speech as a punctuation signal.
 //!
-//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below]
+//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below] [--model FILE]
 //!
 //! Each line: id, the recognizer's words, the silence in seconds after each
 //! word, and the reference mark after each word (`_` none, `,` `.` `?`),
@@ -69,13 +69,19 @@ fn objective(s: &Stats) -> f64 {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `--model FILE` scores another model than the built-in one.
+    let other = args.iter().position(|a| a == "--model").map(|i| {
+        let path = args.remove(i + 1);
+        args.remove(i);
+        Model::from_bytes(&std::fs::read(path).expect("read model")).expect("a punctuation model")
+    });
     let text = std::fs::read_to_string(&args[0]).expect("read clips");
     let clips: Vec<Clip> = text.lines().filter_map(parse).collect();
     let all: Vec<&Clip> = clips.iter().collect();
     let fit: Vec<&Clip> = clips.iter().step_by(2).collect();
     let test: Vec<&Clip> = clips.iter().skip(1).step_by(2).collect();
-    let mut model = english();
+    let mut model = other.unwrap_or_else(english);
     println!(
         "{} clips, {} words",
         clips.len(),
