@@ -239,8 +239,17 @@ differently by the new session, which began at "what your country"
 ("watch your country"). Once `/down` has failed after results began, the
 client stops sending audio into that session at the next piece, so the
 caller's next `write` already goes to the new one. With retries or
-continuation turned off nothing is started again. If the new session is
-lost before any result of its own, the session ends with that error.
+continuation turned off nothing is started again.
+
+If the new session cannot be had either (no network for a moment, as
+while a phone changes from one network to another), the session keeps
+trying, twice a second, for `Options::reconnect_for` (20 s), and keeps the
+audio written meanwhile, up to 30 s of it. After that it ends with the
+error. Tested live through a proxy that cuts both tunnels and lets none
+be opened for four seconds, 5 s into 22 s of speech (three runs, the
+same each time): all 44 words in the result, one heard differently
+where the new session began; eight attempts failed while the network was
+away, and the ninth took over.
 `Options::continue_after` sets the age (`None` turns it off). One-shot
 `recognize` is a single upstream session; at full speed the 330 s
 recording took 54.5 s of it. How long a recording fits in one is not
@@ -296,6 +305,7 @@ session thread held in a slow callback.
 | `read_timeout` | 18 s | Longest silence on a connection (on `/up` after the upload: on both connections) |
 | `trailing_silence` | 0.5 s | Silence sent after the last audio; 0 disables |
 | `leading_silence` | none | Silence sent before the first audio (every later upstream session of a live session gets 0.5 s regardless) |
+| `reconnect_for` | 20 s | How long a live session keeps trying when its connections are lost and none can be opened; zero gives up at once |
 | `stalled_after` | 10 s | A live session's upstream session whose results stand still this long while speech is sent is replaced; none disables |
 | `continue_after` | 240 s | Age at which a live session goes on in a new upstream session at the next pause; none disables |
 

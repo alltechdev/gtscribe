@@ -1944,3 +1944,76 @@ fn segments_of_a_continued_session_keep_their_order() {
     // count the half second of silence it was sent first.
     assert_eq!(times, [(600, 1300), (1400, 5800)]);
 }
+
+// ------------------------------------- no network for a moment, mid-session
+
+/// After the connections are lost, the next upstream sessions cannot be
+/// had either (each is dropped at once, twice over); the one after that
+/// works. The session keeps trying, keeps the audio written meanwhile, and
+/// the working one gets all of it.
+#[test]
+fn live_session_waits_out_a_moment_without_network() {
+    let drops = Arc::new(std::sync::atomic::AtomicUsize::new(4));
+    let back = Act::Flaky(drops.clone(), Box::new(hello()));
+    let (mut o, log) = serve(empty(), first(1, partial_then_lost(), back));
+    o.retries = 1;
+    let data = sample(64_000);
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    let start = Instant::now();
+    for (i, piece) in data.chunks(1600).enumerate() {
+        std::thread::sleep(
+            (start + Duration::from_millis(50 * i as u64))
+                .saturating_duration_since(Instant::now()),
+        );
+        s.write(piece).unwrap();
+    }
+    let sessions = s.upstream_sessions();
+    assert_eq!(s.finish().unwrap().text, "hel hello");
+    assert_eq!(drops.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(sessions >= 3, "{sessions} upstream sessions");
+    let log = log.lock().unwrap();
+    // (Uploads of the sessions that were dropped are empty or cut short.)
+    let replayed = log
+        .ups
+        .iter()
+        .filter(|u| u.len() > 16_000 && u.ends_with(&END_FRAME))
+        .map(|u| upload_pcm(u))
+        .max_by_key(|u| u.len())
+        .unwrap();
+    assert_eq!(replayed.len(), 16_000 + data.len() - 3200);
+    assert!(replayed[16_000..] == data[3200..]);
+}
+
+/// It does not try for ever: after `reconnect_for` the error is returned.
+#[test]
+fn live_session_gives_up_when_the_network_stays_away() {
+    for patience in [Duration::ZERO, Duration::from_millis(300)] {
+        let drops = Arc::new(std::sync::atomic::AtomicUsize::new(10_000));
+        let gone = Act::Flaky(drops, Box::new(hello()));
+        let (mut o, _) = serve(empty(), first(1, partial_then_lost(), gone));
+        o.retries = 1;
+        o.reconnect_for = patience;
+        let mut s = StreamingSession::start(o, |_| {}).unwrap();
+        let start = Instant::now();
+        let mut failed = None;
+        for i in 0..60 {
+            std::thread::sleep(
+                (start + Duration::from_millis(50 * i)).saturating_duration_since(Instant::now()),
+            );
+            if let Err(e) = s.write(&sample(1600)) {
+                failed = Some(e);
+                break;
+            }
+        }
+        let error = match failed {
+            Some(e) => e,
+            None => s.finish().unwrap_err(),
+        };
+        assert!(
+            start.elapsed() < Duration::from_secs(4),
+            "{patience:?}: {:?}",
+            start.elapsed()
+        );
+        eprintln!("{patience:?}: {error} after {:?}", start.elapsed());
+    }
+}

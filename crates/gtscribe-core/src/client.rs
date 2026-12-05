@@ -309,6 +309,12 @@ pub struct Options {
     /// audio not covered. `None` never does this; neither does a session
     /// with retries or continuation off.
     pub stalled_after: Option<Duration>,
+    /// How long a live session whose connections were lost keeps trying to
+    /// go on when a new upstream session cannot be had either (no network
+    /// for a moment, as while a phone changes networks). The audio written
+    /// meanwhile is kept, up to 30 s of it. After that the session ends
+    /// with the error. Zero gives up at the first failure.
+    pub reconnect_for: Duration,
     /// When set, it holds, each time the partial callback runs, how many
     /// words at the start of that partial the service marks as settled
     /// (they rarely change again; the words after them often do). An
@@ -354,6 +360,7 @@ impl Default for Options {
             trailing_silence: Duration::from_millis(500),
             leading_silence: Duration::ZERO,
             stalled_after: Some(STALLED_AFTER),
+            reconnect_for: Duration::from_secs(20),
             settled_words: None,
             audio_micros: None,
             continue_after: Some(Duration::from_secs(240)),
@@ -437,6 +444,8 @@ impl<R: Read> PcmSource for ReaderSource<R> {
 
 struct ChannelSource {
     rx: Receiver<Vec<u8>>,
+    /// Audio to send before anything from the channel.
+    ahead: std::collections::VecDeque<Vec<u8>>,
     pending: Vec<u8>,
     closed: bool,
 }
@@ -447,6 +456,10 @@ impl PcmSource for ChannelSource {
             control.check()?;
             // Drain whatever is already queued without blocking.
             while !self.closed && self.pending.len() < CHUNK_BYTES {
+                if let Some(v) = self.ahead.pop_front() {
+                    self.pending.extend_from_slice(&v);
+                    continue;
+                }
                 match self.rx.try_recv() {
                     Ok(v) => self.pending.extend_from_slice(&v),
                     Err(mpsc::TryRecvError::Empty) => break,
@@ -1159,6 +1172,8 @@ pub struct StreamingSession {
     /// A part that showed no progress was replaced and the new one has
     /// shown none either: not again until one does.
     stalled_twice: bool,
+    /// Since when no upstream session could be had after one was lost.
+    outage_since: Option<Instant>,
 }
 
 /// An earlier part of a continued session.
@@ -1226,6 +1241,10 @@ const CONTINUE_AT_PAUSE: Duration = Duration::from_millis(250);
 const CONTINUE_AT_LONG_PAUSE: Duration = Duration::from_millis(700);
 const LONG_PAUSE_ONLY_FOR: Duration = Duration::from_secs(20);
 
+/// While no upstream session can be had, the next attempt begins this long
+/// after the one before it.
+const BETWEEN_ATTEMPTS: Duration = Duration::from_millis(500);
+
 /// Default of [`Options::stalled_after`].
 const STALLED_AFTER: Duration = Duration::from_secs(10);
 
@@ -1255,7 +1274,14 @@ impl StreamingSession {
             settled: options.settled_words.take(),
             reach: options.audio_micros.take(),
         });
-        let (tx, done, part_reach) = Self::part(&options, &shared, deadline, 0)?;
+        let (tx, done, part_reach) = Self::part(
+            &options,
+            &shared,
+            deadline,
+            0,
+            Default::default(),
+            Duration::ZERO,
+        )?;
         Ok(StreamingSession {
             tx: Some(tx),
             cancel,
@@ -1277,6 +1303,7 @@ impl StreamingSession {
             progress_reach: 0,
             speech_since_progress: 0,
             stalled_twice: false,
+            outage_since: None,
         })
     }
 
@@ -1288,6 +1315,8 @@ impl StreamingSession {
         shared: &std::sync::Arc<Whole>,
         deadline: Option<Instant>,
         index: usize,
+        ahead: std::collections::VecDeque<Vec<u8>>,
+        wait: Duration,
     ) -> Result<Part> {
         use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
         let (tx, rx) = mpsc::sync_channel(QUEUE_CHUNKS);
@@ -1353,8 +1382,14 @@ impl StreamingSession {
         std::thread::Builder::new()
             .name("gtscribe-session".into())
             .spawn(move || {
+                // After a failed attempt the next one waits a moment.
+                let begin = Instant::now() + wait;
+                while Instant::now() < begin && !options.cancel.is_cancelled() {
+                    std::thread::sleep(POLL.min(begin.saturating_duration_since(Instant::now())));
+                }
                 let mut src = ChannelSource {
                     rx,
+                    ahead,
                     pending: Vec::new(),
                     closed: false,
                 };
@@ -1396,6 +1431,8 @@ impl StreamingSession {
             &self.shared,
             self.deadline,
             self.earlier.len() + 1,
+            Default::default(),
+            Duration::ZERO,
         ) else {
             return;
         };
@@ -1446,6 +1483,7 @@ impl StreamingSession {
         if self.part_reach.load(std::sync::atomic::Ordering::SeqCst) != self.progress_reach {
             self.progress();
             self.stalled_twice = false;
+            self.outage_since = None;
             return;
         }
         if self.pauses.speaking() {
@@ -1458,35 +1496,46 @@ impl StreamingSession {
         {
             return;
         }
+        // What the stalled one still delivers is not used, and the
+        // replacement of one that never showed anything gets one try.
+        let stalled = self.earlier.len();
+        let twice = self.progress_reach == 0 && !self.earlier.is_empty();
+        let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.left.push(stalled);
+        drop(state);
+        if self.take_over(Duration::ZERO) {
+            self.stalled_twice = twice;
+        } else {
+            self.shared
+                .state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .left
+                .pop();
+        }
+    }
+
+    /// Hand the session to a new part: what the current one has shown
+    /// stays, and the new one begins with the audio no result has covered.
+    /// False if a new part could not be started.
+    fn take_over(&mut self, wait: Duration) -> bool {
+        self.trim();
+        let ahead = self
+            .unreached
+            .make_contiguous()
+            .chunks(3200)
+            .map(<[u8]>::to_vec)
+            .collect();
         let Ok((tx, done, reach)) = Self::part(
             &self.options,
             &self.shared,
             self.deadline,
             self.earlier.len() + 1,
+            ahead,
+            wait,
         ) else {
-            return;
+            return false;
         };
-        self.shared
-            .state
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .left
-            .push(self.earlier.len());
-        // The replacement of one that never showed anything gets one try.
-        self.stalled_twice = self.progress_reach == 0 && !self.earlier.is_empty();
-        self.take_over(tx, done, reach);
-    }
-
-    /// Hand the session to a new part: what the current one has shown
-    /// stays, and the new one is given the audio no result has covered.
-    /// False if the new part ended at once.
-    fn take_over(
-        &mut self,
-        tx: SyncSender<Vec<u8>>,
-        done: Receiver<Result<Transcript>>,
-        reach: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    ) -> bool {
-        self.trim();
         let offset = {
             let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
             let offset = state.micros_before as f64 / 1e6;
@@ -1504,16 +1553,11 @@ impl StreamingSession {
             result: None,
             offset,
         });
-        for piece in self.unreached.make_contiguous().chunks(3200) {
-            if tx.send(piece.to_vec()).is_err() {
-                return false;
-            }
-        }
         // The old sender is dropped here, which ends that part's audio; its
         // result is not waited for.
         self.tx = Some(tx);
         self.worker = Some(done);
-        self.part_started = Instant::now();
+        self.part_started = Instant::now() + wait;
         self.preconnected = false;
         self.part_reach = reach;
         self.unreached_from = 0;
@@ -1545,27 +1589,36 @@ impl StreamingSession {
     /// The current upstream session was lost after its results had begun
     /// (before that, it is started again by itself). What it had shown
     /// stays; a new one takes over from the audio its results had not yet
-    /// covered. Returns the error if that is not possible.
+    /// covered. A successor that is lost before any result of its own is
+    /// replaced as well, for as long as [`Options::reconnect_for`] allows:
+    /// the network may be away for a moment. Returns the error if the
+    /// session cannot go on.
     fn recover(&mut self, error: Error) -> Result<()> {
         let shown = self.part_reach.load(std::sync::atomic::Ordering::SeqCst) > 0;
+        if shown {
+            self.outage_since = None;
+        }
+        let waiting = !shown
+            && !self.earlier.is_empty()
+            && !matches!(error, Error::Http { .. } | Error::Timeout(_))
+            && self.outage_since.get_or_insert_with(Instant::now).elapsed()
+                < self.options.reconnect_for;
         if self.options.continue_after.is_none()
             || self.options.retries == 0
-            || !shown
+            || !(shown || waiting)
             || matches!(error, Error::Cancelled | Error::Callback)
             || self.cancel.is_cancelled()
             || self.deadline.is_some_and(|d| Instant::now() >= d)
         {
             return Err(error);
         }
-        let Ok((tx, done, reach)) = Self::part(
-            &self.options,
-            &self.shared,
-            self.deadline,
-            self.earlier.len() + 1,
-        ) else {
-            return Err(error);
+        // While the network is away, not more often than twice a second.
+        let wait = if shown {
+            Duration::ZERO
+        } else {
+            BETWEEN_ATTEMPTS.saturating_sub(self.part_started.elapsed())
         };
-        if !self.take_over(tx, done, reach) {
+        if !self.take_over(wait) {
             return Err(error);
         }
         Ok(())

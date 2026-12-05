@@ -469,6 +469,8 @@ struct CuttingProxy {
     /// more to the client, though they stay open and take what it sends.
     muted_before: Arc<std::sync::atomic::AtomicUsize>,
     opened: Arc<std::sync::atomic::AtomicUsize>,
+    /// No tunnel can be opened before this moment.
+    away_until: Arc<Mutex<Option<Instant>>>,
 }
 
 impl CuttingProxy {
@@ -501,10 +503,19 @@ impl CuttingProxy {
         let muted_before = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let (muted, count) = (muted_before.clone(), opened.clone());
+        let away_until = Arc::new(Mutex::new(None::<Instant>));
+        let away = away_until.clone();
         std::thread::spawn(move || {
             for client in listener.incoming().flatten() {
                 let (list, outer_addr) = (list.clone(), outer_addr.clone());
                 let muted = muted.clone();
+                if away
+                    .lock()
+                    .unwrap()
+                    .is_some_and(|until| Instant::now() < until)
+                {
+                    continue; // closed at once: no network
+                }
                 let number = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 std::thread::spawn(move || {
                     let mut client = client;
@@ -563,6 +574,7 @@ impl CuttingProxy {
             tunnels,
             muted_before,
             opened,
+            away_until,
         }
     }
 
@@ -573,6 +585,12 @@ impl CuttingProxy {
         self.muted_before
             .store(n, std::sync::atomic::Ordering::SeqCst);
         n
+    }
+
+    /// Close every tunnel and let none be opened for this long.
+    fn away_for(&self, time: Duration) -> usize {
+        *self.away_until.lock().unwrap() = Some(Instant::now() + time);
+        self.cut()
     }
 
     /// Close every tunnel open now; later ones work again.
@@ -677,5 +695,48 @@ fn live_session_survives_results_that_stop() {
     assert!(
         silent.0 > 9.0 && silent.0 < 17.0,
         "taken over ten seconds after the last result, and the new one needs a moment to catch up: {silent:?}"
+    );
+}
+
+/// The network is gone for four seconds in the middle of a live session
+/// (as while a phone changes networks): connections cut, none to be had.
+/// The session keeps the audio, keeps trying, and goes on when the
+/// network is back; the text has what was said meanwhile.
+#[test]
+fn live_session_survives_four_seconds_without_network() {
+    if !live() {
+        return;
+    }
+    let proxy = CuttingProxy::start();
+    let mut o = opts();
+    o.proxy = gtscribe_core::Proxy::Url(proxy.url.clone());
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    let twice = [pcm(), pcm()].concat();
+    let begun = Instant::now();
+    for (i, chunk) in twice.chunks(1600).enumerate() {
+        let due = begun + Duration::from_millis(50 * i as u64);
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        if i == 100 {
+            eprintln!(
+                "network away for 4 s at 5.0 s ({} tunnels cut)",
+                proxy.away_for(Duration::from_secs(4))
+            );
+        }
+        s.write(chunk).unwrap();
+    }
+    let sessions = s.upstream_sessions();
+    let r = s.finish().unwrap();
+    eprintln!(
+        "after 4 s without network: {sessions} upstream sessions, {:?} in {:?}",
+        r.text,
+        begun.elapsed()
+    );
+    let text = r.text.to_lowercase();
+    let heard = text.split_whitespace().count();
+    assert!((40..=48).contains(&heard), "{heard} words: {text}");
+    assert_eq!(text.matches("for your country").count(), 2, "{text}");
+    assert!(
+        sessions >= 3,
+        "at least one attempt failed while the network was away"
     );
 }
