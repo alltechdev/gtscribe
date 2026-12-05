@@ -5,7 +5,7 @@
 //!   cargo run --release -p gtscribe-punct --example nn -- \
 //!       corpus/sgd:1,corpus/taskmaster:1 corpus/sgd.test.txt,corpus/topical.test.txt \
 //!       [--epochs N] [--hidden N] [--dim N] [--vocab-bits N] [--lr X] [--limit N]
-//!       [--cut P] [--checkpoint FILE] [--save FILE] [--load FILE] [--model FILE]
+//!       [--cut P] [--checkpoint FILE] [--finish] [--save FILE] [--load FILE] [--model FILE]
 //!       [--comma-precision X]
 //!
 //! Each training source is `<prefix>:<weight>`; `<prefix>.train.txt` holds
@@ -71,6 +71,25 @@ struct Step {
     out: Vec<f32>,
 }
 
+/// A dot product in eight strands, which the compiler turns into vector
+/// instructions (a plain sum has to be added up in order, and is not).
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let mut lanes = [0.0f32; 8];
+    let (a8, b8) = (a.chunks_exact(8), b.chunks_exact(8));
+    let tail: f32 = a8
+        .remainder()
+        .iter()
+        .zip(b8.remainder())
+        .map(|(x, y)| x * y)
+        .sum();
+    for (x, y) in a8.zip(b8) {
+        for k in 0..8 {
+            lanes[k] += x[k] * y[k];
+        }
+    }
+    lanes.iter().sum::<f32>() + tail
+}
+
 fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
 }
@@ -110,22 +129,11 @@ impl Gru {
         for i in 0..h {
             for (gate, out) in [(0, &mut s.z), (1, &mut s.r)] {
                 let row = self.row(gate, i);
-                let mut sum = row[d + h];
-                sum += row[..d].iter().zip(x).map(|(a, b)| a * b).sum::<f32>();
-                sum += row[d..d + h]
-                    .iter()
-                    .zip(prev)
-                    .map(|(a, b)| a * b)
-                    .sum::<f32>();
-                out[i] = sigmoid(sum);
+                out[i] = sigmoid(row[d + h] + dot(&row[..d], x) + dot(&row[d..d + h], prev));
             }
             let row = self.row(2, i);
-            let from_x = row[d + h] + row[..d].iter().zip(x).map(|(a, b)| a * b).sum::<f32>();
-            s.a[i] = row[d..d + h]
-                .iter()
-                .zip(prev)
-                .map(|(a, b)| a * b)
-                .sum::<f32>();
+            let from_x = row[d + h] + dot(&row[..d], x);
+            s.a[i] = dot(&row[d..d + h], prev);
             s.n[i] = (from_x + s.r[i] * s.a[i]).tanh();
             s.out[i] = (1.0 - s.z[i]) * s.n[i] + s.z[i] * prev[i];
         }
@@ -265,17 +273,7 @@ impl Net {
             let mut logits = [0.0f32; 4];
             for (k, logit) in logits.iter_mut().enumerate() {
                 let row = &self.out[k * width..(k + 1) * width];
-                *logit = row[2 * h]
-                    + row[..h]
-                        .iter()
-                        .zip(&t.fwd[i].out)
-                        .map(|(a, b)| a * b)
-                        .sum::<f32>()
-                    + row[h..2 * h]
-                        .iter()
-                        .zip(after)
-                        .map(|(a, b)| a * b)
-                        .sum::<f32>();
+                *logit = row[2 * h] + dot(&row[..h], &t.fwd[i].out) + dot(&row[h..2 * h], after);
             }
             let top = logits.iter().cloned().fold(f32::MIN, f32::max);
             let mut p = logits.map(|l| (l - top).exp());
@@ -286,13 +284,14 @@ impl Net {
     }
 }
 
+/// One step per weight, scaled by how much that weight has moved before.
+/// (No branch on a zero gradient: it changes nothing, and without the
+/// branch the loop runs as vector instructions.)
 fn adagrad(w: &mut [f32], g2: &mut [f32], grad: &[f32], lr: f32) {
     for ((w, g2), g) in w.iter_mut().zip(g2.iter_mut()).zip(grad) {
-        if *g != 0.0 {
-            let g = g.clamp(-5.0, 5.0);
-            *g2 += g * g;
-            *w -= lr * g / g2.sqrt();
-        }
+        let g = g.clamp(-5.0, 5.0);
+        *g2 += g * g;
+        *w -= lr * g / g2.sqrt();
     }
 }
 
@@ -544,7 +543,14 @@ fn main() {
         }
         assert!(floats.next().is_none(), "weights for another shape");
     }
-    let epochs = if loaded.is_some() { 0 } else { epochs };
+    // `--finish`: no more training; write the model from the checkpoint
+    // as it stands.
+    let finish = args.iter().any(|a| a == "--finish");
+    let epochs = if loaded.is_some() || finish {
+        0
+    } else {
+        epochs
+    };
     let (mut trace, mut scratch) = (Trace::default(), Scratch::default());
     let started = std::time::Instant::now();
     // `--checkpoint FILE`: the state of the training is written there every

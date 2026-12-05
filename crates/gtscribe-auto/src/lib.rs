@@ -290,7 +290,19 @@ pub struct LivePunctuator {
     /// seconds of audio, and how long it is.
     ahead: std::collections::VecDeque<(f64, f32)>,
     hold: usize,
+    /// The beginning of a long dictation, up to a sentence end well behind
+    /// the newest words, is not gone through again for every partial
+    /// result: the recognizer's text for it exactly as it came, how it is
+    /// shown, and the pause after each of its words. `words`, `marks` and
+    /// `pauses` are then those of the rest only.
+    frozen_raw: String,
+    frozen_text: String,
+    frozen_pauses: Vec<f32>,
 }
+
+/// Words at the end that are always gone through again; a sentence end
+/// further back than this can close the part that is left alone.
+const LIVE_OPEN_WORDS: usize = 48;
 
 impl Default for LivePunctuator {
     fn default() -> Self {
@@ -312,6 +324,9 @@ impl LivePunctuator {
             pauses: Vec::new(),
             ahead: std::collections::VecDeque::new(),
             hold: hold.max(1),
+            frozen_raw: String::new(),
+            frozen_text: String::new(),
+            frozen_pauses: Vec::new(),
         }
     }
 
@@ -363,14 +378,91 @@ impl LivePunctuator {
         self.show(raw)
     }
 
-    fn show(&mut self, raw: &str) -> String {
+    /// The part of `raw` after what is left alone, if `raw` still begins
+    /// with exactly that.
+    fn open_part<'a>(&self, raw: &'a str) -> Option<&'a str> {
+        if self.frozen_raw.is_empty() {
+            return Some(raw);
+        }
+        let rest = raw.strip_prefix(self.frozen_raw.as_str())?;
+        rest.starts_with(char::is_whitespace)
+            .then(|| rest.trim_start())
+    }
+
+    /// Go back to treating the whole text as open: the recognizer changed
+    /// something in the part that was left alone, or the text is final.
+    fn thaw(&mut self) {
+        if self.frozen_raw.is_empty() {
+            return;
+        }
+        let mut words: Vec<String> = self
+            .frozen_raw
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
+        words.append(&mut self.words);
+        self.words = words;
+        let mut pauses = std::mem::take(&mut self.frozen_pauses);
+        pauses.append(&mut self.pauses);
+        self.pauses = pauses;
+        // Decided again from the start.
+        self.marks.clear();
+        self.frozen_raw.clear();
+        self.frozen_text.clear();
+    }
+
+    fn show(&mut self, whole: &str) -> String {
+        let raw = match self.open_part(whole) {
+            Some(rest) => rest,
+            None => {
+                self.thaw();
+                whole
+            }
+        };
+        let open = self.show_open(raw);
+        let all = self.after_frozen(&open);
+        // Leave alone what lies before a sentence end well behind the
+        // newest words: a long dictation then costs no more per partial
+        // result than a short one.
+        if self.words.len() > LIVE_OPEN_WORDS + 16 && !self.marks.is_empty() {
+            use gtscribe_punct::Mark;
+            let limit = (self.words.len() - LIVE_OPEN_WORDS).min(self.marks.len());
+            let end = (0..limit)
+                .rev()
+                .find(|&j| matches!(self.marks[j], Mark::Period | Mark::Question));
+            let shown: Vec<&str> = open.split_whitespace().collect();
+            let last = end.and_then(|j| raw.split_whitespace().nth(j));
+            // (Only if the text shown has that sentence end: when the marks
+            // disturbed the words it is shown without them.)
+            let closed = end
+                .is_some_and(|j| shown.len() == self.words.len() && shown[j].ends_with(['.', '?']));
+            if let (Some(j), Some(last), true) = (end, last, closed) {
+                // Where that word ends in the whole text.
+                let upto = last.as_ptr() as usize + last.len() - whole.as_ptr() as usize;
+                self.frozen_raw = whole[..upto].to_owned();
+                if !self.frozen_text.is_empty() {
+                    self.frozen_text.push(' ');
+                }
+                self.frozen_text.push_str(&shown[..=j].join(" "));
+                self.frozen_pauses.extend(self.pauses.drain(..=j));
+                self.words.drain(..=j);
+                self.marks.drain(..=j);
+            }
+        }
+        all
+    }
+
+    /// The text to show for `raw`, the part that is not left alone.
+    fn show_open(&mut self, raw: &str) -> String {
         use gtscribe_punct::Mark;
-        let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
+        // Only capitalized: for text that is left alone, and if the marks
+        // should ever disturb the words.
+        let plain = || gtscribe_text::format(raw, gtscribe_text::Format::default());
         if left_alone(raw) {
             self.words.clear();
             self.marks.clear();
             self.pauses.clear();
-            return plain;
+            return plain();
         }
         let words: Vec<String> = raw.split_whitespace().map(str::to_lowercase).collect();
         // The mark after word i depends on the word after it, so it is kept
@@ -414,7 +506,17 @@ impl LivePunctuator {
         if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
             formatted
         } else {
-            plain
+            plain()
+        }
+    }
+
+    fn after_frozen(&self, open: &str) -> String {
+        if self.frozen_text.is_empty() {
+            open.to_owned()
+        } else if open.is_empty() {
+            self.frozen_text.clone()
+        } else {
+            format!("{} {open}", self.frozen_text)
         }
     }
 
@@ -430,6 +532,7 @@ impl LivePunctuator {
             self.pause(seconds);
         }
         self.ahead.clear();
+        self.thaw();
         let same = self
             .words
             .iter()
@@ -866,5 +969,128 @@ mod tests {
             super::fix_capitals("Buffalo Place sponsors it. The Free one."),
             "Buffalo Place sponsors it. The free one."
         );
+    }
+    /// A long dictation, a few words more with every partial result.
+    fn long_dictation() -> Vec<String> {
+        let sentences = [
+            "what time is it",
+            "i think we should leave now",
+            "the weather was fine when we set out this morning",
+            "do you want me to bring anything",
+            "she said that the meeting had been moved to friday",
+            "can you tell me where the station is",
+        ];
+        (0..40)
+            .flat_map(|i| {
+                sentences[i % sentences.len()]
+                    .split(' ')
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    fn marks_of(text: &str) -> Vec<(String, char)> {
+        text.split_whitespace()
+            .map(|w| {
+                let mark = w
+                    .chars()
+                    .last()
+                    .filter(|c| matches!(c, '.' | '?' | ','))
+                    .unwrap_or(' ');
+                (w.trim_end_matches(['.', '?', ',']).to_lowercase(), mark)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_beginning_of_a_long_dictation_is_left_alone_and_nothing_changes_for_the_reader() {
+        let words = long_dictation();
+        let mut live = LivePunctuator::new();
+        let mut previous: Vec<(String, char)> = Vec::new();
+        let mut raw = String::new();
+        for (i, word) in words.iter().enumerate() {
+            if i > 0 {
+                raw.push(' ');
+            }
+            raw.push_str(word);
+            let shown = live.partial(&raw);
+            assert_eq!(word_signature(&shown), word_signature(&raw), "at {i}");
+            let now = marks_of(&shown);
+            // No mark shown before is taken back, and no word loses its place.
+            for (k, (w, mark)) in previous
+                .iter()
+                .enumerate()
+                .take(previous.len().saturating_sub(1))
+            {
+                assert_eq!(&now[k].0, w);
+                if *mark != ' ' {
+                    assert_eq!(
+                        now[k].1, *mark,
+                        "mark after word {k} at partial {i}: {shown}"
+                    );
+                }
+            }
+            previous = now;
+        }
+        // Most of it is no longer gone through, up to a sentence end.
+        let frozen = live.frozen_raw.split_whitespace().count();
+        assert!(
+            frozen > words.len() - 120 && frozen < words.len() - 40,
+            "{frozen} of {}",
+            words.len()
+        );
+        assert!(live.frozen_text.ends_with(['.', '?']));
+        assert_eq!(live.frozen_pauses.len(), frozen);
+        assert_eq!(live.words.len(), words.len() - frozen);
+        // The final text is all of it.
+        let last = live.finish(&raw);
+        assert_eq!(word_signature(&last), word_signature(&raw));
+        assert!(last.ends_with('.') || last.ends_with('?'));
+        assert!(live.frozen_raw.is_empty() && live.words.is_empty());
+    }
+
+    #[test]
+    fn a_change_in_the_part_left_alone_is_followed() {
+        let words = long_dictation();
+        let mut live = LivePunctuator::new();
+        let mut raw = String::new();
+        for word in &words[..150] {
+            if !raw.is_empty() {
+                raw.push(' ');
+            }
+            raw.push_str(word);
+            live.partial(&raw);
+        }
+        assert!(!live.frozen_raw.is_empty());
+        // The recognizer changes its mind about the third word.
+        let changed = raw.replacen("is it", "was it", 1);
+        let shown = live.partial(&changed);
+        assert_eq!(word_signature(&shown), word_signature(&changed));
+        assert!(shown.to_lowercase().starts_with("what time was it"));
+        // And a new utterance starts from nothing.
+        let fresh = live.partial("hello there");
+        assert_eq!(word_signature(&fresh), word_signature("hello there"));
+    }
+
+    #[test]
+    fn pauses_survive_the_part_left_alone() {
+        let words = long_dictation();
+        let mut live = LivePunctuator::new();
+        let mut raw = String::new();
+        for (i, word) in words[..150].iter().enumerate() {
+            if !raw.is_empty() {
+                raw.push(' ');
+            }
+            raw.push_str(word);
+            live.partial(&raw);
+            // A long pause after the tenth word.
+            if i == 9 {
+                live.pause(2.0);
+            }
+        }
+        assert!(live.frozen_pauses.len() > 10);
+        assert_eq!(live.frozen_pauses[9], 2.0);
+        assert_eq!(live.frozen_pauses.iter().filter(|p| **p > 0.0).count(), 1);
     }
 }

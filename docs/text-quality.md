@@ -397,6 +397,20 @@ three, five or six words was also measured with the previous model
 gave more such disagreements (13 % with two), more words gave more
 retractions on long dictation and no better marks.
 
+**Long dictation.** Going through the whole text for every partial result
+made each one cost more as the dictation grew: 1.6 ms at 500 words, 4.6 ms
+at 1,000, 9.9 ms at 2,000, 19.7 ms at 4,000 and 66 ms at 8,000 (`cargo run --release -p
+gtscribe-auto --example long`, on a machine busy with other work), several
+times a second. `LivePunctuator` now leaves the beginning alone, up to a
+sentence end at least 48 words behind the newest word: that part is shown
+as it was and only compared, byte for byte, with what the recognizer sends.
+The cost no longer grows: 0.4 to 1.1 ms at every length up to the 8,000
+words tried, on the same busy machine: the 4,000 partial results of that
+run took 2.6 s in all, against 158 s. If the recognizer changes
+anything in the part left alone, everything is gone through again; the
+final text always is. Nothing changes for the reader: no mark is taken
+back in the simulated sequences, the same as before.
+
 A number written as `3,000`, `3.50` or `6:00` is not punctuation: before
 this was handled, such a transcript counted as already punctuated and was
 only capitalized, and it caused all the remaining retractions (10 and 53 in

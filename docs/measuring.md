@@ -104,6 +104,11 @@ adb logcat -s gtscribe      # "Self-test PASSED in ... ms" or FAILED
 checks a phone without speaking, and Start/Stop in the app checks its
 microphone.
 
+Short of running there, `scripts/typecheck-targets.sh` at least shows that
+everything, tests included, still compiles for every installed Rust target
+(Windows, the three Android ones) on a machine with no C compiler for
+them; `scripts/ci-local.sh` runs it.
+
 ## Punctuation and grammar
 
 ```bash

@@ -266,6 +266,7 @@ ended with HTTP 500 on `/up`. A user would have lost everything they said.
 | [x] | Recordings of 130 s and 199 s at full speed: complete (26 s and 69 s). Before the fix every recognition that needed more than 18 s failed: the answer on `/up` comes only when the service has worked through the audio. The wait now goes on while `/down` delivers | E `answer_on_up_may_take_longer_than_the_read_timeout_while_results_arrive`, `silence_on_both_connections_still_times_out`; CLI `transcribe` on EdAcc C34A-03312 and C25A-00888 |
 | [x] | The service ends a session 300 s after it began, with no result (seen from the development machine twice, 299.9 s, and from a GitHub runner on a direct connection, 299.5 s; `long-session` workflow run 47478208415). A live session now goes on in a new upstream session at a pause once it is 240 s old (a pause of 0.7 s for the first 20 s, then any of 0.25 s; 45 s later without one): one growing text for the caller, counts and segment times carried on, every byte of audio in exactly one upstream session. Live, 330 s at recording speed (the JFK clip 30 times): run 1 crossed 300 s and then lost its second upstream session to a reset at about 312 s (and a late result of the first had shown the text twice for one partial: fixed); run 2 finished, exit 0, 658 of 660 words, no partial longer than the text. The two missing words were the first two of the new session, which began in mid-phrase (next row). Run 3: exit 0 but 489 words: its first upstream session stopped giving results at 156 s without any error (the row after next). On a GitHub runner (`long-session` run 47556749240, with silence in front of the new session): exit 0, the clip's last words 30 times, no partial longer than the text; and with `--no-continue` the service's limit again, 299.5 s. Run 4 on the development machine, with all of the above: exit 0, 660 of 660 words ("watch" for "what" twice), no partial longer than the text, never more than 2.2 s without a partial result, 5.7 MB peak memory and 1.8 s of CPU time for the 330 s | E `long_live_session_continues_in_a_new_upstream_session`, `continued_session_counts_from_its_beginning`, `continuation_can_be_turned_off` |
 | [x] | A session that begins in mid-speech leaves out its first words (JFK clip from seven points near its end, at recording speed: words lost from five of them, up to nine); with 0.5 s of silence in front none are lost (three of the points run). Not general: 120 LibriSpeech utterances with the first 40 % cut away gave 1289 words without and 1288 with the silence; whole utterances at full speed 6.10 % word errors without, 6.05 % with (300 clips). Every upstream session after the first gets that silence; `Options::leading_silence` and `--leading-silence` give it to the first. Positions and times do not count it | E `leading_silence_goes_in_front_and_is_not_counted`; CLI `transcribe --paced` on cut recordings |
+| [x] | Twenty minutes live at recording speed with punctuation (the JFK clip 110 times): exit 0, 2,420 of 2,420 words, five upstream sessions, never more than 2.2 s without a partial result, 9.2 MB peak, 1.3 % of one core | CLI `transcribe --paced --text-mode auto --stats` |
 | [x] | Continuation through the relay, live: a WebSocket session of 33 s with the upstream made to continue after 6 s: all 66 words, 72 partial records whose positions never go back and reach the end, settled-word count carried on | relay `live_relay_session_continues_in_new_upstream_sessions` |
 | [x] | Continuation with automatic punctuation and segment times, live: 66 s at recording speed with `--continue-after 20 --text-mode auto --details`: two continuations (at 22 s and 44 s, both between repetitions), all words, no mark taken back in 141 partial results, punctuation at the two joins no different from the other repetitions. The last segment before each join ended 0.3 s after the next began (the service counts the silence sent after the audio): an earlier part's times are now kept within its stretch of audio (run again: 3 upstream sessions by `--stats`, 132 of 132 words, 15 segments in order) | CLI `transcribe --paced --continue-after`; E `segments_of_a_continued_session_keep_their_order` |
 | [x] | No network for a moment in the middle of a live session: the session keeps trying twice a second for 20 s (`reconnect_for`) and keeps the audio; the upstream session that works again gets all of it. Live through a proxy that cuts both tunnels and lets none be opened for 4 s, 5 s into 22 s of speech: all 44 words, three runs | E `live_session_waits_out_a_moment_without_network`, `live_session_gives_up_when_the_network_stays_away`; L `live_session_survives_four_seconds_without_network` |
@@ -520,6 +521,14 @@ Must run on low-end phones and old desktops, so it is tiered:
       (`docs/text-quality.md`). Used by the relay (`--punctuate`) and the
       CLI (`--text-mode auto`); relay test
       `punctuated_partials_settle_instead_of_flickering`
+- [x] Long dictation: punctuating a partial result cost more the longer
+      the text (1.6 ms at 500 words, 19.7 ms at 4,000). The beginning, up
+      to a sentence end 48 words behind the newest, is now left alone:
+      0.4 to 1.1 ms at every length up to 8,000 words, and no mark taken
+      back in the simulated sequences, as before. Unit tests
+      (`the_beginning_of_a_long_dictation_is_left_alone_and_nothing_changes_for_the_reader`,
+      `a_change_in_the_part_left_alone_is_followed`,
+      `pauses_survive_the_part_left_alone`); `examples/long.rs` measures it
 - [x] Settling punctuation for partials in the C (`gts_live_new`,
       `gts_live_partial`, `gts_live_finish`, `gts_live_free`) and Java
       (`Gtscribe.LivePunctuation`) interfaces; the Android sample app uses
@@ -913,6 +922,9 @@ so the web path is a relay built from the same core.
       in (offline tests, lints, C header and builds, live core with the
       two proxy tests, live relay, live Chrome 5 of 5, live CLI, live C),
       and the C and Java live tests passed against the newest libraries.
+      The whole workspace with its tests type-checks for Windows and
+      Android there as well (`scripts/typecheck-targets.sh`, part of the
+      local run): it compiles; nothing is run.
       Again in full on the tree with the outage handling and the browser
       clients' reconnection (live core with the three proxy tests, live
       Chrome 6 of 6, Java live)

@@ -2017,3 +2017,52 @@ fn live_session_gives_up_when_the_network_stays_away() {
         eprintln!("{patience:?}: {error} after {:?}", start.elapsed());
     }
 }
+
+/// A service whose results carry no positions is not taken for stalled as
+/// long as results keep coming: it is their arrival that counts.
+#[test]
+fn results_without_positions_still_count_as_progress() {
+    let chunk = |payload: Vec<u8>| -> Vec<u8> {
+        let mut out = format!("{:x}\r\n", payload.len()).into_bytes();
+        out.extend(payload);
+        out.extend(b"\r\n");
+        out
+    };
+    let partial = |text: &str| {
+        frame(&blob(
+            1_253_625,
+            &blob(1, &blob(4, &blob(1, &blob(1, text.as_bytes())))),
+        ))
+        .unwrap()
+    };
+    let mut pieces = vec![(
+        0u64,
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec(),
+    )];
+    for text in [
+        "one",
+        "one two",
+        "one two three",
+        "one two three four",
+        "one two three four five",
+    ] {
+        pieces.push((250, chunk(partial(text))));
+    }
+    let mut end = chunk(fin("one two three four five"));
+    end.extend(b"0\r\n\r\n");
+    pieces.push((250, end));
+    let (mut o, log) = serve(empty(), Act::Timed(pieces));
+    o.retries = 1;
+    o.stalled_after = Some(Duration::from_millis(400));
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    let start = Instant::now();
+    for i in 0..14 {
+        std::thread::sleep(
+            (start + Duration::from_millis(100 * i)).saturating_duration_since(Instant::now()),
+        );
+        s.write(&loud(1600)).unwrap();
+    }
+    assert_eq!(s.upstream_sessions(), 1);
+    assert_eq!(s.finish().unwrap().text, "one two three four five");
+    assert_eq!(attempts(&log, 1), 1);
+}

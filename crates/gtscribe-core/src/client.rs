@@ -1167,7 +1167,9 @@ pub struct StreamingSession {
     /// When the current part's results last came further into the audio,
     /// how far that was, and how much speech has been written since.
     progress_at: Instant,
-    progress_reach: u64,
+    progress_results: u64,
+    /// The count when the part now running began.
+    results_at_start: u64,
     speech_since_progress: u64,
     /// A part that showed no progress was replaced and the new one has
     /// shown none either: not again until one does.
@@ -1192,6 +1194,9 @@ struct Whole {
     state: std::sync::Mutex<Parts>,
     settled: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     reach: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    /// Partial results delivered by the part now running, ever counted up:
+    /// while it moves, that part is alive.
+    results: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Default)]
@@ -1273,6 +1278,7 @@ impl StreamingSession {
             state: std::sync::Mutex::new(Parts::default()),
             settled: options.settled_words.take(),
             reach: options.audio_micros.take(),
+            results: std::sync::atomic::AtomicU64::new(0),
         });
         let (tx, done, part_reach) = Self::part(
             &options,
@@ -1300,7 +1306,8 @@ impl StreamingSession {
             unreached: std::collections::VecDeque::new(),
             unreached_from: 0,
             progress_at: Instant::now(),
-            progress_reach: 0,
+            progress_results: 0,
+            results_at_start: 0,
             speech_since_progress: 0,
             stalled_twice: false,
             outage_since: None,
@@ -1344,6 +1351,9 @@ impl StreamingSession {
                     return;
                 }
                 let superseded = state.texts.len() > index;
+                if !superseded {
+                    shared.results.fetch_add(1, Ordering::SeqCst);
+                }
                 if superseded {
                     state.texts[index] = partial.to_owned();
                 } else {
@@ -1461,11 +1471,15 @@ impl StreamingSession {
         self.unreached.clear();
         self.unreached_from = 0;
         self.progress();
+        self.results_at_start = self.progress_results;
     }
 
     fn progress(&mut self) {
         self.progress_at = Instant::now();
-        self.progress_reach = self.part_reach.load(std::sync::atomic::Ordering::SeqCst);
+        self.progress_results = self
+            .shared
+            .results
+            .load(std::sync::atomic::Ordering::SeqCst);
         self.speech_since_progress = 0;
     }
 
@@ -1480,7 +1494,12 @@ impl StreamingSession {
         if self.options.continue_after.is_none() || self.options.retries == 0 {
             return;
         }
-        if self.part_reach.load(std::sync::atomic::Ordering::SeqCst) != self.progress_reach {
+        if self
+            .shared
+            .results
+            .load(std::sync::atomic::Ordering::SeqCst)
+            != self.progress_results
+        {
             self.progress();
             self.stalled_twice = false;
             self.outage_since = None;
@@ -1499,7 +1518,7 @@ impl StreamingSession {
         // What the stalled one still delivers is not used, and the
         // replacement of one that never showed anything gets one try.
         let stalled = self.earlier.len();
-        let twice = self.progress_reach == 0 && !self.earlier.is_empty();
+        let twice = self.progress_results == self.results_at_start && !self.earlier.is_empty();
         let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
         state.left.push(stalled);
         drop(state);
@@ -1562,6 +1581,7 @@ impl StreamingSession {
         self.part_reach = reach;
         self.unreached_from = 0;
         self.progress();
+        self.results_at_start = self.progress_results;
         true
     }
 

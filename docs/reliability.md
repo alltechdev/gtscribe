@@ -187,6 +187,11 @@ partial results. A GitHub runner's (`long-session` run 47556749240) had
 the clip's last words 30 times. The runs before it are how the rest of
 this page came about.
 
+Twenty minutes the same way (the clip 110 times, with punctuation of
+every partial result): exit 0, 2,420 of 2,420 words (five times "watch"
+for "what"), five upstream sessions, never more than 2.2 s between partial
+results, 9.2 MB at its peak.
+
 **What a new session does with a beginning in mid-speech.** The first
 330 s run that passed (30 repetitions of the JFK clip, real time, exit 0,
 no partial result ever longer than the text) had 658 of 660 words: the

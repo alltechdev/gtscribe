@@ -125,6 +125,7 @@ including the command-line program itself):
 | 11 s clip in real time | 4.8 MB | 30 ms (0.3 % of one core) | 3 |
 | 11 s clip at full speed, with punctuation and grammar | 7.0 MB | 10 ms | 3 |
 | 330 s live session (continues once in a new upstream session; keeps the audio not yet recognized) | 5.7 MB | 1.76 s (0.5 % of one core) | 3 |
+| 20 minute live session with punctuation of every partial result (2,420 words, five upstream sessions) | 9.2 MB | 15.8 s (1.3 % of one core) | 3 |
 
 The same on ARM64 Linux (GitHub `ubuntu-24.04-arm`, Neoverse N2, run
 47442226527):
@@ -155,3 +156,8 @@ A live session that goes on in a new upstream session (near the service's
 five-minute limit, or after a lost or stalled one) has both for a moment:
 the old one's threads end when its last result is in, or at its read
 timeout if it never comes. The thread budget is for the time between.
+
+Memory grows slowly with the length of a dictation: with punctuation of
+every partial result, 7.4 MB after one minute and 9.2 MB after twenty.
+Longer than that has not been measured; the 10 MB budget is met for the
+lengths that were.

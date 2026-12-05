@@ -21,6 +21,14 @@ if cargo clippy --version >/dev/null 2>&1; then
   fi
 fi
 
+# Does it still compile for the other platforms? Only where their Rust
+# targets are installed, and only on the development machine: CI builds
+# and runs them for real.
+if [ -z "${CI:-}" ] && [ "$(rustup target list --installed 2>/dev/null | wc -l)" -gt 1 ]; then
+  step "other platforms compile (type-check only)"
+  scripts/typecheck-targets.sh
+fi
+
 step "release build"
 cargo build --release --workspace --quiet
 
