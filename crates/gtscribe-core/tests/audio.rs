@@ -137,7 +137,8 @@ fn telephone_encodings() {
 
 #[test]
 fn other_rates_become_16k() {
-    for rate in [8_000u32, 11_025, 22_050, 44_100, 48_000, 96_000] {
+    // 44,056 and 47,999 Hz have no short cycle of filter positions.
+    for rate in [8_000u32, 11_025, 22_050, 44_100, 48_000, 96_000, 44_056, 47_999, 12_345] {
         // A 440 Hz tone keeps its length, level and pitch.
         let got = decode(&wav(1, 1, rate, 16, &s16(&tone(rate, 440.0, 1.0, 0.5)), false, None)).unwrap();
         assert!((got.len() as i64 - 16_000).abs() <= 1, "{rate}: {} samples", got.len());

@@ -84,12 +84,17 @@ fn sample(bytes: &[u8], encoding: Encoding) -> f32 {
 /// Converts a stream of mono samples from one rate to 16 kHz with a
 /// windowed-sinc filter, which also removes what 16 kHz cannot carry.
 struct Resampler {
-    /// Input samples per output sample.
-    step: f64,
+    /// Input samples per output sample, as a fraction in lowest terms: the
+    /// position of output sample `n` is `n * up / down`, exactly.
+    up: u64,
+    down: u64,
     /// Filter cutoff as a fraction of the input sampling rate's half.
     cutoff: f64,
     /// Filter reach in input samples on each side.
     reach: usize,
+    /// The filter for each position between two input samples, made when
+    /// first needed. Usual rates have few (48 kHz: 1, 44.1 kHz: 160).
+    kernels: Vec<Option<Box<[f32]>>>,
     /// Input samples not yet left behind; `window[0]` is sample `base`.
     window: Vec<f32>,
     base: i64,
@@ -99,42 +104,73 @@ struct Resampler {
     next: u64,
 }
 
+/// Above this many filters they are computed each time instead of kept
+/// (an unusual rate such as 44,056 Hz would need thousands).
+const MAX_KERNELS: u64 = 2048;
+
+fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 {
+        a
+    } else {
+        gcd(b, a % b)
+    }
+}
+
 impl Resampler {
     fn new(rate: u32) -> Resampler {
-        let step = f64::from(rate) / f64::from(RATE);
-        let cutoff = (1.0 / step).min(1.0) * 0.94;
-        Resampler { step, cutoff, reach: (ZEROS / cutoff).ceil() as usize, window: Vec::new(), base: 0, received: 0, next: 0 }
+        let g = gcd(u64::from(rate), u64::from(RATE));
+        let (up, down) = (u64::from(rate) / g, u64::from(RATE) / g);
+        let cutoff = (down as f64 / up as f64).min(1.0) * 0.94;
+        let kernels = if down <= MAX_KERNELS { vec![None; down as usize] } else { Vec::new() };
+        Resampler { up, down, cutoff, reach: (ZEROS / cutoff).ceil() as usize, kernels, window: Vec::new(), base: 0, received: 0, next: 0 }
     }
 
-    fn at(&self, index: i64) -> f32 {
-        // Before the start and past the end there is silence.
-        if index < self.base || index >= self.received {
-            0.0
-        } else {
-            self.window[(index - self.base) as usize]
+    /// The filter for a position `fraction` of the way from one input
+    /// sample to the next: weights for the `2 * reach` samples around it,
+    /// adding up to one.
+    fn kernel(&self, fraction: f64) -> Box<[f32]> {
+        let reach = self.reach as f64;
+        let mut weights: Vec<f64> = (0..2 * self.reach)
+            .map(|j| {
+                // Distance from the position to tap j.
+                let x = fraction - (j as f64 - (reach - 1.0));
+                let t = x / reach;
+                if t.abs() >= 1.0 {
+                    return 0.0;
+                }
+                let phase = std::f64::consts::PI * self.cutoff * x;
+                let sinc = if phase.abs() < 1e-9 { 1.0 } else { phase.sin() / phase };
+                sinc * (0.5 + 0.5 * (std::f64::consts::PI * t).cos())
+            })
+            .collect();
+        let sum: f64 = weights.iter().sum();
+        if sum.abs() > 1e-9 {
+            weights.iter_mut().for_each(|w| *w /= sum);
         }
+        weights.into_iter().map(|w| w as f32).collect()
     }
 
-    fn one(&self, position: f64) -> f32 {
-        let centre = position.floor() as i64;
-        let reach = self.reach as i64;
-        let (mut sum, mut weight) = (0.0f64, 0.0f64);
-        for k in centre - reach + 1..=centre + reach {
-            let x = position - k as f64;
-            let t = x / self.reach as f64;
-            if t.abs() >= 1.0 {
-                continue;
-            }
-            let phase = std::f64::consts::PI * self.cutoff * x;
-            let sinc = if phase.abs() < 1e-9 { 1.0 } else { phase.sin() / phase };
-            let w = sinc * (0.5 + 0.5 * (std::f64::consts::PI * t).cos());
-            weight += w;
-            sum += w * f64::from(self.at(k));
-        }
-        if weight.abs() < 1e-9 {
-            0.0
+    fn apply(&self, kernel: &[f32], centre: i64) -> f32 {
+        let first = centre - self.reach as i64 + 1;
+        let last = first + kernel.len() as i64;
+        if first >= self.base && last <= self.received {
+            // The usual case: every tap inside the window.
+            let from = (first - self.base) as usize;
+            kernel.iter().zip(&self.window[from..from + kernel.len()]).map(|(w, x)| w * x).sum()
         } else {
-            (sum / weight) as f32
+            // At the start and the end there is silence outside.
+            kernel
+                .iter()
+                .enumerate()
+                .map(|(j, w)| {
+                    let index = first + j as i64;
+                    if index < self.base || index >= self.received {
+                        0.0
+                    } else {
+                        w * self.window[(index - self.base) as usize]
+                    }
+                })
+                .sum()
         }
     }
 
@@ -144,20 +180,28 @@ impl Resampler {
         self.window.extend_from_slice(input);
         self.received += input.len() as i64;
         loop {
-            let position = self.next as f64 * self.step;
-            let needed = position.floor() as i64 + self.reach as i64;
+            let at = self.next * self.up;
+            let (centre, phase) = ((at / self.down) as i64, at % self.down);
             if end {
-                if position >= self.received as f64 {
+                if centre >= self.received {
                     break;
                 }
-            } else if needed >= self.received {
+            } else if centre + self.reach as i64 >= self.received {
                 break;
             }
-            out.push(self.one(position));
+            let value = if self.kernels.is_empty() {
+                self.apply(&self.kernel(phase as f64 / self.down as f64), centre)
+            } else {
+                if self.kernels[phase as usize].is_none() {
+                    self.kernels[phase as usize] = Some(self.kernel(phase as f64 / self.down as f64));
+                }
+                self.apply(self.kernels[phase as usize].as_deref().expect("just made"), centre)
+            };
+            out.push(value);
             self.next += 1;
         }
         // Forget input the filter can no longer reach.
-        let keep_from = (self.next as f64 * self.step).floor() as i64 - self.reach as i64;
+        let keep_from = (self.next * self.up / self.down) as i64 - self.reach as i64;
         if keep_from > self.base {
             let drop = ((keep_from - self.base) as usize).min(self.window.len());
             self.window.drain(..drop);

@@ -618,7 +618,10 @@ Verified live on Linux with the release binary, 2026-12-04:
 - [x] Resampler checked on speech: 65 LibriSpeech clips as 44.1 kHz stereo
       WAV score 5.49 % WER against 5.35 % for the 16 kHz originals in the
       same hour (74 and 72 word errors of 1,347). Converting 11 s of
-      44.1 kHz stereo takes 0.2 s
+      44.1 kHz stereo takes 12 ms (the filter for each position between
+      samples is made once and kept: 0.2 s before that); rates with no
+      short cycle of positions (44,056 Hz, 47,999 Hz) are covered by the
+      tone tests
 
 ## 7. Bindings
 
