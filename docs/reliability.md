@@ -22,7 +22,7 @@ default, 300 of 300 completed, 7 of them at the second attempt.
 The same 300 clips at recording speed, eight at a time, retries off,
 while the machine was also running the test suite: none lost, none
 empty. The drop at startup has only been seen on sessions that send their
-audio at once. PACED2
+audio at once.
 
 ## No connection at all
 
