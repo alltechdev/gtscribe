@@ -93,30 +93,62 @@ pub fn quantize(f: &Floats) -> Vec<u8> {
     out
 }
 
+/// One recurrent layer, laid out for speed: the weights of one input (or
+/// one state unit) for all `3 * hidden` rows lie together, so a step is a
+/// few dozen scaled vector additions.
 struct Layer {
-    /// As in the file, times the unit: `3 * hidden` rows of `dim + hidden + 1`.
-    w: Vec<f32>,
+    /// `dim` blocks of `3 * hidden`.
+    from_input: Vec<f32>,
+    /// `hidden` blocks of `3 * hidden`.
+    from_state: Vec<f32>,
+    bias: Vec<f32>,
+}
+
+/// Working memory of a step.
+struct Sums {
+    input: Vec<f32>,
+    state: Vec<f32>,
 }
 
 impl Layer {
-    fn step(&self, d: usize, h: usize, x: &[f32], prev: &[f32], out: &mut [f32]) {
+    /// From the file's layout: `3 * hidden` rows of `dim + hidden + 1`.
+    fn new(rows: &[f32], d: usize, h: usize) -> Layer {
         let width = d + h + 1;
-        let dot = |row: &[f32]| -> (f32, f32) {
-            (
-                row[d + h] + row[..d].iter().zip(x).map(|(a, b)| a * b).sum::<f32>(),
-                row[d..d + h]
-                    .iter()
-                    .zip(prev)
-                    .map(|(a, b)| a * b)
-                    .sum::<f32>(),
-            )
+        let mut layer = Layer {
+            from_input: vec![0.0; d * 3 * h],
+            from_state: vec![0.0; h * 3 * h],
+            bias: vec![0.0; 3 * h],
         };
+        for (r, row) in rows.chunks_exact(width).enumerate() {
+            for (k, w) in row[..d].iter().enumerate() {
+                layer.from_input[k * 3 * h + r] = *w;
+            }
+            for (k, w) in row[d..d + h].iter().enumerate() {
+                layer.from_state[k * 3 * h + r] = *w;
+            }
+            layer.bias[r] = row[d + h];
+        }
+        layer
+    }
+
+    fn step(&self, h: usize, x: &[f32], prev: &[f32], sums: &mut Sums, out: &mut [f32]) {
+        let rows = 3 * h;
+        sums.input.copy_from_slice(&self.bias);
+        for (&v, column) in x.iter().zip(self.from_input.chunks_exact(rows)) {
+            for (sum, w) in sums.input.iter_mut().zip(column) {
+                *sum += w * v;
+            }
+        }
+        sums.state.iter_mut().for_each(|v| *v = 0.0);
+        for (&v, column) in prev.iter().zip(self.from_state.chunks_exact(rows)) {
+            for (sum, w) in sums.state.iter_mut().zip(column) {
+                *sum += w * v;
+            }
+        }
         for i in 0..h {
-            let (zx, zh) = dot(&self.w[i * width..(i + 1) * width]);
-            let (rx, rh) = dot(&self.w[(h + i) * width..(h + i + 1) * width]);
-            let (nx, nh) = dot(&self.w[(2 * h + i) * width..(2 * h + i + 1) * width]);
-            let (z, r) = (sigmoid(zx + zh), sigmoid(rx + rh));
-            let n = (nx + r * nh).tanh();
+            let z = sigmoid(sums.input[i] + sums.state[i]);
+            let r = sigmoid(sums.input[h + i] + sums.state[h + i]);
+            let n = (sums.input[2 * h + i] + r * sums.state[2 * h + i]).tanh();
             out[i] = (1.0 - z) * n + z * prev[i];
         }
     }
@@ -198,8 +230,8 @@ impl Recurrent {
             words: bytes(w),
             suffixes_unit: s.1,
             suffixes: bytes(s),
-            forward: Layer { w: floats(f) },
-            backward: Layer { w: floats(b) },
+            forward: Layer::new(&floats(f), dim, hidden),
+            backward: Layer::new(&floats(b), dim, hidden),
             out: floats(o),
         })
     }
@@ -229,9 +261,13 @@ impl Recurrent {
         let mut fwd = vec![0.0f32; count * h];
         let mut state = vec![0.0f32; h];
         let mut next = vec![0.0f32; h];
+        let mut sums = Sums {
+            input: vec![0.0; 3 * h],
+            state: vec![0.0; 3 * h],
+        };
         for (i, word) in words.iter().enumerate().skip(from.saturating_sub(LEAD_IN)) {
             self.input(word, &mut x);
-            self.forward.step(d, h, &x, &state, &mut next);
+            self.forward.step(h, &x, &state, &mut sums, &mut next);
             std::mem::swap(&mut state, &mut next);
             if i >= from {
                 fwd[(i - from) * h..(i - from + 1) * h].copy_from_slice(&state);
@@ -261,7 +297,7 @@ impl Recurrent {
             p.iter_mut().for_each(|v| *v /= sum);
             out[i - from] = p;
             self.input(words[i], &mut x);
-            self.backward.step(d, h, &x, &state, &mut next);
+            self.backward.step(h, &x, &state, &mut sums, &mut next);
             std::mem::swap(&mut state, &mut next);
         }
         out
@@ -343,6 +379,52 @@ mod tests {
             out: &out,
             comma_at: 0.4,
         })
+    }
+
+    /// A step worked out row by row, as the trainer does.
+    fn slow_step(rows: &[f32], d: usize, h: usize, x: &[f32], prev: &[f32]) -> Vec<f32> {
+        let width = d + h + 1;
+        let dot = |row: &[f32]| -> (f32, f32) {
+            (
+                row[d + h] + row[..d].iter().zip(x).map(|(a, b)| a * b).sum::<f32>(),
+                row[d..d + h]
+                    .iter()
+                    .zip(prev)
+                    .map(|(a, b)| a * b)
+                    .sum::<f32>(),
+            )
+        };
+        (0..h)
+            .map(|i| {
+                let (zx, zh) = dot(&rows[i * width..(i + 1) * width]);
+                let (rx, rh) = dot(&rows[(h + i) * width..(h + i + 1) * width]);
+                let (nx, nh) = dot(&rows[(2 * h + i) * width..(2 * h + i + 1) * width]);
+                let (z, r) = (sigmoid(zx + zh), sigmoid(rx + rh));
+                (1.0 - z) * (nx + r * nh).tanh() + z * prev[i]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_fast_step_is_the_step_the_trainer_takes() {
+        let (d, h) = (7usize, 9usize);
+        let rows: Vec<f32> = (0..3 * h * (d + h + 1))
+            .map(|i| ((i * 37 % 101) as f32 - 50.0) / 60.0)
+            .collect();
+        let x: Vec<f32> = (0..d).map(|i| (i as f32 - 3.0) / 4.0).collect();
+        let prev: Vec<f32> = (0..h).map(|i| ((i * 5 % 7) as f32 - 3.0) / 5.0).collect();
+        let layer = Layer::new(&rows, d, h);
+        let mut sums = Sums {
+            input: vec![0.0; 3 * h],
+            state: vec![0.0; 3 * h],
+        };
+        let mut fast = vec![0.0; h];
+        layer.step(h, &x, &prev, &mut sums, &mut fast);
+        let slow = slow_step(&rows, d, h, &x, &prev);
+        assert!(
+            fast.iter().zip(&slow).all(|(a, b)| (a - b).abs() < 1e-5),
+            "{fast:?} {slow:?}"
+        );
     }
 
     #[test]

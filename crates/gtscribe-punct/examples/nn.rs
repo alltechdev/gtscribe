@@ -5,7 +5,8 @@
 //!   cargo run --release -p gtscribe-punct --example nn -- \
 //!       corpus/sgd:1,corpus/taskmaster:1 corpus/sgd.test.txt,corpus/topical.test.txt \
 //!       [--epochs N] [--hidden N] [--dim N] [--vocab-bits N] [--lr X] [--limit N]
-//!       [--checkpoint FILE] [--save FILE] [--load FILE] [--model FILE] [--comma-precision X]
+//!       [--cut P] [--checkpoint FILE] [--save FILE] [--load FILE] [--model FILE]
+//!       [--comma-precision X]
 //!
 //! Each training source is `<prefix>:<weight>`; `<prefix>.train.txt` holds
 //! punctuated lines. For the gap after each word the model sees the state
@@ -302,6 +303,7 @@ fn train_one(
     t: &mut Trace,
     lr: f32,
     scratch: &mut Scratch,
+    open_end: bool,
 ) -> f32 {
     net.run(words, t);
     let (d, h, n) = (net.dim, net.hidden, words.len());
@@ -311,6 +313,10 @@ fn train_one(
     let mut loss = 0.0;
     // Gradients at the outputs of both layers from the classifier.
     for i in 0..n {
+        // The last word of text that was cut off: what follows is unknown.
+        if open_end && i + 1 == n {
+            continue;
+        }
         let gold = marks[i] as usize;
         loss -= t.probs[i][gold].max(1e-9).ln();
         let after = t.bwd.get(i + 1).map_or(&zero[..], |s| &s.out[..]);
@@ -549,6 +555,7 @@ fn main() {
         .and_then(|i| args.get(i + 1))
         .cloned();
     let stop_after = flag("--stop-after", 0.0) as usize;
+    let cut = flag("--cut", 0.0);
     let (mut resume_epoch, mut resume_done) = (0usize, 0usize);
     if let Some(bytes) = checkpoint
         .as_ref()
@@ -609,12 +616,28 @@ fn main() {
             if stop_after > 0 && i >= stop_after {
                 return;
             }
+            // `--cut P`: that share of the utterances is cut off at a
+            // random word, as the text of a partial result is, so that the
+            // model also learns to judge a gap with only a few words after
+            // it and no end in sight.
+            let draw = fnv(epoch as u64 + 77, &i.to_string());
+            let cut_here =
+                cut > 0.0 && utterance.0.len() > 3 && (draw % 1000) as f64 / 1000.0 < cut;
+            let shortened;
+            let (example, open_end) = if cut_here {
+                let keep = 2 + (draw >> 20) as usize % (utterance.0.len() - 2);
+                shortened = (utterance.0[..keep].to_vec(), utterance.1[..keep].to_vec());
+                (&shortened, true)
+            } else {
+                (utterance, false)
+            };
             loss += f64::from(train_one(
                 &mut net,
-                utterance,
+                example,
                 &mut trace,
                 rate,
                 &mut scratch,
+                open_end,
             ));
             count += 1;
             if (i + 1) % 100_000 == 0 {
