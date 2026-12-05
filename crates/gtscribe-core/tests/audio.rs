@@ -63,7 +63,7 @@ fn raw_pcm_passes_through_untouched() {
     assert_eq!(out, raw);
     assert!(audio.format().is_none());
     // Shorter than a WAV header, and empty.
-    for short in [&b"RIFF"[..], b"", b"RIFFxxxxWAV"] {
+    for short in [&b"RIF"[..], b"", b"RIFFxxxxWAV", b"ID", b"\0\0ftyp"] {
         let mut out = Vec::new();
         Audio::new(short).read_to_end(&mut out).unwrap();
         assert_eq!(out, short);
@@ -179,7 +179,19 @@ fn files_that_cannot_be_read_say_why() {
     assert!(message(b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0").contains("ends inside its header"));
     assert!(message(b"RIFF\0\0\0\0WAVE").contains("no audio data"));
     assert!(message(b"RIFF\0\0\0\0WAVEfmt \xff\xff\xff\xff").contains("impossible size"));
-    // Header only: no samples, no error.
+    // Other formats are named, not sent as noise.
+    for (start, what) in [
+        (&b"ID3\x04\0\0\0\0\0\x23TSSE"[..], "an MP3 file"),
+        (b"OggS\0\x02\0\0\0\0\0\0\0\0", "an Ogg file"),
+        (b"fLaC\0\0\0\x22\x10\0\x10\0\0\0", "a FLAC file"),
+        (b"\0\0\0\x20ftypM4A \0\0\0\0", "an MP4 or M4A file"),
+        (b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81", "a WebM or Matroska file"),
+        (b"FORM\0\0\x10\0AIFFCOMM", "an AIFF file"),
+        (b"RIFF\0\0\x10\0AVI LIST", "a RIFF file that is not WAV"),
+    ] {
+        let text = message(start);
+        assert!(text.contains(what) && text.contains("ffmpeg"), "{text}");
+    }
     assert_eq!(decode(&wav(1, 1, 44_100, 16, &[], false, None)).unwrap(), Vec::<i16>::new());
 }
 

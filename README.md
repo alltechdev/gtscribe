@@ -21,7 +21,8 @@ C, Java and .NET libraries: 8 to 32-bit integer, floating point, A-law or
 mu-law samples, any number of channels, 4 to 384 kHz, converted on the fly
 with a filter that removes what 16 kHz cannot carry. In the browser,
 `Gtscribe.transcribeFile` takes whatever the browser can decode. Anything
-else goes through ffmpeg first:
+else goes through ffmpeg first (an MP3, Ogg, FLAC or M4A file given
+directly is refused with that advice, not sent as noise):
 
 ```bash
 ffmpeg -i in.mp3 -f wav - | target/release/gtscribe transcribe -

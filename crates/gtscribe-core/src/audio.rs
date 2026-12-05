@@ -3,7 +3,8 @@
 //! [`Audio`] wraps any reader. If the data starts with a WAV header, the
 //! samples are converted on the fly to signed 16-bit little-endian, 16 kHz,
 //! mono; anything else passes through untouched, as raw PCM already in that
-//! form. Nothing is buffered beyond what the conversion needs, so it works
+//! form, except files that announce themselves as another format (MP3
+//! with a tag, Ogg, FLAC, MP4, WebM, AIFF), which are refused by name. Nothing is buffered beyond what the conversion needs, so it works
 //! on files, pipes and sockets alike.
 //!
 //! WAV files may hold 8, 16, 24 or 32-bit integer samples, 32 or 64-bit
@@ -272,6 +273,21 @@ impl<R: Read> Audio<R> {
         let mut head = [0u8; 12];
         let got = self.read_full(&mut head)?;
         if got < 12 || &head[..4] != b"RIFF" || &head[8..] != b"WAVE" {
+            // Files in other formats would be sent as noise: say so instead.
+            let other = match &head[..got.min(4)] {
+                [b'I', b'D', b'3', ..] => Some("an MP3 file"),
+                b"OggS" => Some("an Ogg file"),
+                b"fLaC" => Some("a FLAC file"),
+                b"FORM" => Some("an AIFF file"),
+                b".snd" => Some("an AU file"),
+                b"RIFF" if got == 12 => Some("a RIFF file that is not WAV"),
+                [0x1A, 0x45, 0xDF, 0xA3] => Some("a WebM or Matroska file"),
+                _ if got == 12 && &head[4..8] == b"ftyp" => Some("an MP4 or M4A file"),
+                _ => None,
+            };
+            if let Some(what) = other {
+                return Err(invalid(format!("this is {what}; only WAV and raw PCM are read (convert it first: ffmpeg -i FILE -f wav -)")));
+            }
             self.ready.extend_from_slice(&head[..got]);
             self.kind = Kind::Raw;
             return Ok(());

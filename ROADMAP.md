@@ -605,6 +605,12 @@ Verified live on Linux with the release binary, 2026-12-04:
       LibriSpeech clips run live
 - [x] Live via CLI on Windows (GitHub run 47399749620: file and stdin; core
       live suite 15 of 15 on `windows-latest`, direct connection)
+- [x] Files in other formats are refused by name instead of being sent as
+      noise: real MP3 (with a tag), Ogg, FLAC and M4A files made with ffmpeg
+      each end with "this is an MP3 file; only WAV and raw PCM are read
+      (convert it first: ffmpeg -i FILE -f wav -)"; WebM, AIFF, AU and
+      non-WAV RIFF by their first bytes (`tests/audio.rs`). The relay's
+      POST answers 400 with the same text
 - [x] `transcribe --text`: only the final text as one plain line (as
       formatted by `--text-mode`), for shell pipelines; run live with and
       without formatting, exit 1 with the error on stderr for a missing file
