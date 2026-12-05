@@ -286,9 +286,18 @@ me?", "He said it might be the battery. I'll know more tomorrow." all come
 out right, and the built-in model writes each as one sentence. The live
 clips (the recognizer's own words for 400 LibriSpeech utterances, with
 the pauses measured in them; see below) are where that
-shows most, with pause weights fitted for each model the same way. It is
-not yet scored for marks taken back in partial results; that and the
-decision come with a finished run. Along the way, on the first
+shows most, with pause weights fitted for each model the same way.
+
+In partial results (`flicker --every=20`: 131 LibriSpeech transcripts
+growing a word at a time, alone and four in a row) neither model takes a
+mark back. Of the marks shown, the final text contradicts 12.1 % with the
+snapshot against 10.9 % for single utterances, 10.3 % against 12.7 % for
+four in a row; of the final marks, 75.0 % against 68.1 % and 86.5 %
+against 75.4 % were already on screen before the end. On the real partial
+results of the JFK recording the snapshot shows a mark that its final
+text does not have (half of what it shows there); the built-in model
+shows none. The decision comes with a
+finished run. Along the way, on the first
 2,000 utterances of Schema-Guided Dialogue, comma F1 went from 54 % at
 100,000 utterances to 57 % at 200,000.
 
