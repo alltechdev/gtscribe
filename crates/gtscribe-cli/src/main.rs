@@ -17,8 +17,10 @@ usage:
       Decode a saved HTTP response body offline.
   gtscribe build-request <audio.pcm> <output.bin>
       Build the binary upload body offline.
-  gtscribe transcribe <audio.pcm | -> [--paced] [--timeout SECONDS] [--no-partials] [--times]
-      Send raw s16le 16 kHz mono PCM to Google. '-' reads stdin.
+  gtscribe transcribe <audio | -> [--paced] [--timeout SECONDS] [--no-partials] [--times]
+      Send audio to Google: a WAV file (any sample rate, channels and usual
+      encoding; converted to what the service takes) or raw s16le 16 kHz
+      mono PCM. '-' reads stdin, WAV or raw alike.
       --paced        send a file at recording speed
       --timeout      overall deadline in seconds
       --no-partials  print only the final record
@@ -50,8 +52,8 @@ usage:
   gtscribe bench <manifest.tsv> <results.jsonl> [--jobs N] [--paced] [--timeout SECONDS] [--partials]
                  [--retries N] [--locale L] [--trailing-silence S] [--segments]
                  [--chunk-ms MS]
-      Transcribe many PCM files live and record text and timings.
-      Manifest lines: id<TAB>path-to-pcm[<TAB>anything]. Paths are relative
+      Transcribe many audio files (raw PCM or WAV) live and record text and
+      timings. Manifest lines: id<TAB>path-to-audio[<TAB>anything]. Paths are relative
       to the manifest. One JSON line per clip is appended to the results:
       text or error (with its class), timings, attempts and why each retry
       happened. scripts/bench-summary.sh summarizes a results file.
@@ -137,7 +139,7 @@ fn text_fields(raw: &str, mode: TextMode, identifier: bool, grammar: bool) -> St
 /// A file read as it is sent at speaking speed: pauses in it go to the
 /// live punctuator.
 struct PauseReader {
-    inner: File,
+    inner: gtscribe_core::Audio<File>,
     detector: gtscribe_core::PauseDetector,
     live: std::sync::Arc<std::sync::Mutex<gtscribe_auto::LivePunctuator>>,
 }
@@ -202,7 +204,7 @@ fn build_request(pcm: &str, output: &str) -> ExitCode {
     }
     let run = || -> gtscribe_core::Result<()> {
         let source = File::open(pcm).map_err(Error::Io)?;
-        let body = gtscribe_core::build_request(source, &gtscribe_core::new_request_id()?)?;
+        let body = gtscribe_core::build_request(gtscribe_core::Audio::new(source), &gtscribe_core::new_request_id()?)?;
         std::fs::write(output, body).map_err(Error::Io)
     };
     match run() {
@@ -338,7 +340,7 @@ fn transcribe(args: &[String]) -> ExitCode {
         let feeder_live = live.clone();
         std::thread::spawn(move || {
             let mut detector = gtscribe_core::PauseDetector::new();
-            let mut stdin = io::stdin().lock();
+            let mut stdin = gtscribe_core::Audio::new(io::stdin().lock());
             let mut buf = vec![0u8; 3200];
             let r = loop {
                 match stdin.read(&mut buf) {
@@ -390,10 +392,10 @@ fn transcribe(args: &[String]) -> ExitCode {
     } else {
         match File::open(&path) {
             Ok(f) if pauses => {
-                let reader = PauseReader { inner: f, detector: gtscribe_core::PauseDetector::new(), live: live.clone() };
+                let reader = PauseReader { inner: gtscribe_core::Audio::new(f), detector: gtscribe_core::PauseDetector::new(), live: live.clone() };
                 gtscribe_core::recognize(reader, paced, &options, on_partial)
             }
-            Ok(f) => gtscribe_core::recognize(f, paced, &options, on_partial),
+            Ok(f) => gtscribe_core::recognize(gtscribe_core::Audio::new(f), paced, &options, on_partial),
             Err(e) => Err(Error::Io(e)),
         }
     };
@@ -533,11 +535,16 @@ fn bench(args: &[String]) -> ExitCode {
                 // How far into the audio each partial reaches, for --partials.
                 let reach = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
                 options.audio_micros = Some(reach.clone());
-                let start = Instant::now();
                 let mut first = None;
                 let mut partials = 0u32;
                 let mut kept: Vec<String> = Vec::new();
-                let (audio_s, result) = match std::fs::read(&path) {
+                // A WAV file is converted before the clock starts.
+                let loaded = std::fs::read(&path).and_then(|bytes| {
+                    let mut pcm = Vec::with_capacity(bytes.len());
+                    gtscribe_core::Audio::new(&bytes[..]).read_to_end(&mut pcm).map(|_| pcm)
+                });
+                let start = Instant::now();
+                let (audio_s, result) = match loaded {
                     Ok(pcm) => (
                         pcm.len() as f64 / 32_000.0,
                         gtscribe_core::recognize(Portions(&pcm[..], chunk_bytes), paced, &options, |text| {

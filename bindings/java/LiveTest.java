@@ -41,6 +41,15 @@ public class LiveTest {
         check(EXPECTED.equals(text), "one-shot transcript");
         check(partials.size() > 5 && EXPECTED.equals(partials.get(partials.size() - 1)), "one-shot partials");
 
+        // The same audio as a stereo WAV file in memory: converted, same text.
+        java.nio.ByteBuffer wav = java.nio.ByteBuffer.allocate(44 + pcm.length * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        wav.put("RIFF".getBytes()).putInt(0).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 2)
+            .putInt(16000).putInt(64000).putShort((short) 4).putShort((short) 16).put("data".getBytes()).putInt(pcm.length * 2);
+        for (int i = 0; i + 1 < pcm.length; i += 2) {
+            wav.put(pcm[i]).put(pcm[i + 1]).put(pcm[i]).put(pcm[i + 1]);
+        }
+        check(EXPECTED.equals(Gtscribe.recognize(wav.array(), false, 60, null, null)), "WAV buffer (stereo) transcript");
+
         long p0 = System.nanoTime();
         Gtscribe.preconnect(null);
         long preconnectMs = (System.nanoTime() - p0) / 1_000_000L;

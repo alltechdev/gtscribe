@@ -75,8 +75,9 @@ using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
       `Session.finishDetails`) as one JSON object
       (`Transcript::to_json`): checks in both live test programs pass on
       Linux (W `result_as_json` for the format)
-- [~] The same in .NET (`RecognizeDetails`, `FinishDetails`): written, first
-      Windows run pending
+- [x] The same in .NET (`RecognizeDetails`, `FinishDetails`): live on
+      `windows-latest` (run 47440697426): text first, confidence, segment
+      times and other readings, valid JSON, also from a session
 - [x] Settled words of partial results: the service marks the part of each
       draft it will hardly change again; `Options::settled_words` (Rust),
       `gts_session_settled_words` (C), `Session.settledWords()` (Java),
@@ -86,8 +87,8 @@ using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
       response: all but the last one or two words; relay test
       `partial_records_say_how_many_words_are_settled`; live in the CLI and
       in the C and Java test programs on Linux; Chrome test still passes)
-- [~] The same in .NET (`Session.SettledWords`): written, first Windows run
-      pending
+- [x] The same in .NET (`Session.SettledWords`): live on `windows-latest`
+      (run 47440697426): 24 partials, up to 20 words settled
 
 ## 2. Edge-case matrix
 
@@ -390,6 +391,15 @@ Must run on low-end phones and old desktops, so it is tiered:
       end F1 73.3 → 75.6 %, comma F1 13.5 → 15.7 % on the held-out half.
       Too small, and it cost a correct sentence end on JFK: not used by the
       formatter (docs/text-quality.md)
+- [x] Questions inside statements (`gtscribe_punct::embedded_questions`, a
+      rule applied after the model): "I am not sure. Which one is better?"
+      and "Tell me what you think?" become one statement each; anything in
+      question order, said to "you", with a tag, or after a pause is left
+      alone. JFK from text alone: "And so my fellow Americans ask not what
+      your country can do for you. Ask what you can do for your country."
+      Category set sentence ends 81 → 82 %, question precision 89 → 91 %;
+      all held-out sources question F1 70.4 → 70.6 %, exact 32.8 → 32.9 %.
+      200,000 random arrangements of its own vocabulary never panic
 - [x] Commas in plain lists (`gtscribe_punct::list_commas`, a rule applied
       after the model): list category 1 of 11 → 10 of 11, category set 73 →
       79 % exact. The rule was written with those cases in view; on the
@@ -551,8 +561,11 @@ Measured live, reported as median and worst case over repeated runs.
       library went from 3.2 to 2.8 MB, back under the 3 MB budget, with the
       same 10 ms of CPU per session; Android libraries 2.6 MB (arm64-v8a)
       and 2.0 MB (armeabi-v7a)
-- [~] Low-end device budgets (docs/performance.md): met on x86-64; to be
-      confirmed on a low-end ARM phone
+- [~] Low-end device budgets (docs/performance.md): met on x86-64 and on
+      ARM64 Linux (run 47442226527, Neoverse N2: library 2.6 MB, session
+      4.3 MB at full speed and 4.1 MB in real time with 20 ms of CPU for
+      11 s of audio, 6.0 MB with punctuation and grammar, punctuation 2.3
+      microseconds per word); to be confirmed on a low-end ARM phone
 - [x] End-of-speech detector (`SilenceDetector`): fires two seconds after
       real speech ends, never during the recording, never on silence or
       steady noise alone, works over background hiss (5 tests on the real
@@ -581,6 +594,31 @@ Verified live on Linux with the release binary, 2026-12-04:
       LibriSpeech clips run live
 - [x] Live via CLI on Windows (GitHub run 47399749620: file and stdin; core
       live suite 15 of 15 on `windows-latest`, direct connection)
+- [x] WAV input (`gtscribe_core::Audio`, used by `transcribe`,
+      `build-request` and `bench`; raw PCM passes through): 8, 16, 24 and
+      32-bit integer, 32 and 64-bit float, A-law, mu-law; any channel count;
+      4 to 384 kHz; streamed files without a size; odd chunks skipped.
+      Offline: `tests/audio.rs` (exact samples at 16 kHz, each encoding,
+      G.711 known values, tones at six rates within 0.4 % of the ideal,
+      12 kHz in a 48 kHz file removed instead of folded to 4 kHz,
+      one-byte reads identical, unreadable files say why, 3,000 damaged
+      files never panic)
+- [x] WAV input live: the JFK recording as 44.1 kHz stereo, 48 kHz float,
+      8 kHz mu-law and A-law, 22.05 kHz 24-bit, 11.025 kHz 8-bit, 16 kHz and
+      96 kHz six-channel 32-bit WAV all give the exact text; so do a WAV on
+      stdin, ffmpeg's streamed WAV and an MP3 piped through ffmpeg
+- [x] WAV buffers in the one-shot calls of the C, Java and .NET libraries
+      (`gts_recognize`, `recognize`, `Recognize` and their details forms):
+      a stereo WAV built in memory gives the exact text live in C (shared
+      and static) and Java; an unreadable WAV fails with its reason; .NET
+      check written, first Windows run pending
+- [x] Uploads have the same 100 ms chunks through `Audio` as from a plain
+      file (`reads_fill_the_buffer`; `build-request` output byte-identical,
+      checked in `ci-local.sh`)
+- [x] Resampler checked on speech: 65 LibriSpeech clips as 44.1 kHz stereo
+      WAV score 5.49 % WER against 5.35 % for the 16 kHz originals in the
+      same hour (74 and 72 word errors of 1,347). Converting 11 s of
+      44.1 kHz stereo takes 0.2 s
 
 ## 7. Bindings
 
@@ -626,14 +664,13 @@ Verified live on Linux with the release binary, 2026-12-04:
       x86_64 API 30 emulator, the app's self-test (`Gtscribe.recognize` on
       the bundled recording) PASSED in 3.9 s with the exact transcript
 - [ ] Sample app on a real phone (microphone path)
-- [~] C# / .NET wrapper over the C ABI (`bindings/dotnet/Gtscribe.cs`,
-      live test program `bindings/dotnet/LiveTest`): not compiled here (no
-      .NET on the dev machine). Run 47437203852 on `windows-latest`: built
-      with no warnings, 19 of 20 checks passed live (formatting, grammar,
-      errors, one-shot, session, locale, cancel from another thread, end of
-      speech text, use after dispose); the twentieth was a wrong expectation
-      in the test (the recording ends with quiet of its own), corrected,
-      rerun pending
+- [x] C# / .NET wrapper over the C ABI (`bindings/dotnet/Gtscribe.cs`,
+      live test program `bindings/dotnet/LiveTest`): not compiled on the dev
+      machine (no .NET there). Run 47440697426 on `windows-latest`: built
+      with no warnings, 25 of 25 checks passed live (formatting, automatic
+      punctuation, grammar, errors, one-shot, details, session, settled
+      words, locale, cancel from another thread, end of speech, use after
+      dispose)
 
 ## 8. Web
 
@@ -687,6 +724,13 @@ so the web path is a relay built from the same core.
 - [x] `scripts/ci-local.sh --live` end to end on a GitHub Linux runner
       (run 47401738185: offline suite, release build, live core 15 of 15,
       live CLI, live C shared and static)
+- [x] The relay's live tests are part of `ci-local.sh --live` (16 of 16).
+      Four of them had gone stale unnoticed since the final record gained
+      `confidence` and partials gained punctuation; brought up to date
+- [x] ARM64 Linux, native (`arm.yml`, runs when `.github/run-arm` changes;
+      `ubuntu-24.04-arm`): run 47442226527 passed `ci-local.sh --live` in
+      full (offline suite, release build, live core, live CLI, live C
+      shared and static)
 - [~] GitHub Actions `platforms.yml` (runs when `.github/run-platforms`
       changes): Linux (`ci-local.sh --live`), Windows (offline + live
       core/CLI/C/Java) and the Android emulator (live CLI + live test
@@ -719,7 +763,13 @@ so the web path is a relay built from the same core.
       47425011889: all passed again, with the CLI's auto mode at speaking
       speed checked live on Windows: "And so my fellow Americans, ask not,
       what your country can do for you? Ask what you can do for your
-      country." (commas from the pauses after "Americans" and "not")
+      country." (commas from the pauses after "Americans" and "not"). Run
+      47440697426 (size-optimized build, trailing silence sent at once):
+      Windows passed in full including the .NET binding (25 of 25) and
+      Android passed in full; Linux stopped at the new lint step, because
+      the runner's newer toolchain deprecates an atomic call used in a test
+      (the call is gone, and lints from a newer toolchain are now reported
+      without failing the run)
 
 ## 10. Handling changes to the undocumented API
 

@@ -16,7 +16,9 @@ pub enum Mark {
     Question = 3,
 }
 
+mod clauses;
 mod lists;
+pub use clauses::embedded_questions;
 pub use lists::list_commas;
 
 const MAGIC: &[u8; 8] = b"GTSPUNC3";
@@ -477,6 +479,7 @@ impl Model {
         }
         let _ = counts;
         list_commas(words, &mut marks);
+        embedded_questions(words, &mut marks, pauses);
         marks
     }
 

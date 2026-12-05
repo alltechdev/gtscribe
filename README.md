@@ -4,18 +4,26 @@ Fast speech-to-text through Google's paired voice-search endpoints. Pure Rust,
 live partial results, automatic punctuation and grammar fixes, no API key or
 account. Small
 enough for low-end phones (2 to 3 MB, about 5 MB of memory). Plugs into Android,
-Linux, Windows and the web through a C library, JNI, a WebSocket relay, or
-the command line.
+Linux (x86-64 and ARM64), Windows and the web through a C library, JNI, a
+WebSocket relay, or the command line.
 
 > Undocumented Google endpoints: they can change without notice. Audio is sent
 > to Google. What is verified, and how, is in **[ROADMAP.md](ROADMAP.md)**.
 
 ## Audio
 
-Raw 16-bit little-endian PCM, 16 kHz, mono, no header:
+The service takes raw 16-bit little-endian PCM, 16 kHz, mono, no header;
+that is what a live session is given (a microphone delivers it directly).
+
+WAV files are read as they are by the command line, by the Rust crate
+(`gtscribe_core::Audio` wraps any reader) and by the one-shot calls of the
+C, Java and .NET libraries: 8 to 32-bit integer, floating point, A-law or
+mu-law samples, any number of channels, 4 to 384 kHz, converted on the fly
+with a filter that removes what 16 kHz cannot carry. Anything else goes
+through ffmpeg first:
 
 ```bash
-ffmpeg -i in.wav -ar 16000 -ac 1 -f s16le in.pcm
+ffmpeg -i in.mp3 -f wav - | target/release/gtscribe transcribe -
 ```
 
 ## Use it
@@ -24,8 +32,8 @@ ffmpeg -i in.wav -ar 16000 -ac 1 -f s16le in.pcm
 
 ```bash
 cargo build --release
-target/release/gtscribe transcribe in.pcm --text-mode auto     # with punctuation
-target/release/gtscribe transcribe in.pcm --text-mode auto --grammar   # and grammar fixes
+target/release/gtscribe transcribe in.wav --text-mode auto     # with punctuation
+target/release/gtscribe transcribe in.wav --text-mode auto --grammar   # and grammar fixes
 arecord -f S16_LE -r 16000 -c 1 -t raw | target/release/gtscribe transcribe -
 ```
 
@@ -35,6 +43,10 @@ arecord -f S16_LE -r 16000 -c 1 -t raw | target/release/gtscribe transcribe -
 let mut s = gtscribe_core::StreamingSession::start(Default::default(), |partial| println!("{partial}"))?;
 s.write(&pcm)?;                 // as audio is captured
 let text = s.finish()?.text;    // or s.cancel()
+
+// A file: WAV of any usual kind, or raw PCM.
+let file = gtscribe_core::Audio::new(std::fs::File::open("in.wav")?);
+let text = gtscribe_core::recognize(file, false, &Default::default(), |_| {})?.text;
 ```
 
 **Java / Kotlin (Android and desktop)** — `bindings/java`, library `gtscribe_jni`
@@ -52,7 +64,7 @@ try (Gtscribe.Session s = new Gtscribe.Session(text -> show(text))) {
 gts_recognize(pcm, len, 0, NULL, on_partial, NULL, &text, &error);
 ```
 
-**C# / .NET** — `bindings/dotnet/Gtscribe.cs` over the C library (first Windows run pending)
+**C# / .NET** — `bindings/dotnet/Gtscribe.cs` over the C library (run live on Windows: 25 of 25 checks)
 
 ```csharp
 using (var s = new Gtscribe.Session(text => Show(text))) {
@@ -131,7 +143,9 @@ to place sentence ends and commas. The same modes undo capitals the recognizer p
 | Single command words (Speech Commands, 1,022 clips) | 65 % recognized |
 | 20 other languages (FLEURS, 120 clips each) | 4.7 % (Spanish) to 10.3 % for eleven of them (Arabic with its spelling conventions set aside); by characters 5.3 % Thai, 6.1 % Japanese, 10.6 % Cantonese, 18.0 % Mandarin; see [docs/languages.md](docs/languages.md) |
 | First partial result after starting | 0.4 s median |
-| Size and memory | 2.0 to 2.8 MB per platform, 5 to 7 MB while running |
+| Partial result behind the audio it covers, in real time | 0.09 s median |
+| Final result after the last audio, in real time | 0.26 s median |
+| Size and memory | 2.0 to 2.8 MB per platform, 4 to 7 MB while running (x86-64 and ARM64) |
 
 Recognition is Google's; these numbers measure it. Details and raw results:
 [docs/accuracy.md](docs/accuracy.md), [docs/performance.md](docs/performance.md).

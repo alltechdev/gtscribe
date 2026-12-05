@@ -195,7 +195,7 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeRecognize<'l>(
         let len = if pcm.is_null() { 0 } else { env.get_array_length(&pcm)? };
         let data = bytes(env, &pcm, 0, len)?;
         let cb = listener(env, &on_partial)?;
-        let result = gtscribe_core::recognize(&data[..], paced != JNI_FALSE, &opts, cb)?;
+        let result = gtscribe_core::recognize(gtscribe_core::Audio::new(&data[..]), paced != JNI_FALSE, &opts, cb)?;
         let out = if details != JNI_FALSE { result.to_json() } else { result.text };
         Ok(env.new_string(out)?.into_raw())
     })

@@ -44,6 +44,8 @@ gcc -O2 -Icrates/gtscribe-ffi/include bindings/c/live_test.c target/release/libg
 if [ "$live" = "--live" ]; then
   step "live: core"
   GTSCRIBE_LIVE=1 cargo test -p gtscribe-core --test live --quiet -- --test-threads=1 --nocapture
+  step "live: relay"
+  GTSCRIBE_LIVE=1 cargo test -p gtscribe-server --test relay --quiet -- --test-threads=1
   step "live: CLI"
   target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --no-partials | grep -q 'for your country'
   target/release/gtscribe transcribe - --no-partials < tests/fixtures/public-jfk.pcm | grep -q 'for your country'

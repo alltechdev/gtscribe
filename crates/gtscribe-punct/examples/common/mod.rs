@@ -92,9 +92,8 @@ impl Stats {
     pub fn prf(&self, mark: usize) -> (f64, f64, f64) {
         let is = |m: usize| if mark == 4 { m >= 2 } else { m == mark };
         let (mut tp, mut fp, mut fnn) = (0u64, 0u64, 0u64);
-        for g in 0..4 {
-            for p in 0..4 {
-                let n = self.confusion[g][p];
+        for (g, row) in self.confusion.iter().enumerate() {
+            for (p, &n) in row.iter().enumerate() {
                 match (is(g), is(p)) {
                     // For either-kind ends a period for a question still counts.
                     (true, true) if mark == 4 || g == p => tp += n,

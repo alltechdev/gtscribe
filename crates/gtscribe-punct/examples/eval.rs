@@ -107,11 +107,11 @@ fn categories(source: &Source, path: &str, show: bool) {
             t.cases += 1;
             t.exact += u32::from(predicted == gold);
             t.ends_exact += u32::from(predicted.iter().zip(&gold).all(|(p, g)| is(*p, 0) == is(*g, 0) && is(*p, 1) == is(*g, 1)));
-            for kind in 0..3 {
+            for (kind, counts) in t.counts.iter_mut().enumerate() {
                 for (p, g) in predicted.iter().zip(&gold) {
-                    t.counts[kind][0] += u32::from(is(*p, kind) && is(*g, kind));
-                    t.counts[kind][1] += u32::from(is(*p, kind));
-                    t.counts[kind][2] += u32::from(is(*g, kind));
+                    counts[0] += u32::from(is(*p, kind) && is(*g, kind));
+                    counts[1] += u32::from(is(*p, kind));
+                    counts[2] += u32::from(is(*g, kind));
                 }
             }
         }

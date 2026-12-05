@@ -1,7 +1,8 @@
 //! Client for Google's paired `/down` + `/up` voice-search speech endpoints.
 //!
-//! Input is raw signed 16-bit little-endian, 16 kHz, mono PCM. See
-//! `docs/protocol.md` for the byte-level specification.
+//! Input is raw signed 16-bit little-endian, 16 kHz, mono PCM; [`Audio`]
+//! turns a WAV file of any usual kind into that. See `docs/protocol.md`
+//! for the byte-level specification.
 //!
 //! ```no_run
 //! let pcm = std::fs::File::open("recording.pcm")?;
@@ -12,6 +13,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+pub mod audio;
 mod client;
 mod control;
 mod error;
@@ -21,6 +23,7 @@ pub mod wire;
 
 pub use client::{build_request, json_string, new_request_id, preconnect, recognize, Capture, Channel, Options, StreamingSession, Transcript};
 pub use wire::{Alternative, Segment};
+pub use audio::Audio;
 pub use control::CancelToken;
 pub use error::{Error, Result};
 pub use http::{Endpoint, Proxy, PRECONNECT_MAX_IDLE};

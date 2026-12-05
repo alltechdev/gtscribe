@@ -207,7 +207,9 @@ unsafe fn recognize(
             Ok(o) => o,
             Err(m) => return bad(&m, error),
         };
-        match gtscribe_core::recognize(pcm, paced != 0, &opts, callback(on_partial, user)) {
+        // A buffer that starts with a WAV header is converted; raw PCM
+        // passes through.
+        match gtscribe_core::recognize(gtscribe_core::Audio::new(pcm), paced != 0, &opts, callback(on_partial, user)) {
             Ok(t) => {
                 set(text, &if details { t.to_json() } else { t.text });
                 OK

@@ -70,6 +70,32 @@ int main(int argc, char **argv) {
   if (error) printf("     error: %s\n", error);
   gts_string_free(text);
 
+  /* The same audio as a stereo WAV file in memory: converted, same text. */
+  {
+    size_t samples = (size_t)len / 2, data = samples * 4;
+    uint8_t *wav = malloc(44 + data);
+    static const uint8_t head[44] = {'R','I','F','F',0,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,
+      1,0, 2,0, 0x80,0x3e,0,0, 0,0xfa,0,0, 4,0, 16,0, 'd','a','t','a',0,0,0,0};
+    memcpy(wav, head, 44);
+    wav[40] = (uint8_t)data; wav[41] = (uint8_t)(data >> 8); wav[42] = (uint8_t)(data >> 16); wav[43] = (uint8_t)(data >> 24);
+    for (size_t i = 0; i < samples; i++) {
+      memcpy(wav + 44 + i * 4, pcm + i * 2, 2);
+      memcpy(wav + 44 + i * 4 + 2, pcm + i * 2, 2);
+    }
+    text = NULL;
+    rc = gts_recognize(wav, 44 + data, 0, &opt, NULL, NULL, &text, &error);
+    CHECK(rc == GTS_OK && text && strcmp(text, EXPECTED) == 0, "WAV buffer (stereo) transcript");
+    gts_string_free(text);
+    /* A WAV in a form that cannot be read is an error with a reason. */
+    wav[20] = 2; /* ADPCM */
+    text = NULL;
+    rc = gts_recognize(wav, 44 + data, 0, &opt, NULL, NULL, &text, &error);
+    CHECK(rc != GTS_OK && error && strstr(error, "unsupported WAV"), "unreadable WAV says why");
+    gts_string_free(error);
+    error = NULL;
+    free(wav);
+  }
+
   /* Pre-connect, then a session that can use the open connections. */
   rc = gts_preconnect(&opt, &error);
   CHECK(rc == GTS_OK && error == NULL, "preconnect");

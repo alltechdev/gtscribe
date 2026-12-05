@@ -165,7 +165,8 @@ fn live_browser_style_session_in_real_time() {
     let port = start(Config::default());
     let (partials, last) = run_session(port, true);
     eprintln!("{} partials, final: {last}", partials.len());
-    assert_eq!(last, format!("{{\"type\":\"final\",\"text\":\"{EXPECTED}\"}}"));
+    // The service also gives its confidence, which follows the text.
+    assert!(last.starts_with(&format!("{{\"type\":\"final\",\"text\":\"{EXPECTED}\",\"confidence\":0.")), "{last}");
     assert!(partials.len() > 5);
     assert!(partials.iter().all(|p| p.starts_with("{\"type\":\"partial\",\"text\":\"")));
 }
@@ -215,11 +216,11 @@ fn live_punctuated_final_result() {
     let port = start(Config { punctuate: true, ..Config::default() });
     let (partials, last) = run_session(port, false);
     eprintln!("punctuated: {last}");
-    // Partials are capitalized only; the final result gains punctuation
-    // and still carries the raw words.
-    assert!(partials.iter().all(|p| !p.contains(". ") && p.contains("\"raw_text\":")));
+    // Partials and the final result are punctuated and still carry the
+    // raw words.
+    assert!(partials.iter().all(|p| p.contains("\"raw_text\":")));
     assert!(last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{last}");
-    assert!(last.contains("for your country.\"}"), "{last}");
+    assert!(last.contains("for your country.\",\"confidence\":0."), "{last}");
     assert!(last.contains("\"text\":\"And so my fellow Americans"), "{last}");
 }
 
@@ -235,7 +236,7 @@ fn live_punctuation_uses_pauses_when_audio_arrives_as_spoken() {
     // goes there (see live_punctuated_final_result).
     assert!(last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{last}");
     assert!(last.contains("my fellow Americans, ask not"), "{last}");
-    assert!(last.contains("for your country.\"}"), "{last}");
+    assert!(last.contains("for your country.\",\"confidence\":0."), "{last}");
 }
 
 #[test]
@@ -273,7 +274,8 @@ fn live_auto_stop_finishes_without_being_asked() {
     let (last, at) = reader.join().unwrap().expect("no final result arrived");
     let took = at.duration_since(start);
     eprintln!("auto-stop final after {took:?}: {last}");
-    assert_eq!(last, format!("{{\"type\":\"final\",\"text\":\"{EXPECTED}\"}}"));
+    // The service also gives its confidence, which follows the text.
+    assert!(last.starts_with(&format!("{{\"type\":\"final\",\"text\":\"{EXPECTED}\",\"confidence\":0.")), "{last}");
     assert!(took > Duration::from_secs(12) && took < Duration::from_secs(15), "{took:?}");
 }
 

@@ -45,6 +45,17 @@ static class Program
         Check(text == Expected, "one-shot text");
         Check(partials.Count > 0 && Expected.StartsWith(partials[0].Split(' ')[0], StringComparison.OrdinalIgnoreCase), "partials delivered (" + partials.Count + ")");
 
+        // The same audio as a stereo WAV file in memory: converted, same text.
+        var wav = new System.IO.MemoryStream();
+        using (var w = new System.IO.BinaryWriter(wav, System.Text.Encoding.ASCII, true))
+        {
+            w.Write("RIFF".ToCharArray()); w.Write(0); w.Write("WAVEfmt ".ToCharArray()); w.Write(16);
+            w.Write((short)1); w.Write((short)2); w.Write(16000); w.Write(64000); w.Write((short)4); w.Write((short)16);
+            w.Write("data".ToCharArray()); w.Write(pcm.Length * 2);
+            for (int i = 0; i + 1 < pcm.Length; i += 2) { w.Write(pcm, i, 2); w.Write(pcm, i, 2); }
+        }
+        Check(Recognizer.Recognize(wav.ToArray()) == Expected, "WAV buffer (stereo) text");
+
         // The whole result as JSON.
         string details = Recognizer.RecognizeDetails(pcm);
         Check(details.StartsWith("{\"text\": \"and so my fellow Americans ask not"), "details: text first");

@@ -45,7 +45,8 @@ namespace Gtscribe
 
         public static string Version => Marshal.PtrToStringAnsi(Native.gts_version());
 
-        /// <summary>Recognize a whole recording (16 kHz mono 16-bit little-endian PCM).</summary>
+        /// <summary>Recognize a whole recording: 16 kHz mono 16-bit little-endian PCM, or the
+        /// contents of a WAV file of any usual kind, which is converted. Sessions take raw PCM only.</summary>
         public static string Recognize(byte[] pcm, Options options = null, Action<string> onPartial = null, bool paced = false)
         {
             if (pcm == null) throw new ArgumentNullException(nameof(pcm));

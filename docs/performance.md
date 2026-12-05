@@ -99,6 +99,8 @@ used the same 10 ms of CPU, so there is nothing to gain from it here.
 | `libgtscribe.so` (C library), Linux x86-64 | 2.8 MB |
 | `libgtscribe_jni.so`, Linux x86-64 | 2.8 MB |
 | `gtscribe` command, Linux x86-64 | 3.0 MB |
+| `libgtscribe.so` and `libgtscribe_jni.so`, Linux ARM64 | 2.6 MB |
+| `gtscribe` command, Linux ARM64 | 2.8 MB |
 | `gtscribe-server` (relay), Linux x86-64 | 2.8 MB |
 
 About 1 MB of each is the built-in punctuation model (0.8 MB) and the word
@@ -117,10 +119,22 @@ including the command-line program itself):
 | 11 s clip in real time | 4.8 MB | 30 ms (0.3 % of one core) | 3 |
 | 11 s clip at full speed, with punctuation and grammar | 7.0 MB | 10 ms | 3 |
 
+The same on ARM64 Linux (GitHub `ubuntu-24.04-arm`, Neoverse N2, run
+47442226527):
+
+| Session | Peak memory | CPU time | Threads |
+|---|---|---|---|
+| 11 s clip at full speed (2.0 s) | 4.3 MB | under 10 ms | 3 |
+| 11 s clip in real time | 4.1 MB | 20 ms (0.2 % of one core) | 3 |
+| 11 s clip at full speed, with punctuation and grammar | 6.0 MB | under 10 ms | 3 |
+
+Punctuation there takes 2.3 microseconds per word, the same as on x86-64.
+
 ## Budgets
 
 The library must run on low-end phones and old desktops. Measured values
-above are within every budget on x86-64; ARM devices still to be measured.
+above are within every budget on x86-64 and on a server-class ARM64 core;
+a low-end ARM phone is still to be measured.
 
 | | Budget |
 |---|---|

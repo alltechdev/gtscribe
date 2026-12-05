@@ -51,6 +51,33 @@ with the rule gets 35.8 % exactly right, sentence end F1 81.1 %, question
 mark F1 73.3 %, comma F1 38.6 % (precision 62.1 %, recall 28.0 %), at 2.3
 microseconds per word.
 
+A second rule (`gtscribe_punct::embedded_questions`) handles questions
+inside statements. The model sees a few words around each gap, so a
+question word in mid-sentence looks to it like the start of a question:
+it wrote "I am not sure. Which one is better?" and "Tell me what you think
+about the proposal?". The rule takes back a sentence end between a verb
+that takes such a clause ("ask", "tell me", "know", "not sure", "wonder",
+"figure out"...) and the question word when the model took the rest for a
+question, and turns a question mark into a full stop after a sentence that
+is built as a statement and only reports a question. It leaves alone
+anything in question order ("Do you know where the station is?", "I don't
+know. What do you think?", "I'm wondering, what is their record?"),
+sentences said to "you" ("You know what I mean?"), tags ("..., right?")
+and places where the speaker paused. It changes about one utterance in
+140. Measured on the same text as above:
+
+| | Before | With the rule |
+|---|---|---|
+| Category set: sentence ends right | 81 % | 82 % |
+| Category set: question mark precision / recall | 89 % / 88 % | 91 % / 88 % |
+| Five sources (43,825 utterances): question mark precision / recall | 73.9 % / 72.7 % | 74.5 % / 72.3 % |
+| All sources (129,574 utterances): question mark F1 | 70.4 % | 70.6 % |
+| All sources: exactly right | 32.8 % | 32.9 % |
+
+The gain on running text is small, because writers do not agree with the
+grammar books: about half of the sentences of the kind "I wonder if that is
+unique to Canada" end with a question mark in chat transcripts.
+
 Category set, current model:
 
 | Category | Cases | Exactly right | Sentence ends right |
@@ -130,10 +157,12 @@ phones; it suits a desktop or the relay.
   wrong (1 of 5 long cases exact).
 - Literary prose (Gutenberg): long sentences with semicolons and dialogue.
 - Capitals the recognizer adds inside sentences: still 5.5 % of words.
-- Rhetorical structures: the JFK clip comes out as "And so my fellow
-  Americans ask not. What your country can do for you? Ask what you can do
-  for your country." (the previous model put a question mark after "for
-  you" as well).
+- Rhetorical structures. The model's own marks for the JFK clip are "And
+  so my fellow Americans ask not. What your country can do for you? Ask
+  what you can do for your country."; the rule for questions inside
+  statements (below) turns that into "And so my fellow Americans ask not
+  what your country can do for you. Ask what you can do for your
+  country." A semicolon, as the speech is usually printed, is beyond it.
 
 This is not good enough to call finished. The larger model
 (`crates/gtscribe-punct-large`, measured above) closes part of the gap on
@@ -223,10 +252,13 @@ better than waiting 0.2 s for more partials. Reproduce with
 
 The CLI uses it with `--text-mode auto` when audio goes out at speaking
 speed (from stdin, or a file with `--paced`), for partials and the final
-text. Live on JFK (platforms run 47425011889) it gives "And so my fellow
+text. Live on JFK (platforms run 47425011889) it gave "And so my fellow
 Americans, ask not, what your country can do for you? Ask what you can do
 for your country.", where text alone gave "And so my fellow Americans ask
-not. What your country can do for you? …".
+not. What your country can do for you? …". With the rule for questions
+inside statements the question mark is gone as well: live at speaking
+speed, "And so my fellow Americans, ask not, what your country can do for
+you. Ask what you can do for your country."
 
 The relay does the same for `--punctuate` whenever audio arrives as it is
 spoken (it ignores pauses when a client uploads faster than 1.5 times real

@@ -71,6 +71,9 @@ gts_options gts_options_default(void);
 const char *gts_version(void);
 
 /* Recognize a complete PCM buffer. `paced` != 0 sends at recording speed.
+ * The buffer may also be the contents of a WAV file (8 to 32-bit integer,
+ * float, A-law or mu-law samples, any channels, 4 to 384 kHz): it is
+ * converted to what the service takes. Sessions take raw PCM only.
  * On GTS_OK, *text receives the transcript (may be empty). On failure,
  * *error (if not NULL) receives a message. */
 int gts_recognize(const uint8_t *pcm, size_t len, int paced,

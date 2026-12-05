@@ -67,7 +67,13 @@ public final class Gtscribe {
         nativePreconnect(proxy);
     }
 
-    /** Transcribe a complete buffer as fast as the network allows. */
+    /**
+     * Transcribe a complete buffer as fast as the network allows. The buffer
+     * is raw PCM (16 kHz, mono, 16-bit little-endian) or the contents of a
+     * WAV file of any usual kind, which is converted; the same holds for
+     * every {@code recognize} and {@code recognizeDetails} call. Sessions
+     * take raw PCM only.
+     */
     public static String recognize(byte[] pcm, PartialListener onPartial) throws GtscribeException {
         return nativeRecognize(pcm, false, 0, null, null, null, onPartial, false);
     }

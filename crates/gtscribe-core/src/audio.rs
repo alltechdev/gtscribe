@@ -1,0 +1,386 @@
+//! Reading audio that is not yet in the form the service takes.
+//!
+//! [`Audio`] wraps any reader. If the data starts with a WAV header, the
+//! samples are converted on the fly to signed 16-bit little-endian, 16 kHz,
+//! mono; anything else passes through untouched, as raw PCM already in that
+//! form. Nothing is buffered beyond what the conversion needs, so it works
+//! on files, pipes and sockets alike.
+//!
+//! WAV files may hold 8, 16, 24 or 32-bit integer samples, 32 or 64-bit
+//! floating point, A-law or mu-law, with any number of channels (mixed down
+//! by averaging) at 4 to 384 kHz.
+
+use std::io::{self, Read};
+
+/// The sample rate the service takes.
+pub const RATE: u32 = 16_000;
+
+/// Zero crossings of the resampling filter on each side of its centre.
+const ZEROS: f64 = 12.0;
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Encoding {
+    Unsigned8,
+    Int(u8),
+    Float32,
+    Float64,
+    ALaw,
+    MuLaw,
+}
+
+/// What a WAV header says about its samples.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Format {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub bits: u16,
+    encoding: Encoding,
+}
+
+impl Format {
+    fn frame_bytes(&self) -> usize {
+        usize::from(self.channels) * usize::from(self.bits / 8)
+    }
+}
+
+fn alaw(byte: u8) -> f32 {
+    let a = byte ^ 0x55;
+    let mantissa = i32::from(a & 0x0f);
+    let segment = i32::from((a & 0x70) >> 4);
+    let magnitude = match segment {
+        0 => (mantissa << 4) + 8,
+        s => ((mantissa << 4) + 0x108) << (s - 1),
+    };
+    let value = if a & 0x80 != 0 { magnitude } else { -magnitude };
+    value as f32 / 32768.0
+}
+
+fn mulaw(byte: u8) -> f32 {
+    let u = !byte;
+    let mantissa = i32::from(u & 0x0f);
+    let segment = i32::from((u & 0x70) >> 4);
+    let magnitude = (((mantissa << 3) + 0x84) << segment) - 0x84;
+    let value = if u & 0x80 != 0 { -magnitude } else { magnitude };
+    value as f32 / 32768.0
+}
+
+fn sample(bytes: &[u8], encoding: Encoding) -> f32 {
+    match encoding {
+        Encoding::Unsigned8 => (f32::from(bytes[0]) - 128.0) / 128.0,
+        Encoding::Int(16) => f32::from(i16::from_le_bytes([bytes[0], bytes[1]])) / 32768.0,
+        Encoding::Int(24) => (i32::from_le_bytes([0, bytes[0], bytes[1], bytes[2]]) >> 8) as f32 / 8_388_608.0,
+        Encoding::Int(_) => i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f32 / 2_147_483_648.0,
+        Encoding::Float32 => f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+        Encoding::Float64 => f64::from_le_bytes(bytes[..8].try_into().expect("eight bytes")) as f32,
+        Encoding::ALaw => alaw(bytes[0]),
+        Encoding::MuLaw => mulaw(bytes[0]),
+    }
+}
+
+/// Converts a stream of mono samples from one rate to 16 kHz with a
+/// windowed-sinc filter, which also removes what 16 kHz cannot carry.
+struct Resampler {
+    /// Input samples per output sample.
+    step: f64,
+    /// Filter cutoff as a fraction of the input sampling rate's half.
+    cutoff: f64,
+    /// Filter reach in input samples on each side.
+    reach: usize,
+    /// Input samples not yet left behind; `window[0]` is sample `base`.
+    window: Vec<f32>,
+    base: i64,
+    /// Total input samples received.
+    received: i64,
+    /// Next output sample number.
+    next: u64,
+}
+
+impl Resampler {
+    fn new(rate: u32) -> Resampler {
+        let step = f64::from(rate) / f64::from(RATE);
+        let cutoff = (1.0 / step).min(1.0) * 0.94;
+        Resampler { step, cutoff, reach: (ZEROS / cutoff).ceil() as usize, window: Vec::new(), base: 0, received: 0, next: 0 }
+    }
+
+    fn at(&self, index: i64) -> f32 {
+        // Before the start and past the end there is silence.
+        if index < self.base || index >= self.received {
+            0.0
+        } else {
+            self.window[(index - self.base) as usize]
+        }
+    }
+
+    fn one(&self, position: f64) -> f32 {
+        let centre = position.floor() as i64;
+        let reach = self.reach as i64;
+        let (mut sum, mut weight) = (0.0f64, 0.0f64);
+        for k in centre - reach + 1..=centre + reach {
+            let x = position - k as f64;
+            let t = x / self.reach as f64;
+            if t.abs() >= 1.0 {
+                continue;
+            }
+            let phase = std::f64::consts::PI * self.cutoff * x;
+            let sinc = if phase.abs() < 1e-9 { 1.0 } else { phase.sin() / phase };
+            let w = sinc * (0.5 + 0.5 * (std::f64::consts::PI * t).cos());
+            weight += w;
+            sum += w * f64::from(self.at(k));
+        }
+        if weight.abs() < 1e-9 {
+            0.0
+        } else {
+            (sum / weight) as f32
+        }
+    }
+
+    /// Add input; append every output sample that can now be computed.
+    /// With `end`, also those that reach past the last input sample.
+    fn push(&mut self, input: &[f32], end: bool, out: &mut Vec<f32>) {
+        self.window.extend_from_slice(input);
+        self.received += input.len() as i64;
+        loop {
+            let position = self.next as f64 * self.step;
+            let needed = position.floor() as i64 + self.reach as i64;
+            if end {
+                if position >= self.received as f64 {
+                    break;
+                }
+            } else if needed >= self.received {
+                break;
+            }
+            out.push(self.one(position));
+            self.next += 1;
+        }
+        // Forget input the filter can no longer reach.
+        let keep_from = (self.next as f64 * self.step).floor() as i64 - self.reach as i64;
+        if keep_from > self.base {
+            let drop = ((keep_from - self.base) as usize).min(self.window.len());
+            self.window.drain(..drop);
+            self.base += drop as i64;
+        }
+    }
+}
+
+enum Kind {
+    /// Not yet known: the first bytes are still being collected.
+    Unknown,
+    /// Raw PCM in the service's form already.
+    Raw,
+    Wav { format: Format, left: Option<u64>, resampler: Option<Resampler>, carry: Vec<u8> },
+}
+
+/// A reader that gives 16 kHz mono 16-bit PCM whatever it wraps: a WAV file
+/// is converted, anything else is taken to be raw PCM and passed through.
+pub struct Audio<R> {
+    inner: R,
+    kind: Kind,
+    /// Converted bytes not yet handed out.
+    ready: Vec<u8>,
+    taken: usize,
+    ended: bool,
+    failed: Option<io::Error>,
+    format: Option<Format>,
+}
+
+impl<R: Read> Audio<R> {
+    pub fn new(inner: R) -> Audio<R> {
+        Audio { inner, kind: Kind::Unknown, ready: Vec::new(), taken: 0, ended: false, failed: None, format: None }
+    }
+
+    /// The format of the WAV file being converted; `None` for raw PCM, and
+    /// before the first read.
+    pub fn format(&self) -> Option<Format> {
+        self.format
+    }
+
+    fn read_full(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut got = 0;
+        while got < buf.len() {
+            match self.inner.read(&mut buf[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(got)
+    }
+
+    fn skip(&mut self, mut bytes: u64) -> io::Result<()> {
+        let mut sink = [0u8; 1024];
+        while bytes > 0 {
+            let want = bytes.min(sink.len() as u64) as usize;
+            if self.read_full(&mut sink[..want])? < want {
+                return Err(invalid("WAV file ends inside its header"));
+            }
+            bytes -= want as u64;
+        }
+        Ok(())
+    }
+
+    /// Read the first bytes and decide what this is.
+    fn begin(&mut self) -> io::Result<()> {
+        let mut head = [0u8; 12];
+        let got = self.read_full(&mut head)?;
+        if got < 12 || &head[..4] != b"RIFF" || &head[8..] != b"WAVE" {
+            self.ready.extend_from_slice(&head[..got]);
+            self.kind = Kind::Raw;
+            return Ok(());
+        }
+        let mut format: Option<Format> = None;
+        loop {
+            let mut chunk = [0u8; 8];
+            if self.read_full(&mut chunk)? < 8 {
+                return Err(invalid("WAV file has no audio data"));
+            }
+            let size = u64::from(u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]));
+            match &chunk[..4] {
+                b"fmt " => {
+                    if !(16..=4096).contains(&size) {
+                        return Err(invalid("WAV format description has an impossible size"));
+                    }
+                    let mut f = vec![0u8; size as usize + (size as usize & 1)];
+                    if self.read_full(&mut f)? < f.len() {
+                        return Err(invalid("WAV file ends inside its header"));
+                    }
+                    let mut tag = u16::from_le_bytes([f[0], f[1]]);
+                    let channels = u16::from_le_bytes([f[2], f[3]]);
+                    let sample_rate = u32::from_le_bytes([f[4], f[5], f[6], f[7]]);
+                    let bits = u16::from_le_bytes([f[14], f[15]]);
+                    // "Extensible": the real format is in the sub-format field.
+                    if tag == 0xFFFE && f.len() >= 26 {
+                        tag = u16::from_le_bytes([f[24], f[25]]);
+                    }
+                    let encoding = match (tag, bits) {
+                        (1, 8) => Encoding::Unsigned8,
+                        (1, 16 | 24 | 32) => Encoding::Int(bits as u8),
+                        (3, 32) => Encoding::Float32,
+                        (3, 64) => Encoding::Float64,
+                        (6, 8) => Encoding::ALaw,
+                        (7, 8) => Encoding::MuLaw,
+                        _ => return Err(invalid(format!("unsupported WAV encoding (format {tag}, {bits} bits)"))),
+                    };
+                    if channels == 0 || channels > 64 {
+                        return Err(invalid(format!("unsupported WAV channel count {channels}")));
+                    }
+                    if !(4_000..=384_000).contains(&sample_rate) {
+                        return Err(invalid(format!("unsupported WAV sample rate {sample_rate}")));
+                    }
+                    format = Some(Format { sample_rate, channels, bits, encoding });
+                }
+                b"data" => {
+                    let format = format.ok_or_else(|| invalid("WAV audio data comes before its format"))?;
+                    // Writers that stream do not know the size: they leave
+                    // zero or all ones, and the data runs to the end.
+                    let left = if size == 0 || size >= 0xFFFF_FFF0 { None } else { Some(size) };
+                    let resampler = (format.sample_rate != RATE).then(|| Resampler::new(format.sample_rate));
+                    self.format = Some(format);
+                    self.kind = Kind::Wav { format, left, resampler, carry: Vec::new() };
+                    return Ok(());
+                }
+                _ => self.skip(size + (size & 1))?,
+            }
+        }
+    }
+
+    /// Convert more input into `ready`. Returns false at the end.
+    fn fill(&mut self) -> io::Result<bool> {
+        if matches!(self.kind, Kind::Unknown) {
+            self.begin()?;
+            if !self.ready.is_empty() {
+                return Ok(true);
+            }
+        }
+        let mut input = [0u8; 16_384];
+        let want = match &self.kind {
+            Kind::Wav { left: Some(left), .. } => (*left).min(input.len() as u64) as usize,
+            _ => input.len(),
+        };
+        let got = if want == 0 {
+            0
+        } else {
+            loop {
+                match self.inner.read(&mut input[..want]) {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    other => break other?,
+                }
+            }
+        };
+        let Kind::Wav { format, left, resampler, carry } = &mut self.kind else {
+            self.ready.extend_from_slice(&input[..got]);
+            return Ok(got > 0);
+        };
+        if let Some(left) = left {
+            *left -= got as u64;
+        }
+        let end = got == 0;
+        carry.extend_from_slice(&input[..got]);
+        let frame = format.frame_bytes();
+        let frames = carry.len() / frame;
+        let width = usize::from(format.bits / 8);
+        let mut mono = Vec::with_capacity(frames);
+        for f in carry[..frames * frame].chunks_exact(frame) {
+            let sum: f32 = f.chunks_exact(width).map(|s| sample(s, format.encoding)).sum();
+            mono.push(sum / f32::from(format.channels));
+        }
+        carry.drain(..frames * frame);
+        let out = match resampler {
+            Some(r) => {
+                let mut out = Vec::with_capacity(mono.len());
+                r.push(&mono, end, &mut out);
+                out
+            }
+            None => mono,
+        };
+        for s in out {
+            let v = (f64::from(s) * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
+            self.ready.extend_from_slice(&v.to_le_bytes());
+        }
+        Ok(!end)
+    }
+}
+
+impl<R: Read> Read for Audio<R> {
+    /// Fills `buf` whenever that much audio is left, so that a caller
+    /// asking for whole chunks gets whole chunks.
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut done = 0;
+        while done < buf.len() {
+            if self.taken == self.ready.len() {
+                if self.ended {
+                    break;
+                }
+                self.ready.clear();
+                self.taken = 0;
+                match self.fill() {
+                    Ok(true) => {}
+                    Ok(false) => self.ended = true,
+                    // What was converted before the error is handed out
+                    // first; the error comes with the next call.
+                    Err(e) if done == 0 => return Err(e),
+                    Err(e) => {
+                        self.failed = Some(e);
+                        self.ended = true;
+                        break;
+                    }
+                }
+                continue;
+            }
+            let n = (buf.len() - done).min(self.ready.len() - self.taken);
+            buf[done..done + n].copy_from_slice(&self.ready[self.taken..self.taken + n]);
+            self.taken += n;
+            done += n;
+        }
+        if done == 0 {
+            if let Some(e) = self.failed.take() {
+                return Err(e);
+            }
+        }
+        Ok(done)
+    }
+}
