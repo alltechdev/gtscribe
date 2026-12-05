@@ -308,7 +308,15 @@ on screen before the end: 75.4 %, 86.5 % and 77.8 %.
 The second snapshot is now the built-in model: it is ahead on the
 category set, on held-out text as a whole and on live clips, at the
 price of 42 microseconds per word instead of 2.3. Every offline test of
-the workspace passes with it. The run goes on, and a later state of it
+the workspace passes with it (`scripts/ci-local.sh`, all checks).
+
+A second set of live clips, made after the change: the 647 FLEURS
+en_us recordings (read sentences from Wikipedia, with the references'
+own punctuation), recognized live at full speed. From the text alone the
+new model gets 31.1 % of them exactly right, sentence end F1 82.2 %,
+comma precision 62.6 % and recall 24.0 %; the linear model 20.7 %, 72.5 %,
+56.5 % and 16.0 %. (`gtscribe-tools pause-levels` makes the level file
+for a manifest of one's own.) The run goes on, and a later state of it
 replaces this one if it scores better the same way
 (`scripts/eval-punctuation.sh`).
 
