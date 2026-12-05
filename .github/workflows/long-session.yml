@@ -1,6 +1,9 @@
-# How long may one real-time session last? Sends the public recording over
-# and over, at speaking speed, for about five and a half minutes on a
-# direct connection, and reports when results stop. Runs only when
+# A live session longer than the service allows (it ends a session 300 s
+# after it began): the public recording over and over, at speaking speed,
+# for five and a half minutes on a direct connection. The client continues
+# in a new upstream session at a pause; all thirty repetitions must be in
+# the one result. Then the same with continuation turned off, to see the
+# service's limit itself, and the recording at full speed. Runs only when
 # .github/run-long changes or from the "Run workflow" button.
 name: long-session
 on:
@@ -32,7 +35,22 @@ jobs:
           echo "last partial: $(grep partial partials.log | tail -1 | cut -c1-60)"
           grep -v '"type": "partial"' partials.log | tail -3
           cut -c1-200 final.json
-          echo "times the clip's last word was heard: $(grep -o 'for your country' final.json | wc -l)"
+          heard=$(grep -o 'for your country' final.json | wc -l)
+          echo "times the clip's last word was heard: $heard"
+          test "$heard" -eq 30
+          # No partial may ever show more than the whole text (a late result
+          # of the session before the continuation must stay in its place).
+          longest=$(grep partial partials.log | awk '{ if (NF > n) n = NF } END { print n }')
+          final=$(wc -w < final.json)
+          echo "longest partial line: $longest fields; final: $final words"
+          test "$longest" -le $((final + 20))
+      - name: The service's own limit (continuation off)
+        run: |
+          set +e
+          target/release/gtscribe transcribe long.pcm --paced --times --no-continue > limit.json 2> limit.log
+          echo "exit=$?"
+          echo "last partial: $(grep partial limit.log | tail -1 | cut -c1-60)"
+          grep -v '"type": "partial"' limit.log | tail -2
       - name: The same at full speed
         run: |
           set +e

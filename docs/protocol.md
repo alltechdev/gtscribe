@@ -353,6 +353,14 @@ Related live observations:
 - An utterance of one short word is often dropped when the audio stops
   right after it; half a second of silence after the audio is enough to
   keep it (see `accuracy.md`).
+- A session is closed by the service 300 seconds after it began: `/down`
+  ends without a completion. It counts time, not audio: 330 s of audio
+  sent in 55 s is transcribed whole, the same audio sent as it is spoken
+  ends at 299.5 s. A live client has to continue in a new session before
+  that (see `reliability.md`).
+- Every partial result carries how far into the audio it reaches, and the
+  partial results and those positions are the same whether the audio is
+  sent as it is spoken or four times as fast.
 
 ## Cancellation, memory, and application integration
 

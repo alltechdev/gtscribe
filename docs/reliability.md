@@ -134,7 +134,32 @@ short remark by a new voice right after another speaker can go missing.
 Audio spliced from different speakers is not what dictation looks like,
 but a recording of several people talking is.
 
-LONG_SESSION_LIMIT
+## A live session ends after five minutes
+
+The service closes a session 300 seconds after it began, whatever is
+happening in it: `/down` simply ends, without a final result. Seen twice
+from the development machine (last partial result at 299.9 s both times)
+and once from a GitHub runner on a direct connection (299.5 s; `long-session`
+workflow, run 47478208415). A recording of the same 330 s sent at full
+speed is unaffected: it is over in under a minute (all 30 repetitions of
+the clip recognized, 54.5 s). Before this was handled, a dictation of
+more than five minutes ended with an error and no text.
+
+**Handling:** a live session (`StreamingSession`, and so the sessions of
+the C, Java and .NET libraries, the relay and the command line's live
+input) that is 240 s old goes on in a new upstream session at the next
+pause of a quarter of a second or more, or 45 s later if the speaker
+never pauses. The connections for it are opened a few seconds ahead. The
+caller notices nothing: partial results keep the earlier text in front,
+the counts of settled words and of audio covered go on from where they
+were, the final result is the whole text, and its segments keep their
+place in time. The audio before the pause goes to the old session, which
+finishes by itself; the audio after it to the new one. If an earlier part
+fails after its words were shown, they stay as last shown.
+`Options::continue_after` sets the age (`None` turns it off). One-shot
+`recognize` is a single upstream session; at full speed the 330 s
+recording took 54.5 s of it. How long a recording fits in one is not
+measured.
 
 ## Cancel or deadline while a system call holds the session
 
@@ -158,6 +183,7 @@ session thread held in a slow callback.
 | `fallback_profiles` | none | Request profiles tried in order when the service rejects the one before |
 | `read_timeout` | 18 s | Longest silence on a connection (on `/up` after the upload: on both connections) |
 | `trailing_silence` | 0.5 s | Silence sent after the last audio; 0 disables |
+| `continue_after` | 240 s | Age at which a live session goes on in a new upstream session at the next pause; none disables |
 
 `Capture::attempts` counts the sessions started for one recognition and
 `Capture::retried_after` says why each earlier one was given up (failure

@@ -264,6 +264,7 @@ ended with HTTP 500 on `/up`. A user would have lost everything they said.
 | [x] | Very short audio (20, 100, 300 ms cut from speech): completes, empty text | L `live_very_short_audio` |
 | [x] | 33 s and 66 s of continuous audio, real time and at full speed: complete transcripts (one word heard differently at a splice; that is recognition, not transport) | CLI `transcribe --paced` on 3× and 6× the fixture; L `live_longer_than_30_and_60_seconds` |
 | [x] | Recordings of 130 s and 199 s at full speed: complete (26 s and 69 s). Before the fix every recognition that needed more than 18 s failed: the answer on `/up` comes only when the service has worked through the audio. The wait now goes on while `/down` delivers | E `answer_on_up_may_take_longer_than_the_read_timeout_while_results_arrive`, `silence_on_both_connections_still_times_out`; CLI `transcribe` on EdAcc C34A-03312 and C25A-00888 |
+| [~] | The service ends a session 300 s after it began, with no result (seen from the development machine twice, 299.9 s, and from a GitHub runner on a direct connection, 299.5 s; `long-session` workflow run 47478208415). A live session now goes on in a new upstream session at the next pause once it is 240 s old (45 s later without a pause): one growing text for the caller, counts and segment times carried on, every byte of audio in exactly one upstream session. LONG_LIVE | E `long_live_session_continues_in_a_new_upstream_session`, `continued_session_counts_from_its_beginning`, `continuation_can_be_turned_off` |
 | [x] | One-word recordings: 60 % came back empty when the audio stopped right after the word; 0.5 s of silence is now sent after the last audio (35 % empty) | E `trailing_silence_follows_the_last_audio`, `no_trailing_silence_without_audio`, `trailing_silence_is_replayed_once_after_a_dropped_start`; `bench` on Speech Commands |
 | [x] | 8 s of silence between two utterances: both transcribed, session stays open | L `live_long_silence_in_the_middle_of_speech` |
 | [x] | Several sessions in parallel | Java `LiveTest` (4 at once); `bench` runs 8 at once |
@@ -711,6 +712,9 @@ Verified live on Linux with the release binary, 2026-12-04:
       x86_64; `sample-debug.apk` 4.9 MB). Run 47406704189: installed on the
       x86_64 API 30 emulator, the app's self-test (`Gtscribe.recognize` on
       the bundled recording) PASSED in 3.9 s with the exact transcript
+- [x] The sample APK (arm64, armv7, x86_64) and the AAR are kept by every
+      `platforms` run as the artifact `gtscribe-android`, ready for `adb
+      install` (run 47478113706: 9.9 MB)
 - [ ] Sample app on a real phone (microphone path)
 - [x] C# / .NET wrapper over the C ABI (`bindings/dotnet/Gtscribe.cs`,
       live test program `bindings/dotnet/LiveTest`): not compiled on the dev
@@ -798,9 +802,15 @@ so the web path is a relay built from the same core.
       file field gives the exact JFK text 2.0 s after it was chosen (the
       recording lasts 11 s), and a text file gives "this file is not audio
       the browser can read" (`live_file_in_chrome`)
-- [ ] The same in Firefox. Tried here with Firefox 155: no audio server on
-      this machine, so no AudioContext ever leaves "suspended" and nothing
-      can be captured; needs a machine with one
+- [x] The same in Firefox (`tests/firefox.rs`, driven through
+      geckodriver's HTTP interface by the test itself). Firefox has no
+      file-fed fake microphone, so the page's `getUserMedia` is replaced by
+      a stream that plays the recording through Web Audio; capture, rate
+      conversion, WebSocket and page are the real ones. Firefox 161 on
+      GitHub's Linux runner with PulseAudio (run 47478113706): 19 live
+      updates and the exact final text, on the AudioWorklet path, from a
+      44.1 kHz context. Not runnable on the development machine: without
+      an audio server Firefox never starts an AudioContext
 - [~] Discourse theme component (`discourse-gtscribe/`): mic button in the
       composer, live text at the cursor, relay URL and group settings.
       Written; not yet installed in a Discourse instance. Its capture code
@@ -874,7 +884,14 @@ so the web path is a relay built from the same core.
       core live 17 of 17, relay live 16 of 16, C with the WAV checks;
       Windows passed in full (C, Java and .NET each with the WAV buffer
       check), Android passed in full; ARM64 (run 47471192734) passed in
-      full as well
+      full as well. Run 47478113706 (pauses by position, POST
+      endpoint, other formats refused, Firefox): Linux passed in full with
+      the Firefox step, Android passed and left the artifact
+      `gtscribe-android` (sample APK and AAR, 9.9 MB), ARM64 (47478113840)
+      passed; Windows stopped in the offline tests at
+      `later_sessions_resume_the_tls_session`: of a session's two
+      connections, opened together, one had finished its handshake before
+      the other began, which then resumed. The test now allows that
 
 ## 10. Handling changes to the undocumented API
 

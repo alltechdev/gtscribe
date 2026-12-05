@@ -32,7 +32,6 @@ jobs:
       - name: Offline and live checks (same script as on the dev machine)
         run: scripts/ci-local.sh --live
       - name: Live - Firefox (needs an audio server, so only here)
-        continue-on-error: true
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio > /dev/null
           pulseaudio --start --exit-idle-time=-1

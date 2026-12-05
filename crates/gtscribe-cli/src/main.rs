@@ -39,6 +39,9 @@ usage:
       --details      add the segments to the final record: where each is in
                      the audio, its confidence and the other readings
       --identifier   never rewrite the text (codes, identifiers)
+      --no-continue  live input: do not go on in a new session when this one
+                     nears the service's five-minute limit (it then ends
+                     with an error there)
       --stats        report peak memory and CPU time on stderr (Linux, Android)
       --auto-stop S  with '-': stop by itself once speech is followed by S
                      seconds of quiet, instead of waiting for end of input
@@ -143,6 +146,26 @@ fn text_fields(raw: &str, mode: TextMode, identifier: bool, grammar: bool) -> St
     format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&gtscribe_text::format(raw, options)))
 }
 
+/// A file handed out at the speed it plays: 32,000 bytes a second.
+struct Paced {
+    inner: gtscribe_core::Audio<File>,
+    started: Option<Instant>,
+    served: u64,
+}
+
+impl Read for Paced {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let started = *self.started.get_or_insert_with(Instant::now);
+        let due = std::time::Duration::from_micros(self.served * 1_000_000 / 32_000);
+        if let Some(wait) = due.checked_sub(started.elapsed()) {
+            std::thread::sleep(wait);
+        }
+        let n = self.inner.read(buf)?;
+        self.served += n as u64;
+        Ok(n)
+    }
+}
+
 /// A file read as it is sent: pauses in it go to the live punctuator.
 struct PauseReader {
     inner: gtscribe_core::Audio<File>,
@@ -232,6 +255,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut trailing = None;
     let mut details = false;
     let mut text_only = false;
+    let mut no_continue = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -243,6 +267,7 @@ fn transcribe(args: &[String]) -> ExitCode {
             }
             "--times" => times = true,
             "--identifier" => identifier = true,
+            "--no-continue" => no_continue = true,
             "--stats" => stats = true,
             "--trailing-silence" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
                 Some(s) if s.is_finite() && (0.0..=30.0).contains(&s) => trailing = Some(Duration::from_secs_f64(s)),
@@ -295,6 +320,9 @@ fn transcribe(args: &[String]) -> ExitCode {
     }
     let profile = profiles.remove(0);
     let mut options = Options { timeout, cancel: cancel.clone(), profile, fallback_profiles: profiles, ..Options::default() };
+    if no_continue {
+        options.continue_after = None;
+    }
     if let Some(t) = trailing {
         options.trailing_silence = t;
     }
@@ -334,10 +362,21 @@ fn transcribe(args: &[String]) -> ExitCode {
     if auto_stop.is_some() && path != "-" {
         return usage_error("--auto-stop is for live input ('-')");
     }
-    let result: gtscribe_core::Result<Transcript> = if path == "-" {
-        if paced {
+    // Live input: stdin, or a file played at speaking speed. Either is a
+    // live session, which may run past the service's five-minute limit
+    // (it continues in a new session at a pause).
+    let result: gtscribe_core::Result<Transcript> = if path == "-" || paced {
+        if path == "-" && paced {
             return usage_error("--paced is for files; stdin is sent as it arrives");
         }
+        let input: Box<dyn Read + Send> = if path == "-" {
+            Box::new(gtscribe_core::Audio::new(io::stdin()))
+        } else {
+            match File::open(&path) {
+                Ok(f) => Box::new(Paced { inner: gtscribe_core::Audio::new(f), started: None, served: 0 }),
+                Err(e) => return fail(&Error::Io(e)),
+            }
+        };
         // A blocking stdin read cannot be interrupted, so it runs on its own
         // thread and feeds a session that cancellation and deadlines can stop.
         let session = match StreamingSession::start(options, on_partial) {
@@ -354,7 +393,7 @@ fn transcribe(args: &[String]) -> ExitCode {
         let feeder_live = live.clone();
         std::thread::spawn(move || {
             let mut detector = gtscribe_core::PauseDetector::new();
-            let mut stdin = gtscribe_core::Audio::new(io::stdin().lock());
+            let mut stdin = input;
             let mut buf = vec![0u8; 3200];
             let r = loop {
                 match stdin.read(&mut buf) {

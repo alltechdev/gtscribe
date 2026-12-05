@@ -283,6 +283,13 @@ pub struct Options {
     /// sample went out minus this is how far recognition is behind the
     /// speaker.
     pub audio_micros: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    /// For [`StreamingSession`]: the service ends a session 300 seconds
+    /// after it began, with no result. A live session older than this
+    /// therefore continues in a fresh one, unnoticed by the caller: at the
+    /// next pause in the speech, or 45 seconds later if the speaker never
+    /// pauses. Partial results and the final text cover the whole session.
+    /// `None` turns this off. Default: 240 seconds.
+    pub continue_after: Option<Duration>,
     /// When set, the raw exchange is recorded here (see [`Capture`]).
     pub capture: Option<std::sync::Arc<std::sync::Mutex<Capture>>>,
     /// Configuration values and request paths (locale, client metadata...).
@@ -310,6 +317,7 @@ impl Default for Options {
             trailing_silence: Duration::from_millis(500),
             settled_words: None,
             audio_micros: None,
+            continue_after: Some(Duration::from_secs(240)),
             capture: None,
             profile: wire::Profile::default(),
             fallback_profiles: Vec::new(),
@@ -908,6 +916,59 @@ pub struct StreamingSession {
     deadline: Option<Instant>,
     silence: Option<crate::vad::SilenceDetector>,
     speech_ended: bool,
+    /// What a continuation ([`Options::continue_after`]) needs.
+    options: Options,
+    shared: std::sync::Arc<Whole>,
+    /// When the part of the session now running began.
+    part_started: Instant,
+    /// Earlier parts whose final results are still awaited or collected.
+    earlier: Vec<Earlier>,
+    pauses: crate::vad::PauseDetector,
+    /// Bytes of audio written in all.
+    written: u64,
+    preconnected: bool,
+    /// How far into the current part's audio its results have come.
+    part_reach: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// The audio of the current part that no result has covered yet, and
+    /// where in the part it begins (bytes): what a new upstream session
+    /// is given if this one is lost.
+    unreached: Vec<u8>,
+    unreached_from: u64,
+}
+
+/// An earlier part of a continued session.
+struct Earlier {
+    worker: Option<Receiver<Result<Transcript>>>,
+    result: Option<Transcript>,
+    /// Seconds of audio before this part.
+    offset: f64,
+}
+
+type OnPartial = Box<dyn FnMut(&str) + Send>;
+
+/// What the parts of a continued session share with the caller's side.
+struct Whole {
+    callback: std::sync::Mutex<OnPartial>,
+    state: std::sync::Mutex<Parts>,
+    settled: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+    reach: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+}
+
+#[derive(Default)]
+struct Parts {
+    /// The text of each earlier part: its last partial result until its
+    /// final result is in.
+    texts: Vec<String>,
+    /// The latest partial result of the part now running.
+    current: String,
+    /// Microseconds of audio before the part now running.
+    micros_before: u64,
+}
+
+impl Parts {
+    fn before(&self) -> String {
+        self.texts.iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" ")
+    }
 }
 
 /// How long a cancelled or timed-out [`StreamingSession`] waits for its
@@ -917,12 +978,96 @@ const ABORT_GRACE: Duration = Duration::from_millis(500);
 /// Queue depth, as in the original implementation (64 chunks).
 const QUEUE_CHUNKS: usize = 64;
 
+/// A session that found no pause this long after
+/// [`Options::continue_after`] continues in a new one regardless.
+const CONTINUE_WITHOUT_PAUSE: Duration = Duration::from_secs(45);
+
+/// A pause at least this long is a place to continue in a new session.
+const CONTINUE_AT_PAUSE: Duration = Duration::from_millis(250);
+
+/// At most this much audio is kept for a lost upstream session's successor.
+const UNREACHED_MAX: usize = 30 * 32_000;
+
+type Part = (SyncSender<Vec<u8>>, Receiver<Result<Transcript>>, std::sync::Arc<std::sync::atomic::AtomicU64>);
+
 impl StreamingSession {
     /// Open both connections and start streaming in a background thread.
-    pub fn start(options: Options, on_partial: impl FnMut(&str) + Send + 'static) -> Result<Self> {
-        let (tx, rx) = mpsc::sync_channel(QUEUE_CHUNKS);
+    pub fn start(mut options: Options, on_partial: impl FnMut(&str) + Send + 'static) -> Result<Self> {
         let cancel = options.cancel.clone();
         let deadline = options.timeout.map(|t| Instant::now() + t);
+        let shared = std::sync::Arc::new(Whole {
+            callback: std::sync::Mutex::new(Box::new(on_partial)),
+            state: std::sync::Mutex::new(Parts::default()),
+            settled: options.settled_words.take(),
+            reach: options.audio_micros.take(),
+        });
+        let (tx, done, part_reach) = Self::part(&options, &shared, deadline, 0)?;
+        Ok(StreamingSession {
+            tx: Some(tx),
+            cancel,
+            worker: Some(done),
+            deadline,
+            silence: None,
+            speech_ended: false,
+            options,
+            shared,
+            part_started: Instant::now(),
+            earlier: Vec::new(),
+            pauses: crate::vad::PauseDetector::new(),
+            written: 0,
+            preconnected: false,
+            part_reach,
+            unreached: Vec::new(),
+            unreached_from: 0,
+        })
+    }
+
+    /// Start one upstream session. Its partial results reach the caller
+    /// with the text of the earlier parts in front, and its counts of
+    /// settled words and of audio covered are added to theirs.
+    fn part(options: &Options, shared: &std::sync::Arc<Whole>, deadline: Option<Instant>, index: usize) -> Result<Part> {
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+        let (tx, rx) = mpsc::sync_channel(QUEUE_CHUNKS);
+        let mut options = options.clone();
+        // Whatever is left of the caller's deadline.
+        options.timeout = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+        let settled = std::sync::Arc::new(AtomicUsize::new(0));
+        let reach = std::sync::Arc::new(AtomicU64::new(0));
+        options.settled_words = Some(settled.clone());
+        options.audio_micros = Some(reach.clone());
+        let part_reach = reach.clone();
+        let shared = shared.clone();
+        let on_partial = move |partial: &str| {
+            let text = {
+                let mut state = shared.state.lock().unwrap_or_else(|p| p.into_inner());
+                // A result of a part that has been continued since (its
+                // last words are still coming in): it takes its place among
+                // the earlier parts, in front of the newer one's text.
+                let superseded = state.texts.len() > index;
+                if superseded {
+                    state.texts[index] = partial.to_owned();
+                } else {
+                    state.current = partial.to_owned();
+                }
+                let before = state.before();
+                let partial = if superseded { state.current.clone() } else { partial.to_owned() };
+                let partial = partial.as_str();
+                if superseded {
+                    // Counts belong to the newest part; leave them.
+                } else if let Some(out) = &shared.settled {
+                    out.store(before.split_whitespace().count() + settled.load(Ordering::SeqCst), Ordering::SeqCst);
+                }
+                if let (false, Some(out)) = (superseded, &shared.reach) {
+                    out.store(state.micros_before + reach.load(Ordering::SeqCst), Ordering::SeqCst);
+                }
+                match (before.is_empty(), partial.is_empty()) {
+                    (true, _) => partial.to_owned(),
+                    (false, true) => before,
+                    (false, false) => format!("{before} {partial}"),
+                }
+            };
+            (shared.callback.lock().unwrap_or_else(|p| p.into_inner()))(&text)
+        };
         let (done_tx, done) = mpsc::channel();
         std::thread::Builder::new()
             .name("gtscribe-session".into())
@@ -931,7 +1076,173 @@ impl StreamingSession {
                 let _ = done_tx.send(run(&mut src, false, &options, Box::new(on_partial)));
             })
             .map_err(Error::Io)?;
-        Ok(StreamingSession { tx: Some(tx), cancel, worker: Some(done), deadline, silence: None, speech_ended: false })
+        Ok((tx, done, part_reach))
+    }
+
+    /// Before audio is queued: is it time to continue in a new upstream
+    /// session, and is this a good place?
+    fn continue_if_due(&mut self, pcm: &[u8]) {
+        let Some(after) = self.options.continue_after else { return };
+        let paused = self.pauses.push(pcm).iter().any(|p| p.length >= CONTINUE_AT_PAUSE);
+        let age = self.part_started.elapsed();
+        // Have the connections for the next part open in good time.
+        if !self.preconnected && age + Duration::from_secs(8) >= after {
+            self.preconnected = true;
+            let options = self.options.clone();
+            let _ = std::thread::Builder::new().name("gtscribe-preconnect".into()).spawn(move || {
+                let _ = preconnect(&options);
+            });
+        }
+        if age < after || !(paused || age >= after + CONTINUE_WITHOUT_PAUSE) || self.tx.is_none() {
+            return;
+        }
+        // If the new part cannot be started, the old one simply goes on.
+        let Ok((tx, done, reach)) = Self::part(&self.options, &self.shared, self.deadline, self.earlier.len() + 1) else { return };
+        let offset = {
+            let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+            let offset = state.micros_before as f64 / 1e6;
+            // Until the old part's final result is in, its last partial
+            // stands for it.
+            let last = std::mem::take(&mut state.current);
+            state.texts.push(last);
+            state.micros_before = self.written * 1_000_000 / 32_000;
+            offset
+        };
+        // Dropping the old sender ends that part's audio: it finishes by
+        // itself and its result is collected later.
+        self.tx = Some(tx);
+        let old = self.worker.replace(done);
+        self.earlier.push(Earlier { worker: old, result: None, offset });
+        self.part_started = Instant::now();
+        self.preconnected = false;
+        self.part_reach = reach;
+        self.unreached.clear();
+        self.unreached_from = 0;
+    }
+
+    /// Keep the audio that no result of the current part has covered yet.
+    fn keep(&mut self, pcm: &[u8]) {
+        if self.options.continue_after.is_none() || self.options.retries == 0 {
+            return;
+        }
+        self.unreached.extend_from_slice(pcm);
+        let covered = (self.part_reach.load(std::sync::atomic::Ordering::SeqCst) * 32 / 1000) & !1;
+        let mut drop = covered.saturating_sub(self.unreached_from).min(self.unreached.len() as u64) as usize;
+        drop = drop.max(self.unreached.len().saturating_sub(UNREACHED_MAX)) & !1;
+        if drop > 0 {
+            self.unreached.drain(..drop);
+            self.unreached_from += drop as u64;
+        }
+    }
+
+    /// The current upstream session was lost after its results had begun
+    /// (before that, it is started again by itself). What it had shown
+    /// stays; a new one takes over from the audio its results had not yet
+    /// covered. Returns the error if that is not possible.
+    fn recover(&mut self, error: Error) -> Result<()> {
+        let shown = self.part_reach.load(std::sync::atomic::Ordering::SeqCst) > 0;
+        if self.options.continue_after.is_none()
+            || self.options.retries == 0
+            || !shown
+            || matches!(error, Error::Cancelled | Error::Callback)
+            || self.cancel.is_cancelled()
+            || self.deadline.is_some_and(|d| Instant::now() >= d)
+        {
+            return Err(error);
+        }
+        let Ok((tx, done, reach)) = Self::part(&self.options, &self.shared, self.deadline, self.earlier.len() + 1) else {
+            return Err(error);
+        };
+        let offset = {
+            let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+            let offset = state.micros_before as f64 / 1e6;
+            let last = std::mem::take(&mut state.current);
+            state.texts.push(last);
+            state.micros_before = (self.written - self.unreached.len() as u64) * 1_000_000 / 32_000;
+            offset
+        };
+        self.earlier.push(Earlier { worker: None, result: None, offset });
+        for piece in self.unreached.chunks(3200) {
+            if tx.send(piece.to_vec()).is_err() {
+                return Err(error);
+            }
+        }
+        self.tx = Some(tx);
+        self.worker = Some(done);
+        self.part_started = Instant::now();
+        self.preconnected = false;
+        self.part_reach = reach;
+        self.unreached_from = 0;
+        Ok(())
+    }
+
+    /// Take in the final results of earlier parts that have arrived (all of
+    /// them when `wait`; then an error of one of them is the session's).
+    fn collect(&mut self, wait: bool) -> Result<()> {
+        for (i, part) in self.earlier.iter_mut().enumerate() {
+            let Some(worker) = &part.worker else { continue };
+            let result = if wait {
+                loop {
+                    if self.cancel.is_cancelled() {
+                        return Err(Error::Cancelled);
+                    }
+                    if self.deadline.is_some_and(|d| Instant::now() >= d) {
+                        return Err(Error::Timeout("recognition session deadline exceeded".into()));
+                    }
+                    match worker.recv_timeout(POLL) {
+                        Ok(r) => break Some(r),
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break None,
+                    }
+                }
+            } else {
+                worker.try_recv().ok()
+            };
+            match result {
+                Some(Ok(transcript)) => {
+                    let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+                    if let Some(text) = state.texts.get_mut(i) {
+                        *text = transcript.text.clone();
+                    }
+                    part.result = Some(transcript);
+                    part.worker = None;
+                }
+                // An earlier part that failed after its words were shown:
+                // they stay as they were last shown, unconfirmed, rather
+                // than taking the rest of the session down with them.
+                Some(Err(_)) => part.worker = None,
+                None if wait => part.worker = None,
+                None => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The whole session's transcript from its last part and the earlier ones.
+    fn joined(&mut self, last: Transcript) -> Transcript {
+        if self.earlier.is_empty() {
+            return last;
+        }
+        let state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+        let mut texts: Vec<&str> = state.texts.iter().map(String::as_str).collect();
+        texts.push(&last.text);
+        let text = texts.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
+        let mut segments = Vec::new();
+        let shifted = |segments: &mut Vec<wire::Segment>, part: &Transcript, offset: f64| {
+            for s in &part.segments {
+                let mut s = s.clone();
+                s.start = s.start.map(|t| t + Duration::from_secs_f64(offset));
+                s.end = s.end.map(|t| t + Duration::from_secs_f64(offset));
+                segments.push(s);
+            }
+        };
+        for part in &self.earlier {
+            if let Some(t) = &part.result {
+                shifted(&mut segments, t, part.offset);
+            }
+        }
+        shifted(&mut segments, &last, state.micros_before as f64 / 1e6);
+        Transcript { text, channel: last.channel, profile: last.profile, segments }
     }
 
     /// The session thread's result. After a cancel or the deadline, waits at
@@ -1000,12 +1311,21 @@ impl StreamingSession {
             return Ok(());
         }
         self.listen(pcm);
+        self.continue_if_due(pcm);
+        let _ = self.collect(false);
+        self.written += pcm.len() as u64;
+        self.keep(pcm);
         let mut item = pcm.to_vec();
         loop {
             let Some(tx) = &self.tx else { return Err(Error::protocol("session already ended")) };
             match tx.try_send(item) {
                 Ok(()) => return Ok(()),
-                Err(TrySendError::Disconnected(_)) => return Err(self.ended()),
+                Err(TrySendError::Disconnected(_)) => {
+                    // Lost: a new upstream session, if there can be one,
+                    // has been given this audio with the rest not covered.
+                    let lost = self.ended();
+                    return self.recover(lost);
+                }
                 Err(TrySendError::Full(back)) => {
                     if self.cancel.is_cancelled() || self.deadline.is_some_and(|d| Instant::now() >= d) {
                         return Err(self.ended());
@@ -1023,14 +1343,38 @@ impl StreamingSession {
         if pcm.is_empty() {
             return Ok(true);
         }
+        if self.tx.is_none() {
+            return Err(Error::protocol("session already ended"));
+        }
+        // Looked at only once per piece of audio, also when the queue is
+        // full and the caller offers it again.
+        let mut probe = self.pauses.clone();
+        let before = (self.part_started, self.earlier.len());
+        self.continue_if_due(pcm);
+        let continued = before.1 != self.earlier.len();
         let Some(tx) = &self.tx else { return Err(Error::protocol("session already ended")) };
         match tx.try_send(pcm.to_vec()) {
             Ok(()) => {
                 self.listen(pcm);
+                self.written += pcm.len() as u64;
+                self.keep(pcm);
+                let _ = self.collect(false);
                 Ok(true)
             }
+            Err(TrySendError::Full(_)) if !continued => {
+                std::mem::swap(&mut self.pauses, &mut probe);
+                Ok(false)
+            }
             Err(TrySendError::Full(_)) => Ok(false),
-            Err(TrySendError::Disconnected(_)) => Err(self.ended()),
+            Err(TrySendError::Disconnected(_)) => {
+                // Not taken: the caller offers it again, to the new
+                // upstream session if there can be one.
+                if !continued {
+                    std::mem::swap(&mut self.pauses, &mut probe);
+                }
+                let lost = self.ended();
+                self.recover(lost).map(|()| false)
+            }
         }
     }
 
@@ -1046,8 +1390,15 @@ impl StreamingSession {
 
     /// Normal stop: send the end marker and wait for the final transcript.
     pub fn finish(mut self) -> Result<Transcript> {
-        self.tx = None;
-        self.result()
+        let last = loop {
+            self.tx = None;
+            match self.result() {
+                Ok(last) => break last,
+                Err(lost) => self.recover(lost)?,
+            }
+        };
+        self.collect(true)?;
+        Ok(self.joined(last))
     }
 }
 

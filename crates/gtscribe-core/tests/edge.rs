@@ -1205,3 +1205,99 @@ fn wav_through_audio_uploads_like_raw_pcm() {
     let error = recognize(gtscribe_core::Audio::new(&wav[..]), false, &o, |_| {}).unwrap_err();
     assert!(error.to_string().contains("unsupported WAV encoding"), "{error}");
 }
+
+/// Speech-like audio: a tone, loud enough to count as speech.
+fn loud(samples: usize) -> Vec<u8> {
+    (0..samples).flat_map(|i| (if (i / 20) % 2 == 0 { 8000i16 } else { -8000 }).to_le_bytes()).collect()
+}
+
+/// The service ends a session five minutes after it began. A live session
+/// that has run long enough goes on in a new upstream session at the next
+/// pause; the caller sees one session, one growing text, one result.
+#[test]
+fn long_live_session_continues_in_a_new_upstream_session() {
+    let (mut o, log) = serve(empty(), hello());
+    o.continue_after = Some(Duration::from_millis(300));
+    o.trailing_silence = Duration::ZERO;
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen_by_callback = seen.clone();
+    let mut s = StreamingSession::start(o.clone(), move |t| seen_by_callback.lock().unwrap().push(t.to_owned())).unwrap();
+    // Speech, a pause, speech: too early to continue.
+    s.write(&loud(4800)).unwrap();
+    s.write(&vec![0u8; 12_800]).unwrap();
+    s.write(&loud(4800)).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    // Old enough now, but in mid-speech: it goes on in the same session.
+    s.write(&loud(4800)).unwrap();
+    assert_eq!(log.lock().unwrap().ups.len(), 0, "no session has ended yet");
+    // The next pause is where it continues.
+    s.write(&vec![0u8; 12_800]).unwrap();
+    let second = loud(3200);
+    s.write(&second).unwrap();
+    s.write(&loud(1600)).unwrap();
+    let result = s.finish().unwrap();
+    assert_eq!(result.text, "hello hello");
+    let log = log.lock().unwrap();
+    assert_eq!(log.ups.len(), 2, "two upstream sessions");
+    // Logged as each upload ends, so not necessarily in order: the first
+    // part is the longer one.
+    let (mut first, mut last) = (upload_pcm(&log.ups[0]), upload_pcm(&log.ups[1]));
+    if first.len() < last.len() {
+        std::mem::swap(&mut first, &mut last);
+    }
+    // Every byte of audio went to exactly one of them, in order: the first
+    // up to and including the pause, the second from where speech resumed.
+    assert_eq!(first.len(), (4800 * 3 + 6400 * 2) * 2);
+    assert_eq!(last.len(), 4800 * 2);
+    assert_eq!(&last[..second.len()], &second[..]);
+    // What the caller was shown never lost the first part's words.
+    let seen = seen.lock().unwrap();
+    assert!(seen.iter().any(|t| t == "hello"), "{seen:?}");
+    assert_eq!(seen.last().map(String::as_str), Some("hello hello"), "{seen:?}");
+    let first_double = seen.iter().position(|t| t == "hello hello").unwrap();
+    assert!(seen[first_double..].iter().all(|t| t.starts_with("hello")), "{seen:?}");
+    // A result of the first part that comes in after the second has begun
+    // stays in its place: nothing is ever shown twice.
+    assert!(seen.iter().all(|t| t.split_whitespace().count() <= 2), "{seen:?}");
+}
+
+/// Without a pause the session still continues, 45 s after it was due; with
+/// continuation off it never does.
+#[test]
+fn continuation_can_be_turned_off() {
+    let (mut o, log) = serve(empty(), hello());
+    o.continue_after = None;
+    o.trailing_silence = Duration::ZERO;
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    s.write(&loud(4800)).unwrap();
+    std::thread::sleep(Duration::from_millis(350));
+    s.write(&vec![0u8; 12_800]).unwrap();
+    s.write(&loud(4800)).unwrap();
+    assert_eq!(s.finish().unwrap().text, "hello");
+    assert_eq!(log.lock().unwrap().ups.len(), 1);
+}
+
+/// The count of settled words and the audio position cover the whole
+/// session, not only its latest part; segments keep their place in time.
+#[test]
+fn continued_session_counts_from_its_beginning() {
+    let (mut o, _) = serve(empty(), hello());
+    o.continue_after = Some(Duration::from_millis(200));
+    o.trailing_silence = Duration::ZERO;
+    let reach = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    o.audio_micros = Some(reach.clone());
+    let positions = Arc::new(Mutex::new(Vec::<(String, u64)>::new()));
+    let (p, r) = (positions.clone(), reach.clone());
+    let mut s = StreamingSession::start(o, move |t| p.lock().unwrap().push((t.to_owned(), r.load(std::sync::atomic::Ordering::SeqCst)))).unwrap();
+    s.write(&loud(8000)).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    s.write(&vec![0u8; 16_000]).unwrap();
+    s.write(&loud(8000)).unwrap();
+    let result = s.finish().unwrap();
+    assert_eq!(result.text, "hello hello");
+    let positions = positions.lock().unwrap();
+    // A result of the second part is at least a second into the audio
+    // (0.5 s of speech and 0.5 s of pause went to the first).
+    let (_, at) = positions.iter().find(|(t, _)| t == "hello hello").expect("a result of the second part");
+    assert!(*at >= 1_000_000, "{positions:?}");
+}

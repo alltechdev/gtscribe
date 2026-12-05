@@ -37,8 +37,12 @@ cargo build --release
 target/release/gtscribe transcribe in.wav --text-mode auto     # with punctuation
 target/release/gtscribe transcribe in.wav --text-mode auto --grammar   # and grammar fixes
 target/release/gtscribe transcribe in.wav --text-mode auto --text      # just the text, one line
-arecord -f S16_LE -r 16000 -c 1 -t raw | target/release/gtscribe transcribe -
+arecord -f S16_LE -r 16000 -c 1 -t raw | target/release/gtscribe transcribe - --text-mode auto   # live, for as long as you talk
 ```
+
+A live session may last as long as needed. The service itself ends one
+after five minutes; the client goes on in a new one at a pause, and the
+caller sees a single session and a single text.
 
 **Rust** — `crates/gtscribe-core`
 
@@ -104,7 +108,8 @@ const text2 = await Gtscribe.transcribeFile(input.files[0], { url, onPartial });
 
 The client captures the microphone at the browser's rate and brings it to
 16 kHz with a filter, so hiss above the speech band cannot turn into
-misheard words; tested in real Chrome, also without AudioWorklet. A
+misheard words; tested in real Chrome (also without AudioWorklet) and
+in Firefox. A
 recording can be in any format the browser decodes (WAV, MP3, M4A, Ogg,
 WebM) and is sent faster than it plays; the relay's `--max-seconds`
 (default 120) bounds how long one session may take.
