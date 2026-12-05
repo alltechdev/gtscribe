@@ -167,7 +167,8 @@ Recognition is Google's; these numbers measure it. Details and raw results:
 
 ```bash
 scripts/ci-local.sh          # offline
-scripts/ci-local.sh --live   # also live against Google (sends tests/fixtures/public-jfk.pcm)
+scripts/ci-local.sh --live   # also live against Google (sends tests/fixtures/public-jfk.pcm),
+                             # including the relay and, where Chrome is installed, the browser client
 ```
 
 On GitHub the same script runs live on Linux x86-64 and ARM64, with the

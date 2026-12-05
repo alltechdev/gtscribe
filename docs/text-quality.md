@@ -63,8 +63,8 @@ is built as a statement and only reports a question. It leaves alone
 anything in question order ("Do you know where the station is?", "I don't
 know. What do you think?", "I'm wondering, what is their record?"),
 sentences said to "you" ("You know what I mean?"), tags ("..., right?")
-and places where the speaker paused. It changes about one utterance in
-140. Measured on the same text as above:
+and places where the speaker paused. It changes well under 1 % of
+utterances. Measured on the same text as above:
 
 | | Before | With the rule |
 |---|---|---|

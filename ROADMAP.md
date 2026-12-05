@@ -31,7 +31,8 @@ Test locations: `W` = `crates/gtscribe-core/tests/wire.rs`,
 `E` = `tests/edge.rs` (real sockets, local TLS server, fake proxy),
 `L` = `tests/live.rs` (live against Google, `GTSCRIBE_LIVE=1`).
 Runs: a Linux x86_64 machine behind an HTTP proxy, and GitHub runners
-(Linux, Windows, an x86_64 Android emulator) on a direct connection; the
+(Linux on x86-64 and ARM64, Windows, an x86_64 Android emulator) on a
+direct connection; the
 GitHub run is named where it matters. All in December 2026. Offline tests
 using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
 `crates/gtscribe-server/tests/relay.rs` as well.
@@ -755,6 +756,9 @@ so the web path is a relay built from the same core.
 - [x] `scripts/ci-local.sh --live` end to end on a GitHub Linux runner
       (run 47401738185: offline suite, release build, live core 15 of 15,
       live CLI, live C shared and static)
+- [x] The Chrome tests (dictation on both capture paths, with sound above
+      the speech band, and a recording) are part of `ci-local.sh --live`
+      where Chrome is installed
 - [x] The relay's live tests are part of `ci-local.sh --live` (16 of 16).
       Four of them had gone stale unnoticed since the final record gained
       `confidence` and partials gained punctuation; brought up to date
