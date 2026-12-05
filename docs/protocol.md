@@ -358,6 +358,11 @@ Related live observations:
   sent in 55 s is transcribed whole, the same audio sent as it is spoken
   ends at 299.5 s. A live client has to continue in a new session before
   that (see `reliability.md`).
+- A session whose audio begins in the middle of a phrase may leave out
+  the first words, though it has heard them (they are among the other
+  readings of its first segment). Seen with the JFK recording begun near
+  its end; not with LibriSpeech utterances begun in mid-sentence (see
+  `reliability.md`).
 - Every partial result carries how far into the audio it reaches, and the
   partial results and those positions are the same whether the audio is
   sent as it is spoken or four times as fast.

@@ -187,7 +187,8 @@ public final class Gtscribe {
      * A live session: write audio as it is captured, then finish or cancel.
      * It may last as long as needed: the service ends a session after five
      * minutes, so a long one goes on in a new one at a pause, unnoticed by
-     * the caller.
+     * the caller. Likewise when its connections are lost after results have
+     * begun: the text so far stays and a new one takes over.
      */
     public static final class Session implements AutoCloseable {
         private long handle;

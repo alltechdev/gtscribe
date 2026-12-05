@@ -297,10 +297,10 @@ pub struct Options {
     /// default. Nothing is added when no audio was sent. Zero disables.
     pub trailing_silence: Duration,
     /// Silence sent before the first audio. A session whose audio begins
-    /// in the middle of speech tends to leave out its first words; with
-    /// silence in front it does not (docs/accuracy.md has the
-    /// measurements). It goes out at once and is not counted in any
-    /// position or time. Zero disables.
+    /// in the middle of a phrase has been seen to leave out its first words,
+    /// and not to with silence in front; on other material it made no
+    /// difference (docs/reliability.md has the measurements). It goes out
+    /// at once and is not counted in any position or time. Zero disables.
     pub leading_silence: Duration,
     /// When set, it holds, each time the partial callback runs, how many
     /// words at the start of that partial the service marks as settled
@@ -678,6 +678,8 @@ fn upload(
 /// Marks the error raised when `/down` shows the session cannot succeed.
 const LOST: &str = "session lost";
 
+const ENDED_AFTER_RESULTS: &str = "/down ended after results had begun";
+
 /// Where an attempt failed, which decides whether starting over is safe.
 enum Failed {
     /// The audio source or the caller (bad PCM, cancel, deadline, ...).
@@ -850,7 +852,16 @@ fn attempt_once(
         }
         let session_lost = |first_audio: Option<Instant>| -> Option<Error> {
             if emitter.emitted() {
-                return None;
+                // Results had begun and /down has ended with an error:
+                // nothing more will come of this session, so stop sending
+                // audio into it. (It is not started again here: the text
+                // shown would come twice. A live session goes on in a new
+                // one from the audio not yet covered.)
+                let ended = matches!(
+                    down_state.load(std::sync::atomic::Ordering::SeqCst),
+                    DOWN_DROPPED | DOWN_FAILED
+                );
+                return ended.then(|| Error::protocol(format!("{LOST}: {ENDED_AFTER_RESULTS}")));
             }
             match down_state.load(std::sync::atomic::Ordering::SeqCst) {
                 DOWN_DROPPED => Some(Error::protocol(format!(
@@ -964,6 +975,16 @@ fn attempt_once(
                     Ok(h) if h.status != 200 => h,
                     _ => return Err(up(e)),
                 },
+                // Stopped because /down failed after results had begun:
+                // that failure is the session's error.
+                Err(Error::Protocol(m)) if m.contains(ENDED_AFTER_RESULTS) => {
+                    return Err(remote(
+                        match result_rx.recv_timeout(Duration::from_secs(1)) {
+                            Ok(Err(e)) => e,
+                            _ => Error::Protocol(m),
+                        },
+                    ));
+                }
                 Err(e) => return Err(up(e)),
             };
             with_capture(&opts.capture, |c| c.up_status = Some(head.status));

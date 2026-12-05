@@ -189,6 +189,13 @@ gave 6.10 % word errors as they were, 6.22 % with 0.25 s of silence in
 front and 6.05 % with 0.5 s (44, 42 and 44 words deleted). So the first
 session gets none by default.
 
+The effect is not general either. 120 of those utterances with their first
+40 % cut away, so that each begins in mid-sentence, at recording speed:
+1289 words recognized without silence in front, 1288 with 0.5 s (10 clips
+gained words, 11 lost some). The silence in front of later sessions rests
+on the JFK recording alone; on this material it does neither good nor harm.
+(Results of both measurements: `docs/evidence/librispeech-silence-in-front.jsonl`.)
+
 ## A connection lost in the middle of a live session
 
 Before results have begun, a lost session is started again with all its
@@ -197,7 +204,16 @@ twice. Now what was shown stays, and a new upstream session takes over
 from the audio that no result had covered yet (the client keeps that
 audio, at most 30 s of it). The caller's `write` and `finish` succeed.
 Seen live once: `/down` reset by the peer 71 s into the second upstream
-session of a 330 s run, which then ended with the error. With retries or
+session of a 330 s run, which then ended with the error.
+
+Tested live through a proxy on the same machine that closes both tunnels
+5 s into the 11 s JFK recording, sent at recording speed (six runs, all
+the same): "and so my fellow Americans ask not" had been shown; the
+session went on and `finish` returned all 22 words, one of them heard
+differently by the new session, which began at "what your country"
+("watch your country"). Once `/down` has failed after results began, the
+client stops sending audio into that session at the next piece, so the
+caller's next `write` already goes to the new one. With retries or
 continuation turned off nothing is started again. If the new session is
 lost before any result of its own, the session ends with that error.
 `Options::continue_after` sets the age (`None` turns it off). One-shot

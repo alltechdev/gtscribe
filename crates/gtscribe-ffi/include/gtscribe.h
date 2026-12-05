@@ -106,7 +106,9 @@ int gts_preconnect(const gts_options *options, char **error);
  * last as long as needed: the service ends one after five minutes, so a
  * long session goes on in a new one at a pause, unnoticed by the caller
  * (partial results, the settled-word count, the audio position and the
- * final text cover the whole session). */
+ * final text cover the whole session). The same when its connections are
+ * lost after results have begun: the text so far stays, and a new one
+ * takes over from the audio not yet recognized. */
 gts_session *gts_session_start(const gts_options *options,
                                gts_partial_cb on_partial, void *user,
                                char **error);

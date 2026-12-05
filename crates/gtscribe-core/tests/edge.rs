@@ -1689,6 +1689,33 @@ fn live_session_goes_on_after_its_upstream_session_is_lost() {
     assert!(reach.load(std::sync::atomic::Ordering::SeqCst) >= 100_000);
 }
 
+/// With `try_write` the piece that meets the ended session is not taken:
+/// the caller offers it again and the new session gets everything once.
+#[test]
+fn try_write_after_a_lost_upstream_session_asks_for_the_piece_again() {
+    let (mut o, log) = serve(empty(), first(1, partial_then_lost(), hello()));
+    o.retries = 1;
+    o.trailing_silence = Duration::ZERO;
+    let data = sample(20_000);
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    assert!(s.try_write(&data[..16_000]).unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    // The loss is noticed with this piece or the next; one that is not
+    // taken is offered again.
+    let mut refused = 0;
+    for piece in data[16_000..].chunks(2_000) {
+        while !s.try_write(piece).unwrap() {
+            refused += 1;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(refused, 1);
+    assert_eq!(s.finish().unwrap().text, "hel hello");
+    let replayed = upload_pcm(log.lock().unwrap().ups.last().unwrap());
+    assert_eq!(replayed.len(), 16_000 + data.len() - 3200);
+    assert!(replayed[16_000..] == data[3200..]);
+}
+
 /// The same when the loss is only noticed at `finish`.
 #[test]
 fn live_session_lost_before_finish_is_finished_by_a_new_one() {
@@ -1721,7 +1748,12 @@ fn lost_live_session_is_an_error_when_it_cannot_go_on() {
         let mut s = StreamingSession::start(o, |_| {}).unwrap();
         s.write(&sample(16_000)).unwrap();
         std::thread::sleep(Duration::from_millis(400));
-        assert!(s.finish().is_err());
+        let error = s.finish().unwrap_err().to_string();
+        // The error is that of the connection that failed.
+        assert!(
+            error.contains("/down") && error.contains("EOF before completion"),
+            "{error}"
+        );
         assert_eq!(attempts(&log, downs), downs);
     }
     // Always lost, each time after a result: every new one shows "hel"

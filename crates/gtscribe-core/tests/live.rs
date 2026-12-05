@@ -458,3 +458,141 @@ fn live_long_leading_silence_does_not_trigger_a_restart() {
         "a healthy session was restarted"
     );
 }
+
+/// A CONNECT proxy on this machine whose tunnels can all be cut at once:
+/// a network that goes away in the middle of a session. Where the
+/// environment names a proxy, tunnels go on through that one.
+struct CuttingProxy {
+    url: String,
+    tunnels: Arc<Mutex<Vec<std::net::TcpStream>>>,
+}
+
+impl CuttingProxy {
+    fn start() -> Self {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        let outer = std::env::var("HTTPS_PROXY")
+            .or_else(|_| std::env::var("https_proxy"))
+            .ok()
+            .filter(|u| !u.is_empty());
+        // user:pass@ of the outer proxy, so that the client sends it and
+        // the request can be passed on as it is.
+        let (userinfo, outer_addr) = match &outer {
+            Some(u) => {
+                let rest = u.split("://").nth(1).unwrap_or(u).trim_end_matches('/');
+                match rest.rsplit_once('@') {
+                    Some((user, addr)) => (format!("{user}@"), Some(addr.to_owned())),
+                    None => (String::new(), Some(rest.to_owned())),
+                }
+            }
+            None => (String::new(), None),
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "http://{userinfo}127.0.0.1:{}",
+            listener.local_addr().unwrap().port()
+        );
+        let tunnels = Arc::new(Mutex::new(Vec::new()));
+        let list = tunnels.clone();
+        std::thread::spawn(move || {
+            for client in listener.incoming().flatten() {
+                let (list, outer_addr) = (list.clone(), outer_addr.clone());
+                std::thread::spawn(move || {
+                    let mut client = client;
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !head.ends_with(b"\r\n\r\n") {
+                        if client.read(&mut byte).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        head.push(byte[0]);
+                    }
+                    let target = String::from_utf8_lossy(&head)
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap_or("")
+                        .to_owned();
+                    let Ok(mut server) =
+                        TcpStream::connect(outer_addr.as_deref().unwrap_or(&target))
+                    else {
+                        return;
+                    };
+                    let ok = if outer_addr.is_some() {
+                        server.write_all(&head).is_ok()
+                    } else {
+                        client.write_all(b"HTTP/1.1 200 OK\r\n\r\n").is_ok()
+                    };
+                    if !ok {
+                        return;
+                    }
+                    list.lock().unwrap().push(client.try_clone().unwrap());
+                    list.lock().unwrap().push(server.try_clone().unwrap());
+                    let (mut c2, mut s2) =
+                        (client.try_clone().unwrap(), server.try_clone().unwrap());
+                    std::thread::spawn(move || {
+                        let _ = std::io::copy(&mut c2, &mut s2);
+                        let _ = s2.shutdown(std::net::Shutdown::Both);
+                    });
+                    let _ = std::io::copy(&mut server, &mut client);
+                    let _ = client.shutdown(std::net::Shutdown::Both);
+                });
+            }
+        });
+        CuttingProxy { url, tunnels }
+    }
+
+    /// Close every tunnel open now; later ones work again.
+    fn cut(&self) -> usize {
+        let mut tunnels = self.tunnels.lock().unwrap();
+        for t in tunnels.iter() {
+            let _ = t.shutdown(std::net::Shutdown::Both);
+        }
+        let n = tunnels.len() / 2;
+        tunnels.clear();
+        n
+    }
+}
+
+/// The network goes away five seconds into a live session and comes back
+/// at once: the session goes on in a new upstream session, the caller's
+/// writes and `finish` succeed, and the text has both halves.
+#[test]
+fn live_session_survives_a_cut_connection() {
+    if !live() {
+        return;
+    }
+    let proxy = CuttingProxy::start();
+    let mut o = opts();
+    o.proxy = gtscribe_core::Proxy::Url(proxy.url.clone());
+    let partials = Arc::new(Mutex::new(Vec::<String>::new()));
+    let p2 = partials.clone();
+    let mut s = StreamingSession::start(o, move |p| p2.lock().unwrap().push(p.to_owned())).unwrap();
+    let start = Instant::now();
+    let mut shown_at_cut = String::new();
+    for (i, chunk) in pcm().chunks(1600).enumerate() {
+        let due = start + Duration::from_millis(50 * i as u64);
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        if i == 100 {
+            shown_at_cut = partials.lock().unwrap().last().cloned().unwrap_or_default();
+            let cut = proxy.cut();
+            eprintln!("cut {cut} tunnels at 5.0 s; shown so far: {shown_at_cut:?}");
+            assert!(cut >= 2, "both connections went through the proxy");
+            assert!(!shown_at_cut.is_empty(), "results had begun");
+        }
+        s.write(chunk).unwrap();
+    }
+    let r = s.finish().unwrap();
+    eprintln!("after the cut: {:?} in {:?}", r.text, start.elapsed());
+    let text = r.text.to_lowercase();
+    assert!(
+        text.starts_with(&shown_at_cut.to_lowercase()),
+        "what was shown stays"
+    );
+    assert!(text.ends_with("for your country"), "{text}");
+    let expected: Vec<&str> = EXPECTED.split_whitespace().collect();
+    let heard = text.split_whitespace().count();
+    assert!(
+        heard + 3 >= expected.len() && heard <= expected.len() + 3,
+        "{heard} words: {text}"
+    );
+}
