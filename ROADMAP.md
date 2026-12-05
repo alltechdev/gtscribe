@@ -674,7 +674,7 @@ Verified live on Linux with the release binary, 2026-12-04:
       with no warnings, 25 of 25 checks passed live (formatting, automatic
       punctuation, grammar, errors, one-shot, details, session, settled
       words, locale, cancel from another thread, end of speech, use after
-      dispose)
+      dispose); 26 of 26 with the WAV buffer check in run 47471191693
 
 ## 8. Web
 

@@ -19,8 +19,9 @@ WAV files are read as they are by the command line, by the Rust crate
 (`gtscribe_core::Audio` wraps any reader) and by the one-shot calls of the
 C, Java and .NET libraries: 8 to 32-bit integer, floating point, A-law or
 mu-law samples, any number of channels, 4 to 384 kHz, converted on the fly
-with a filter that removes what 16 kHz cannot carry. Anything else goes
-through ffmpeg first:
+with a filter that removes what 16 kHz cannot carry. In the browser,
+`Gtscribe.transcribeFile` takes whatever the browser can decode. Anything
+else goes through ffmpeg first:
 
 ```bash
 ffmpeg -i in.mp3 -f wav - | target/release/gtscribe transcribe -
@@ -64,7 +65,7 @@ try (Gtscribe.Session s = new Gtscribe.Session(text -> show(text))) {
 gts_recognize(pcm, len, 0, NULL, on_partial, NULL, &text, &error);
 ```
 
-**C# / .NET** — `bindings/dotnet/Gtscribe.cs` over the C library (run live on Windows: 25 of 25 checks)
+**C# / .NET** — `bindings/dotnet/Gtscribe.cs` over the C library (run live on Windows: 26 of 26 checks)
 
 ```csharp
 using (var s = new Gtscribe.Session(text => Show(text))) {
