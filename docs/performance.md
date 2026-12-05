@@ -49,6 +49,12 @@ speaking speed. With the silence paced like the audio, the same 65 clips
 got their final result a median 0.71 s after the end of the audio; sent at
 once, 0.26 s.
 
+Reading a WAV file costs little next to the upload: converting 11 s of
+44.1 kHz stereo to 16 kHz mono takes 12 ms on the development machine
+(about 900 times faster than the recording plays), 96 kHz six-channel
+audio about 40 ms. The filter for each position between two input samples
+is computed once and kept (160 of them for 44.1 kHz, one for 48 kHz).
+
 Each audio chunk is framed in one buffer that is reused for the whole
 recording, and the connection reuses one buffer for the outgoing HTTP
 chunk: per 100 ms of audio the samples are copied twice and nothing is
