@@ -302,10 +302,12 @@ finished run. Along the way, on the first
 100,000 utterances to 57 % at 200,000.
 
 Reading a whole utterance costs more than the built-in model's 2.3
-microseconds per word: with 128 units, 87 to 94 measured while the machine
-was also training (to be measured again on an idle machine and a finished
-model). Partial results are not affected the same way, because only the
-marks not yet shown are worked out (`Model::predict_from`).
+microseconds per word: with 128 units, 42 (measured while the machine was
+also training; 96 before the punctuation crate was built for speed
+instead of size, which is what lets the compiler use vector instructions).
+The layers' weights stay bytes in memory. Partial results are not affected
+the same way, because only the marks not yet shown are worked out
+(`Model::predict_from`).
 
 ## Pauses in live speech
 
