@@ -264,6 +264,75 @@ fn live_client_disconnect_cancels_upstream() {
     }
 }
 
+/// A session through the relay that outlasts one upstream session (here
+/// made to continue after six seconds): the client sees one session, the
+/// text of all of it, and positions that go on across the joins.
+#[test]
+fn live_relay_session_continues_in_new_upstream_sessions() {
+    if !live() {
+        return;
+    }
+    let mut config = Config {
+        punctuate: true,
+        ..Config::default()
+    };
+    config.upstream.continue_after = Some(Duration::from_secs(6));
+    let port = start(config);
+    let mut c = upgrade_at(port, "", None).unwrap();
+    let audio = [pcm(), pcm(), pcm()].concat();
+    let start = Instant::now();
+    for (i, chunk) in audio.chunks(1600).enumerate() {
+        let due = start + Duration::from_millis(50 * i as u64);
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        ws::write_frame(&mut c, 0x2, chunk, true).unwrap();
+    }
+    ws::write_text(&mut c, "finish", true).unwrap();
+    let mut records = Vec::new();
+    loop {
+        match ws::read_message(&mut c, false).unwrap() {
+            ws::Message::Text(t) => {
+                let last = t.contains("\"type\":\"final\"") || t.contains("\"type\":\"error\"");
+                records.push(t);
+                if last {
+                    break;
+                }
+            }
+            ws::Message::Close => break,
+            ws::Message::Binary(_) => panic!("unexpected binary"),
+        }
+    }
+    let last = records.pop().unwrap();
+    eprintln!("{} partials over 33 s, final: {last}", records.len());
+    assert!(last.starts_with("{\"type\":\"final\""), "{last}");
+    let raw = last
+        .split("\"raw_text\":\"")
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .unwrap();
+    let words = raw.split_whitespace().count();
+    assert!((62..=68).contains(&words), "{words} words: {raw}");
+    assert_eq!(raw.matches("for your country").count(), 3, "{raw}");
+    // Positions never go back, and reach the end of the 33 s: they count
+    // from the session's beginning in every upstream session.
+    let reaches: Vec<f64> = records
+        .iter()
+        .filter_map(|p| p.split("\"audio_seconds\":").nth(1))
+        .filter_map(|rest| rest.trim_end_matches('}').parse().ok())
+        .collect();
+    assert!(
+        reaches.windows(2).all(|w| w[0] <= w[1] + 0.01),
+        "{reaches:?}"
+    );
+    assert!(reaches.last().is_some_and(|r| *r > 30.0), "{reaches:?}");
+    // The count of settled words goes on as well.
+    let settled: Vec<usize> = records
+        .iter()
+        .filter_map(|p| p.split("\"settled_words\":").nth(1))
+        .filter_map(|rest| rest.split([',', '}']).next().and_then(|n| n.parse().ok()))
+        .collect();
+    assert!(settled.last().is_some_and(|n| *n > 55), "{settled:?}");
+}
+
 #[test]
 fn live_punctuated_final_result() {
     if !live() {

@@ -150,3 +150,8 @@ a low-end ARM phone is still to be measured.
 | CPU while streaming | under 2 % of one slow core |
 | Threads per session | 4 |
 | Default punctuation model | 2 MB, under 20 ms per sentence on an old ARM core |
+
+A live session that goes on in a new upstream session (near the service's
+five-minute limit, or after a lost or stalled one) has both for a moment:
+the old one's threads end when its last result is in, or at its read
+timeout if it never comes. The thread budget is for the time between.
