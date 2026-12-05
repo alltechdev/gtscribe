@@ -40,6 +40,9 @@ and can be scored again without sending anything.
    gtscribe score manifest.tsv results.jsonl --worst 10 --confusions 20
    ```
 
+   `gtscribe-tools tag-references manifest.tsv` writes the manifest with
+   a tag per clip (numbers, names, both, neither) for `--by tag`.
+
    For other languages: `--plain` (nothing read as English), `--fold`
    (spelling that is not hearing: Arabic letter forms, Hindi nukta, Russian
    ё), `--chars` (character error rate), `--numbers LANG` (a number counts

@@ -6,6 +6,7 @@
 //! gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds]
 //! gtscribe-tools segment-clips <results.jsonl> <references.jsonl>
 //! gtscribe-tools score-formatting <references.jsonl> <formatted.tsv> [more formatted.tsv ...]
+//! gtscribe-tools tag-references <manifest.tsv>
 //! ```
 
 mod align;
@@ -13,6 +14,7 @@ mod case_words;
 mod json;
 mod pause;
 mod score_formatting;
+mod tag;
 
 const USAGE: &str = "usage:
   gtscribe-tools case-words lower|upper <min count> <min share> <text files...>
@@ -27,7 +29,10 @@ const USAGE: &str = "usage:
       The same lines from the pauses the service reports between segments
       (`gtscribe bench --segments`).
   gtscribe-tools score-formatting <references.jsonl> <formatted.tsv> [more formatted.tsv ...]
-      Capitals and punctuation of formatted transcripts against references.";
+      Capitals and punctuation of formatted transcripts against references.
+  gtscribe-tools tag-references <manifest.tsv>
+      The manifest with a fourth column saying whether the reference has
+      numbers, names, both or neither (for `gtscribe score --by tag`).";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -38,6 +43,7 @@ fn main() {
         Some("pause-clips") => pause::clips(rest),
         Some("segment-clips") => pause::segment_clips(rest),
         Some("score-formatting") => score_formatting::run(rest),
+        Some("tag-references") => tag::run(rest),
         _ => Err(USAGE.to_string()),
     };
     if let Err(message) = result {

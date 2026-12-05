@@ -279,14 +279,15 @@ Other languages, including those written without spaces, are in
 
 The 647 FLEURS en_us sentences, split by what the reference contains (a
 digit or number word; a capitalized word after the first), from the same
-stored results (`score --by tag`):
+stored results (`gtscribe-tools tag-references manifest.tsv`, then
+`score --by tag`):
 
 | Sentence has | Clips | Words | WER | Exactly right |
 |---|---|---|---|---|
-| Neither | 181 | 3,606 | 8.2 % | 29.8 % |
-| Numbers | 71 | 1,641 | 9.5 % | 21.1 % |
-| Names | 236 | 5,448 | 10.0 % | 27.5 % |
-| Both | 159 | 3,989 | 11.4 % | 13.2 % |
+| Neither | 179 | 3,566 | 8.2 % | 30.2 % |
+| Numbers | 69 | 1,605 | 9.4 % | 21.7 % |
+| Names | 238 | 5,488 | 9.9 % | 27.3 % |
+| Both | 161 | 4,025 | 11.4 % | 13.0 % |
 
 Names and numbers each cost one to two points; a plain sentence is not
 free of errors either, so they are not where most errors come from.
