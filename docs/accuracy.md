@@ -250,8 +250,33 @@ application can ask the speaker to repeat, or show the other readings
 in a narrow band (nearly everything is between 0.85 and 0.99), so compare
 against thresholds like these rather than reading it as a probability.
 
+## Real time, chunk size, other sample rates
+
+The same 65 LibriSpeech test-clean clips (1,347 words), each condition a
+separate live run on 4 December 2026:
+
+| How the audio was sent | WER |
+|---|---|
+| 16 kHz, as fast as the connection takes it | 5.35 % |
+| The same, at the end of the day after all changes | 5.35 % |
+| At speaking speed, 100 ms chunks | 5.35 % |
+| At speaking speed, 50 ms chunks (64 clips) | 5.35 % |
+| At speaking speed, 20 ms chunks | 5.35 % |
+| As 44.1 kHz stereo WAV files, converted by `gtscribe_core::Audio` | 5.49 % (74 word errors instead of 72) |
+
+Sending in real time or faster, and in smaller or larger pieces, gives the
+same words. Audio that has been to 44.1 kHz and back differs in two words
+of 1,347.
+
+In the browser the rate conversion matters more, because a microphone
+delivers sound above the 8 kHz that 16 kHz audio can carry: see "Words
+misheard in the browser" in [reliability.md](reliability.md).
+
+Other languages, including those written without spaces, are in
+[languages.md](languages.md).
+
 ## Not measured yet
 
-- Real-time (paced) sending compared with full speed
 - Numbers, dates and names as a category of their own
-- Languages written without spaces
+- A wide-band (44.1 or 48 kHz) speech corpus through the rate conversion;
+  the clips above were 16 kHz to begin with
