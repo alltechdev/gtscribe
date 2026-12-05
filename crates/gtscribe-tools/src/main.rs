@@ -22,9 +22,11 @@ const USAGE: &str = "usage:
   gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>
       Pick utterances with punctuated references, convert them to PCM
       (needs ffmpeg) and record the level of every 20 ms frame.
-  gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds]
+  gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds] [reach]
       Words, the silence after each and the reference mark after each, for
-      the punctuation crate's `pauses` example.
+      the punctuation crate's `pauses` example. With `reach`, pauses are
+      placed by how far into the audio each partial reaches, not by when
+      it arrived.
   gtscribe-tools segment-clips <results.jsonl> <references.jsonl>
       The same lines from the pauses the service reports between segments
       (`gtscribe bench --segments`).

@@ -270,6 +270,36 @@ rule for questions inside statements came in between the two runs, and so
 did the list rule for commas. The audiobook text has few questions (15 in
 the held-out half), so that number moves a lot from run to run.
 
+### Recordings get the pauses too
+
+At first a pause was given to the words on screen at the moment it ended,
+which only works while audio is sent as it is spoken; a recording uploaded
+faster than it plays got its punctuation from the text alone. But every
+partial result says how far into the audio it reaches, and the service
+sends the same partial results with the same positions at any sending
+speed (27.9 per utterance at full speed and in real time, on the 400
+utterances). So a pause is now matched to the words by its place in the
+audio (`LivePunctuator::pause_at` and `partial_at`): it follows the last
+word of the last partial that reaches no further than 0.2 s short of the
+pause's end. The same 400 utterances sent at full speed (about four times
+real time), held-out half:
+
+| Sent at full speed | Text only | With pauses, by position in the audio |
+|---|---|---|
+| Exactly right | 24.0 % | **26.5 %** |
+| Sentence end F1 | 73.0 % | **83.3 %** |
+| Question mark F1 | 34.3 % | **46.2 %** |
+| Comma F1 | 12.5 % | **47.2 %** |
+
+That is what the command line (`--text-mode auto`), the relay
+(`--punctuate`, on the WebSocket and on `POST /transcribe`) now do for
+files and live speech alike. It also no longer depends on results arriving
+promptly: a live test that expects the comma after "Americans" in the JFK
+recording failed once on a GitHub runner when a partial result came late;
+by position, the recording gives "And so my fellow Americans, ask not,
+what your country can do for you. Ask what you can do for your country."
+at full speed and at speaking speed.
+
 How often each mark follows a pause of a given length (all 400): after
 less than 0.1 s, 3 % of words take a comma; after 0.3–0.5 s, 44 %; after
 0.5–0.8 s, 52 %. Giving the pause to the words shown when it ends worked
@@ -277,9 +307,8 @@ better than waiting 0.2 s for more partials. Reproduce with
 `gtscribe-tools pause-clips` and `cargo run --release -p gtscribe-punct
 --example pauses`; the workflow prints its data into the log.
 
-The CLI uses it with `--text-mode auto` when audio goes out at speaking
-speed (from stdin, or a file with `--paced`), for partials and the final
-text. Live on JFK (platforms run 47425011889) it gave "And so my fellow
+The CLI uses it with `--text-mode auto`, for partials and the final text
+(at first only when audio went out at speaking speed; see below). Live on JFK (platforms run 47425011889) it gave "And so my fellow
 Americans, ask not, what your country can do for you? Ask what you can do
 for your country.", where text alone gave "And so my fellow Americans ask
 not. What your country can do for you? …". With the rule for questions

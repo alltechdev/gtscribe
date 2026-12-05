@@ -31,7 +31,9 @@ usage:
                      turn spoken words like comma or new line into symbols),
                      or auto (add punctuation automatically; partials show
                      marks once four words follow them and never take them
-                     back, the final result is punctuated in full)
+                     back, the final result is punctuated in full; pauses
+                     in the audio help place commas and sentence ends, for
+                     files at any speed and for live input)
       --grammar      also fix certain grammar slips in the final result
                      (they was -> they were); needs a --text-mode
       --details      add the segments to the final record: where each is in
@@ -141,8 +143,7 @@ fn text_fields(raw: &str, mode: TextMode, identifier: bool, grammar: bool) -> St
     format!("\"raw_text\": {}, \"text\": {}", json_str(raw), json_str(&gtscribe_text::format(raw, options)))
 }
 
-/// A file read as it is sent at speaking speed: pauses in it go to the
-/// live punctuator.
+/// A file read as it is sent: pauses in it go to the live punctuator.
 struct PauseReader {
     inner: gtscribe_core::Audio<File>,
     detector: gtscribe_core::PauseDetector,
@@ -153,7 +154,7 @@ impl Read for PauseReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
         for p in self.detector.push(&buf[..n]) {
-            self.live.lock().unwrap().pause(p.length.as_secs_f32());
+            self.live.lock().unwrap().pause_at(p.length.as_secs_f32(), (p.start + p.length).as_secs_f64());
         }
         Ok(n)
     }
@@ -301,11 +302,14 @@ fn transcribe(args: &[String]) -> ExitCode {
     // In auto mode partials get punctuation that settles instead of
     // flickering (gtscribe_auto::LivePunctuator).
     // Pauses in the audio, found as it is sent, help it place commas and
-    // sentence ends (gtscribe_core::PauseDetector); they need audio sent at
-    // speaking speed, so stdin or --paced.
+    // sentence ends (gtscribe_core::PauseDetector).
     let auto = mode == TextMode::Auto && !identifier;
     let live = std::sync::Arc::new(std::sync::Mutex::new(gtscribe_auto::LivePunctuator::new()));
-    let pauses = auto && (paced || path == "-");
+    let pauses = auto;
+    // Where each partial result reaches in the audio: pauses are matched to
+    // words by that, so it works at any sending speed.
+    let reach = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    options.audio_micros = Some(reach.clone());
     let partial_live = live.clone();
     // How many words at the start of each partial the service marks as
     // settled (the rest may still change).
@@ -314,7 +318,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let on_partial = move |text: &str| {
         // The punctuator follows every partial, shown or not, so that
         // pauses land on the right word.
-        let shown = auto.then(|| partial_live.lock().unwrap().partial(text));
+        let shown = auto.then(|| partial_live.lock().unwrap().partial_at(text, reach.load(std::sync::atomic::Ordering::SeqCst) as f64 / 1e6));
         if partials {
             let t = times.then(|| start.elapsed().as_secs_f64());
             let mut err = io::stderr().lock();
@@ -363,7 +367,7 @@ fn transcribe(args: &[String]) -> ExitCode {
                         }
                         if pauses {
                             for p in detector.push(&buf[..n]) {
-                                feeder_live.lock().unwrap().pause(p.length.as_secs_f32());
+                                feeder_live.lock().unwrap().pause_at(p.length.as_secs_f32(), (p.start + p.length).as_secs_f64());
                             }
                         }
                         // The speaker stopped: finish without waiting for

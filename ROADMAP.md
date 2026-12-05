@@ -397,6 +397,18 @@ Must run on low-end phones and old desktops, so it is tiered:
       end F1 73.3 → 75.6 %, comma F1 13.5 → 15.7 % on the held-out half.
       Too small, and it cost a correct sentence end on JFK: not used by the
       formatter (docs/text-quality.md)
+- [x] Pauses matched to words by their place in the audio
+      (`LivePunctuator::pause_at`, `partial_at`; the service's audio
+      position of each partial), so recordings sent faster than they play
+      are punctuated with their pauses too. Measured: the service sends
+      the same partials with the same positions at full speed as in real
+      time (27.9 per utterance); 400 LibriSpeech utterances at full speed,
+      held-out half: comma F1 12.5 → 47.2 %, sentence end F1 73.0 → 83.3 %,
+      exactly right 24.0 → 26.5 % (`pause-clips ... reach`, slack -0.2 s
+      best of -0.3 to 0.1). In the CLI (`--text-mode auto`, files at any
+      speed and stdin) and the relay (WebSocket at any speed, POST). JFK
+      gives the same punctuated text at full speed and at speaking speed.
+      C and Java still place pauses by arrival (`gts_live_audio`)
 - [x] A comma rule before "and", "but", "so", "or" measured and not built:
       on all held-out sources no context (conjunction, next word, length of
       the clause before) has a comma in more than 46 % of the places the

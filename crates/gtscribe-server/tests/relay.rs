@@ -221,7 +221,9 @@ fn live_punctuated_final_result() {
     assert!(partials.iter().all(|p| p.contains("\"raw_text\":")));
     assert!(last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{last}");
     assert!(last.contains("for your country.\",\"confidence\":0."), "{last}");
-    assert!(last.contains("\"text\":\"And so my fellow Americans"), "{last}");
+    // Sent much faster than spoken, and still with the comma the pause
+    // after "Americans" gives.
+    assert!(last.contains("\"text\":\"And so my fellow Americans, ask not"), "{last}");
 }
 
 #[test]
@@ -232,8 +234,8 @@ fn live_punctuation_uses_pauses_when_audio_arrives_as_spoken() {
     let port = start(Config { punctuate: true, ..Config::default() });
     let (_, last) = run_session(port, true);
     eprintln!("punctuated with pauses: {last}");
-    // The speaker pauses after "Americans"; from the words alone no mark
-    // goes there (see live_punctuated_final_result).
+    // The speaker pauses after "Americans": a comma, placed by where the
+    // pause is in the audio.
     assert!(last.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{last}");
     assert!(last.contains("my fellow Americans, ask not"), "{last}");
     assert!(last.contains("for your country.\",\"confidence\":0."), "{last}");
@@ -639,7 +641,7 @@ fn live_post_a_recording() {
         eprintln!("{:.1} s: {}", started.elapsed().as_secs_f64(), answer.lines().last().unwrap_or(""));
         assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
         assert!(answer.contains(&format!("\"raw_text\":\"{EXPECTED}\"")), "{answer}");
-        assert!(answer.contains("\"text\":\"And so my fellow Americans") && answer.contains("\"confidence\":0."), "{answer}");
+        assert!(answer.contains("\"text\":\"And so my fellow Americans, ask not") && answer.contains("\"confidence\":0."), "{answer}");
     }
 }
 

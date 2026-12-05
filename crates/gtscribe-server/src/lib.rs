@@ -268,12 +268,16 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     // the count holds for `text` as well as `raw_text`.
     let settled = Arc::new(AtomicUsize::new(0));
     upstream.settled_words = Some(settled.clone());
+    // Where each partial reaches in the audio: pauses are matched to words
+    // by that, so it works however fast the audio arrives.
+    let reach = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    upstream.audio_micros = Some(reach.clone());
     let on_partial = {
         let (send, shown, live) = (send.clone(), shown.clone(), live.clone());
         move |raw: &str| {
             let settled = settled.load(Ordering::SeqCst);
             let text = if punctuate {
-                live.lock().unwrap_or_else(|p| p.into_inner()).partial(raw)
+                live.lock().unwrap_or_else(|p| p.into_inner()).partial_at(raw, reach.load(Ordering::SeqCst) as f64 / 1e6)
             } else {
                 partial_text(raw, format, grammar)
             };
@@ -310,11 +314,8 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         }
     }
     // Pauses in the speech tell the punctuator where sentences and clauses
-    // end. They belong to the words on screen only while audio arrives as
-    // it is spoken; a client that uploads a recording faster than that gets
-    // punctuation from the text alone.
+    // end; each is matched to the words by its place in the audio.
     let mut detector = gtscribe_core::PauseDetector::new();
-    let (started, mut received) = (std::time::Instant::now(), 0usize);
     let outcome = loop {
         match ws::read_message(&mut Duplex(&mut reader, &writer), true) {
             Ok(ws::Message::Binary(pcm)) => {
@@ -322,12 +323,8 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
                     break Err(e.to_string());
                 }
                 if punctuate {
-                    received += pcm.len();
-                    let live_audio = received as f64 / 32_000.0 <= started.elapsed().as_secs_f64() * 1.5 + 1.0;
                     for pause in detector.push(&pcm) {
-                        if live_audio {
-                            live.lock().unwrap_or_else(|p| p.into_inner()).pause(pause.length.as_secs_f32());
-                        }
+                        live.lock().unwrap_or_else(|p| p.into_inner()).pause_at(pause.length.as_secs_f32(), (pause.start + pause.length).as_secs_f64());
                     }
                 }
                 // The speaker stopped: deliver the final result unasked.
@@ -368,6 +365,25 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     }
     let mut w = writer.lock().unwrap_or_else(|p| p.into_inner());
     let _ = ws::write_frame(&mut *w, 0x8, &[], false);
+}
+
+/// Audio on its way to the service; its pauses go to the punctuator.
+struct Paused<R> {
+    inner: R,
+    detector: gtscribe_core::PauseDetector,
+    live: Option<Arc<Mutex<gtscribe_auto::LivePunctuator>>>,
+}
+
+impl<R: Read> Read for Paused<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        if let Some(live) = &self.live {
+            for pause in self.detector.push(&buf[..n]) {
+                live.lock().unwrap_or_else(|p| p.into_inner()).pause_at(pause.length.as_secs_f32(), (pause.start + pause.length).as_secs_f64());
+            }
+        }
+        Ok(n)
+    }
 }
 
 /// Notes how much came through, and whether the source ended before the
@@ -449,8 +465,21 @@ fn transcribe_post(
     let received = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let cut_short = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let counted = Counted { inner: reader.take(length), announced: length, received: received.clone(), cut_short: cut_short.clone() };
-    let audio = gtscribe_core::Audio::new(counted);
-    match gtscribe_core::recognize(audio, false, &upstream, |_| {}) {
+    // Pauses in the recording, matched to the words by their place in
+    // the audio, as for a live session.
+    let live = Arc::new(Mutex::new(gtscribe_auto::LivePunctuator::new()));
+    let reach = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    upstream.audio_micros = Some(reach.clone());
+    let audio = Paused { inner: gtscribe_core::Audio::new(counted), detector: gtscribe_core::PauseDetector::new(), live: punctuate.then(|| live.clone()) };
+    let on_partial = {
+        let live = live.clone();
+        move |raw: &str| {
+            if punctuate {
+                live.lock().unwrap_or_else(|p| p.into_inner()).partial_at(raw, reach.load(Ordering::SeqCst) as f64 / 1e6);
+            }
+        }
+    };
+    match gtscribe_core::recognize(audio, false, &upstream, on_partial) {
         // The caller hung up before the recording was complete: half a
         // recording is not answered as if it were the whole.
         Ok(_) if cut_short.load(Ordering::SeqCst) => {
@@ -459,7 +488,7 @@ fn transcribe_post(
         }
         Ok(t) => {
             let mut body = if punctuate {
-                let text = gtscribe_auto::LivePunctuator::new().finish(&t.text);
+                let text = live.lock().unwrap_or_else(|p| p.into_inner()).finish(&t.text);
                 let text = if grammar { gtscribe_grammar::correct(&text).0 } else { text };
                 format!("{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}", json_str(&t.text), json_str(&text))
             } else {

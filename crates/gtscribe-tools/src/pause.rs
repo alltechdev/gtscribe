@@ -210,7 +210,15 @@ fn bare_words(text: &str) -> Vec<String> {
 /// before the pause ended plus `lag` (default 0), which is what a live
 /// client knows at that moment.
 pub fn clips(args: &[String]) -> Result<(), String> {
-    let usage = "usage: gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds]";
+    let usage = "usage: gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds] [reach]";
+    // With "reach", a pause goes to the words of the last partial whose
+    // audio reach (as the service reports it) is not past the pause's end,
+    // instead of the last partial that had arrived by then: independent of
+    // how fast the audio was sent and of delays on the way.
+    let (args, by_reach) = match args.split_last() {
+        Some((last, rest)) if last == "reach" => (rest, true),
+        _ => (args, false),
+    };
     let (results, manifest, level_path, lag) = match args {
         [r, m, l] => (r, m, l, 0.0),
         [r, m, l, lag] => (r, m, l, lag.parse::<f64>().map_err(|_| usage.to_string())?),
@@ -253,7 +261,8 @@ pub fn clips(args: &[String]) -> Result<(), String> {
             .iter()
             .filter_map(|p| {
                 let pair = p.arr()?;
-                Some((pair.first()?.num()? - start, bare_words(pair.get(1)?.str()?)))
+                let at = if by_reach { pair.get(2)?.num()? } else { pair.first()?.num()? - start };
+                Some((at, bare_words(pair.get(1)?.str()?)))
             })
             .collect();
         let mut after = vec![0.0_f64; recognized.len()];

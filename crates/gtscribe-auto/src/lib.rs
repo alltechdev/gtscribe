@@ -240,6 +240,13 @@ fn model() -> &'static gtscribe_punct::Model {
 /// speaker goes on.
 pub const LIVE_HOLD_WORDS: usize = 4;
 
+/// A partial result is from before a pause if it reaches no further into
+/// the audio than the pause's end plus this many seconds. Negative: the
+/// position the service reports runs a little ahead of the words it has
+/// written. Of -0.3 to 0.1, this did best on 400 LibriSpeech utterances
+/// (docs/text-quality.md).
+const PAUSE_REACH_SLACK: f64 = -0.2;
+
 /// Punctuation for partial results that does not flicker.
 ///
 /// Feed every partial to [`LivePunctuator::partial`] and the final text to
@@ -255,6 +262,10 @@ pub struct LivePunctuator {
     marks: Vec<gtscribe_punct::Mark>,
     /// Silence in seconds after each of `words`.
     pauses: Vec<f32>,
+    /// Pauses reported with their place in the audio ([`Self::pause_at`])
+    /// that the partial results have not reached yet: where each ends, in
+    /// seconds of audio, and how long it is.
+    ahead: std::collections::VecDeque<(f64, f32)>,
     hold: usize,
 }
 
@@ -272,7 +283,7 @@ impl LivePunctuator {
     /// Hold back marks on the last `hold` words instead of
     /// [`LIVE_HOLD_WORDS`] (at least 1).
     pub fn with_hold(hold: usize) -> Self {
-        LivePunctuator { words: Vec::new(), marks: Vec::new(), pauses: Vec::new(), hold: hold.max(1) }
+        LivePunctuator { words: Vec::new(), marks: Vec::new(), pauses: Vec::new(), ahead: std::collections::VecDeque::new(), hold: hold.max(1) }
     }
 
     /// The speaker paused for `seconds` and has gone on: the pause follows
@@ -282,6 +293,36 @@ impl LivePunctuator {
     pub fn pause(&mut self, seconds: f32) {
         if let Some(last) = self.pauses.last_mut() {
             *last = last.max(seconds);
+        }
+    }
+
+    /// As [`Self::pause`], for a pause whose place in the audio is known:
+    /// it ended `end_seconds` into the audio. Together with
+    /// [`Self::partial_at`] the pause goes to the right word however fast
+    /// the audio is sent and however late results arrive: a recording
+    /// uploaded in a tenth of its length gets the same commas as live
+    /// speech. Report pauses in the order they occur.
+    pub fn pause_at(&mut self, seconds: f32, end_seconds: f64) {
+        self.ahead.push_back((end_seconds, seconds));
+    }
+
+    /// As [`Self::partial`], for a partial result that reaches
+    /// `reach_seconds` into the audio (`Options::audio_micros` in
+    /// `gtscribe_core`). Pauses given to [`Self::pause_at`] that ended
+    /// before that point followed the words shown until now.
+    pub fn partial_at(&mut self, raw: &str, reach_seconds: f64) -> String {
+        self.settle_pauses(reach_seconds);
+        self.partial(raw)
+    }
+
+    /// Pauses that ended before `reach` belong after the last word shown.
+    fn settle_pauses(&mut self, reach: f64) {
+        while let Some(&(end, seconds)) = self.ahead.front() {
+            if end + PAUSE_REACH_SLACK >= reach {
+                break;
+            }
+            self.ahead.pop_front();
+            self.pause(seconds);
         }
     }
 
@@ -337,6 +378,12 @@ impl LivePunctuator {
     pub fn finish(&mut self, raw: &str) -> String {
         // Pauses carry over to the final text as far as its words are the
         // same as the last partial's.
+        // The final text covers all the audio: a pause still waiting was
+        // after the last words shown.
+        if let Some(&(_, seconds)) = self.ahead.front() {
+            self.pause(seconds);
+        }
+        self.ahead.clear();
         let same = self.words.iter().zip(raw.split_whitespace()).take_while(|(a, b)| **a == b.to_lowercase()).count();
         let pauses: Vec<f32> = self.pauses[..same].to_vec();
         self.words.clear();
@@ -526,6 +573,43 @@ mod tests {
         // With no pauses the final text is exactly auto_format's.
         assert_eq!(LivePunctuator::new().finish("what time is it i think we should leave now"), auto_format("what time is it i think we should leave now"));
         assert_eq!(super::auto_format_timed("what time is it i think we should leave now", &[]), auto_format("what time is it i think we should leave now"));
+    }
+
+    #[test]
+    fn pauses_placed_by_their_position_in_the_audio() {
+        // As when a recording is uploaded much faster than it plays: every
+        // pause is known before the first words come back.
+        let mut live = LivePunctuator::new();
+        live.pause_at(0.6, 2.0);
+        live.pause_at(0.9, 5.0);
+        live.pause_at(0.4, 7.5);
+        live.partial_at("so my", 0.8);
+        assert_eq!(live.pauses, [0.0, 0.0]);
+        live.partial_at("so my fellow americans", 1.6);
+        // Up to a fifth of a second before the pause's end is before it.
+        live.partial_at("so my fellow americans", 1.8);
+        assert_eq!(live.pauses, [0.0; 4]);
+        live.partial_at("so my fellow americans ask", 2.6);
+        assert_eq!(live.pauses, [0.0, 0.0, 0.0, 0.6, 0.0]);
+        // One result passes two pauses: both go to the words before it.
+        live.partial_at("so my fellow americans ask not what your", 4.0);
+        live.partial_at("so my fellow americans ask not what your country can do", 8.0);
+        assert_eq!(live.pauses, [0.0, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0]);
+        assert!(live.ahead.is_empty());
+        // A pause the partials never passed is settled by the final text.
+        live.pause_at(1.1, 9.0);
+        let done = live.finish("so my fellow americans ask not what your country can do for you");
+        assert!(live.ahead.is_empty() && live.pauses.is_empty());
+        assert_eq!(word_signature(&done), word_signature("so my fellow americans ask not what your country can do for you"));
+        // The same pauses given as they happen (live) give the same marks.
+        let mut by_arrival = LivePunctuator::new();
+        by_arrival.partial("so my fellow americans");
+        by_arrival.pause(0.6);
+        by_arrival.partial("so my fellow americans ask not what your");
+        by_arrival.pause(0.9);
+        by_arrival.partial("so my fellow americans ask not what your country can do");
+        by_arrival.pause(1.1);
+        assert_eq!(by_arrival.finish("so my fellow americans ask not what your country can do for you"), done);
     }
 
     #[test]
