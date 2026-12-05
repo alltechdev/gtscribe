@@ -549,7 +549,9 @@ Must run on low-end phones and old desktops, so it is tiered:
       trained in Rust by `examples/nn.rs` with checkpoints). Verified: the
       gradients against loss differences, the written model against the
       trainer, loading, damaged files, prediction from a word on, pauses
-      (unit tests, `nn --check`). Not yet: a finished training run and its
+      (unit tests, `nn --check`); a two-thread run stopped at 3,000 of
+      6,000 utterances and taken up again wrote the same model file, byte
+      for byte, as one that ran through. Not yet: a finished training run and its
       comparison with the built-in model, so it is not the built-in one
 - [ ] Punctuation good enough to call finished (commas and long dictation)
 
