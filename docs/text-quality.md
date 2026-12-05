@@ -243,6 +243,22 @@ fitted on 200 utterances, scored on the other 200:
 | Question mark F1 | 21.3 % | **25.6 %** |
 | Comma F1 | 11.7 % | **41.3 %** |
 
+The same measurement again at the end of 4 December, from the development
+machine, with the model and both rules as they are now (other 400
+sessions of the same utterances; weights fitted on one half again):
+
+| Held-out 200 utterances | Text only | With pauses |
+|---|---|---|
+| Exactly right | 21.0 % | **26.5 %** |
+| Sentence end F1 | 71.4 % | **81.6 %** |
+| Question mark F1 | 33.3 % | **45.2 %** |
+| Comma F1 | 14.1 % | **49.8 %** |
+
+Question mark F1 is well above the earlier run (21.3 % and 25.6 %); the
+rule for questions inside statements came in between the two runs, and so
+did the list rule for commas. The audiobook text has few questions (15 in
+the held-out half), so that number moves a lot from run to run.
+
 How often each mark follows a pause of a given length (all 400): after
 less than 0.1 s, 3 % of words take a comma; after 0.3–0.5 s, 44 %; after
 0.5–0.8 s, 52 %. Giving the pause to the words shown when it ends worked

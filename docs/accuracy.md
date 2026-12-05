@@ -291,7 +291,22 @@ stored results (`score --by tag`):
 Names and numbers each cost one to two points; a plain sentence is not
 free of errors either, so they are not where most errors come from.
 
-## Not measured yet
+## Wide-band recordings through the rate conversion
 
-- A wide-band (44.1 or 48 kHz) speech corpus through the rate conversion;
-  the clips above were 16 kHz to begin with
+357 EdAcc conversation segments (6,466 words, 40 minutes) at their original
+32 kHz, brought to 16 kHz in three ways and recognized the same hour:
+
+| Conversion to 16 kHz | WER |
+|---|---|
+| `gtscribe_core::Audio` (the WAV file given as it is) | 30.0 % (1,937 word errors) |
+| ffmpeg | 29.7 % (1,918) |
+| Every second sample, no filter | 30.0 % (1,941) |
+
+The three are within a third of a point of each other (23 words of
+6,466; two full runs of LibriSpeech test-clean differed by 0.12 points).
+So the conversion is about as good as ffmpeg's, and for ordinary speech
+the filter makes no measurable difference: a voice has little energy
+above 8 kHz to fold down. It matters when there is strong sound up there (hiss,
+whistling electronics), which is what the browser test with an added
+9 to 15 kHz sound shows ([reliability.md](reliability.md)).
+Results: `docs/evidence/edacc-32k-*.jsonl`.

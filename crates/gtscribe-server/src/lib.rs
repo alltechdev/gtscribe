@@ -187,6 +187,18 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let mut parts = request.split_whitespace();
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    if method == "OPTIONS" && path == "/transcribe" {
+        // A browser asking whether its page may post a recording here.
+        let allowed = config.allowed_origins.is_empty() || origin.as_ref().is_some_and(|o| config.allowed_origins.contains(o));
+        let _ = match (allowed, &origin) {
+            (true, Some(o)) => write!(
+                stream,
+                "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {o}\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Max-Age: 600\r\nVary: Origin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
+            _ => write!(stream, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+        };
+        return;
+    }
     if method == "POST" && path == "/transcribe" {
         return transcribe_post(stream, reader, config, active, query, origin, content_length);
     }
@@ -372,7 +384,15 @@ fn transcribe_post(
     origin: Option<String>,
     content_length: Option<u64>,
 ) {
-    let json = "application/json; charset=utf-8";
+    // A page on an allowed origin may read the answer.
+    let allowed = config.allowed_origins.is_empty() || origin.as_ref().is_some_and(|o| config.allowed_origins.contains(o));
+    let cors = match &origin {
+        // Only what was checked against the list, or a plain origin, goes
+        // into a header.
+        Some(o) if allowed && o.bytes().all(|b| b.is_ascii_graphic()) => format!("application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: {o}\r\nVary: Origin"),
+        _ => "application/json; charset=utf-8".to_owned(),
+    };
+    let json = cors.as_str();
     let fail = |stream: &mut TcpStream, status: &str, message: &str| respond(stream, status, json, &(error_record(message, None) + "\n"));
     let locale = match query.split('&').find_map(|p| p.strip_prefix("locale=")) {
         None | Some("") => None,

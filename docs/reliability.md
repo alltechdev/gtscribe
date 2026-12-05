@@ -113,7 +113,10 @@ not" altogether.
 (`makeResampler` in `gtscribe.js`, in the AudioWorklet and in the
 fallback). The same recording with the same added sound now gives the
 exact text on both paths. Files read by `gtscribe_core::Audio` get the
-same treatment.
+same treatment. How much this matters depends on the sound: on 40 minutes
+of ordinary 32 kHz conversation, dropping samples without a filter gave
+the same error rate as filtering ([accuracy.md](accuracy.md)); it is loud
+sound above 8 kHz that does the damage.
 
 ## Cancel or deadline while a system call holds the session
 

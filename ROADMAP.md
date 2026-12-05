@@ -621,6 +621,12 @@ Verified live on Linux with the release binary, 2026-12-04:
 - [x] Uploads have the same 100 ms chunks through `Audio` as from a plain
       file (`reads_fill_the_buffer`; `build-request` output byte-identical,
       checked in `ci-local.sh`)
+- [x] Resampler checked on wide-band speech: 357 EdAcc segments at their
+      original 32 kHz score 30.0 % through `Audio`, 29.7 % through ffmpeg
+      and 30.0 % with every second sample taken unfiltered (1,937 / 1,918 /
+      1,941 word errors of 6,466): about as good as ffmpeg, and ordinary speech
+      does not need the filter; loud sound above 8 kHz does (the Chrome
+      test). Results in `docs/evidence/edacc-32k-*.jsonl`
 - [x] Resampler checked on speech: 65 LibriSpeech clips as 44.1 kHz stereo
       WAV score 5.49 % WER against 5.35 % for the 16 kHz originals in the
       same hour (74 and 72 word errors of 1,347). Converting 11 s of
@@ -732,6 +738,9 @@ so the web path is a relay built from the same core.
       the same samples whatever the block size; the worklet code of both
       clients run as a whole with a 440 Hz tone plus 12 kHz gives the
       clean tone in 802-sample messages
+- [x] Pages may post recordings too: the relay answers the browser's
+      OPTIONS question and marks its answers readable for origins on the
+      list, and for none else (`post_from_a_page`)
 - [x] `POST /transcribe[?locale=L]` on the relay: a whole recording (WAV
       of any usual kind or raw PCM) in, the final record as JSON out, with
       the relay's punctuation, grammar, origin list, session limit and
@@ -776,7 +785,9 @@ so the web path is a relay built from the same core.
       live CLI, live C shared and static)
 - [x] The Chrome tests (dictation on both capture paths, with sound above
       the speech band, and a recording) are part of `ci-local.sh --live`
-      where Chrome is installed
+      where Chrome is installed; run 47473517659 ran all five on GitHub's
+      Linux runner (passed, 112 s), with Windows, Android and ARM64
+      (47473517644) green in the same round
 - [x] The relay's live tests are part of `ci-local.sh --live` (16 of 16).
       Four of them had gone stale unnoticed since the final record gained
       `confidence` and partials gained punctuation; brought up to date

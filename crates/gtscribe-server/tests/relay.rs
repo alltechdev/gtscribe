@@ -668,3 +668,33 @@ fn post_that_stops_sending() {
     let _ = s.read_to_string(&mut answer);
     assert!(answer.starts_with("HTTP/1.1 200") && answer.contains("hello there"), "{answer}");
 }
+
+/// A page on an allowed origin may post a recording with fetch(): the
+/// browser's question beforehand is answered, and the answer may be read.
+#[test]
+fn post_from_a_page() {
+    let config = || Config {
+        upstream: scripted_upstream(final_event("hello there"), true),
+        allowed_origins: vec!["https://forum.example".into()],
+        ..Config::default()
+    };
+    let port = start(config());
+    let ask = |origin: &str| http(port, &format!("OPTIONS /transcribe HTTP/1.1\r\nHost: x\r\nOrigin: {origin}\r\nAccess-Control-Request-Method: POST\r\n\r\n"));
+    let yes = ask("https://forum.example");
+    assert!(yes.starts_with("HTTP/1.1 204"), "{yes}");
+    assert!(yes.contains("Access-Control-Allow-Origin: https://forum.example\r\n") && yes.contains("Access-Control-Allow-Methods: POST\r\n"), "{yes}");
+    let no = ask("https://evil.example");
+    assert!(no.starts_with("HTTP/1.1 403") && !no.contains("Access-Control"), "{no}");
+    assert!(http(port, "OPTIONS /transcribe HTTP/1.1\r\nHost: x\r\n\r\n").starts_with("HTTP/1.1 403"));
+    assert!(http(port, "OPTIONS / HTTP/1.1\r\nHost: x\r\n\r\n").starts_with("HTTP/1.1 405"));
+
+    let answer = post(port, "/transcribe", "Origin: https://forum.example\r\n", &[0u8; 3200]);
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.contains("Access-Control-Allow-Origin: https://forum.example\r\n"), "{answer}");
+    assert!(answer.ends_with("{\"type\":\"final\",\"text\":\"hello there\"}\n"), "{answer}");
+    let refused = post(port, "/transcribe", "Origin: https://evil.example\r\n", &[0u8; 320]);
+    assert!(refused.starts_with("HTTP/1.1 403") && !refused.contains("Access-Control"), "{refused}");
+    // No list: any page, and callers without an origin get no such header.
+    let open = start(Config { upstream: scripted_upstream(final_event("hello there"), true), ..Config::default() });
+    let answer = post(open, "/transcribe", "", &[0u8; 3200]);
+    assert!(answer.starts_with("HTTP/1.1 200") && !answer.contains("Access-Control"), "{answer}");
+}
