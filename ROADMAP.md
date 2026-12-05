@@ -555,8 +555,9 @@ Must run on low-end phones and old desktops, so it is tiered:
       built-in model: category set 82 % exactly right against 79 %,
       held-out sentence end F1 82.7 % against 81.2 %, comma 58.8 % / 30.0 %
       against 62.1 % / 28.1 %, exactly right 33.6 % against 35.4 %
-      (docs/text-quality.md). Not yet: a finished training run, its scores
-      with pauses and in partial results, and the decision
+      and on 400 live clips with pauses sentence end F1 92.5 % against
+      84.2 % (docs/text-quality.md). Not yet: a finished training run, its
+      score in partial results, and the decision
 - [ ] Punctuation good enough to call finished (commas and long dictation)
 
 ## 5. Speed

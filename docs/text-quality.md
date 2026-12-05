@@ -271,6 +271,10 @@ against 0.79 MB), with its comma threshold set to 0.45:
 | Held-out: sentence end F1 | 81.2 % | 82.7 % |
 | Held-out: question mark F1 | 73.7 % | 75.9 % |
 | Held-out: comma precision / recall | 62.1 % / 28.1 % | 58.8 % / 30.0 % |
+| 400 live clips, text only: sentence end F1 | 71.8 % | 80.2 % |
+| 400 live clips, with pauses: sentence end F1 | 84.2 % | 92.5 % |
+| 400 live clips, with pauses: comma F1 | 37.9 % | 41.9 % |
+| 400 live clips, with pauses: exactly right | 24.5 % | 26.2 % |
 
 By source it is behind on the two dialogue sets the built-in model knows
 best (exactly right 47.4 % against 53.0 % on Schema-Guided Dialogue, 35.3 %
@@ -279,9 +283,12 @@ against 38.6 % on Taskmaster) and ahead on read sentences and novels
 the built-in model cannot is end a sentence where nothing nearby marks it:
 "It's late. I'm going to bed.", "I'm running late. Can you start without
 me?", "He said it might be the battery. I'll know more tomorrow." all come
-out right, and the built-in model writes each as one sentence. It is not
-yet scored with pauses or for marks taken back in partial results; that
-and the decision come with a finished run. Along the way, on the first
+out right, and the built-in model writes each as one sentence. The live
+clips (the recognizer's own words for 400 LibriSpeech utterances, with
+the pauses measured in them; see below) are where that
+shows most, with pause weights fitted for each model the same way. It is
+not yet scored for marks taken back in partial results; that and the
+decision come with a finished run. Along the way, on the first
 2,000 utterances of Schema-Guided Dialogue, comma F1 went from 54 % at
 100,000 utterances to 57 % at 200,000.
 
