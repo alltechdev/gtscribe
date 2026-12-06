@@ -31,5 +31,5 @@ pub use control::CancelToken;
 pub use error::{Error, Result};
 pub use http::{Endpoint, Proxy, PRECONNECT_MAX_IDLE};
 pub use level::Leveler;
-pub use vad::{Pause, PauseDetector, SilenceDetector};
+pub use vad::{Cue, Pause, PauseDetector, SilenceDetector};
 pub use wire::{Alternative, Segment};

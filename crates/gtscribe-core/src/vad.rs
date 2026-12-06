@@ -206,6 +206,44 @@ pub struct Pause {
     pub length: Duration,
 }
 
+/// What the voice did around a pause, besides how long it was: whether it
+/// sounds like the end of a sentence (positive) or like a comma (negative),
+/// in logits. Speakers end a sentence more quietly than they speak, and
+/// begin the next one higher than they stopped; inside a sentence they
+/// do so less. Ready a third of a second after the speech came back.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cue {
+    /// When the pause ended, as in [`Pause`] (`start + length`).
+    pub end: Duration,
+    pub value: f32,
+}
+
+/// Pauses shorter than this get no cue (15 frames: 0.3 s).
+const CUE_MIN_FRAMES: u64 = 15;
+/// Speech looked at on either side of a pause for its pitch (0.36 s).
+const PITCH_SAMPLES: usize = 5760;
+/// Frames before a pause whose loudest is how loud the speaker stopped.
+const LAST_FRAMES: usize = 12;
+/// The cue's weights, fitted on 299 long LibriSpeech recordings recognized
+/// live (docs/text-quality.md): logits per dB the speech before the pause
+/// is louder than the speaker's median, and per semitone the speech after
+/// it starts higher than the speech before it ended, around the averages.
+const CUE_PER_DB: f32 = -0.090;
+const CUE_DB_AVERAGE: f32 = 2.35;
+const CUE_PER_SEMITONE: f32 = 0.080;
+const CUE_SEMITONES_AVERAGE: f32 = 3.67;
+const CUE_SCALE: f32 = 2.0;
+
+/// A pause long enough for a cue, waiting for the speech after it.
+#[derive(Debug, Clone)]
+struct CueJob {
+    end: Duration,
+    louder_by: f32,
+    voiced_from: f32,
+    before: Vec<i16>,
+    after: Vec<i16>,
+}
+
 /// Reports each pause between stretches of speech when the speaker goes on
 /// after it: that moment, the words recognized so far are the words before
 /// the pause, which is where a sentence end or a comma is now more likely.
@@ -218,6 +256,18 @@ pub struct PauseDetector {
     quiet_from: Option<u64>,
     heard_speech: bool,
     heard_before_run: bool,
+    /// The last samples fed, for the pitch before a pause.
+    recent: Vec<i16>,
+    /// The level in dB of the last frames.
+    recent_db: std::collections::VecDeque<f32>,
+    /// How many speech frames were at each whole dB: their median is how
+    /// loud this speaker speaks.
+    speech_db: [u32; 100],
+    /// Taken when the quiet began: how much louder than the speaker's
+    /// median the speech ended, the voicing threshold, the speech before.
+    at_quiet: Option<(f32, f32, Vec<i16>)>,
+    jobs: Vec<CueJob>,
+    cues: Vec<Cue>,
 }
 
 impl Default for PauseDetector {
@@ -235,35 +285,108 @@ impl PauseDetector {
             quiet_from: None,
             heard_speech: false,
             heard_before_run: false,
+            recent: Vec::with_capacity(PITCH_SAMPLES + FRAME_BYTES),
+            recent_db: std::collections::VecDeque::with_capacity(LAST_FRAMES + 1),
+            speech_db: [0; 100],
+            at_quiet: None,
+            jobs: Vec::new(),
+            cues: Vec::new(),
         }
     }
 
     /// Feed PCM of any length; returns the pauses that ended in it (speech
-    /// came back), oldest first.
+    /// came back), oldest first. Their cues come later, from
+    /// [`Self::take_cues`].
     pub fn push(&mut self, pcm: &[u8]) -> Vec<Pause> {
         let mut out = Vec::new();
         let mut pending = std::mem::take(&mut self.pending);
-        frames(&mut pending, pcm, |f| {
-            if self.meter.loud(frame_rms(f)) {
-                if self.quiet_from.is_some() || self.frames == 0 {
-                    self.heard_before_run = self.heard_speech;
-                }
-                if let (true, Some(from)) = (self.heard_speech, self.quiet_from.take()) {
-                    out.push(Pause {
-                        start: frame_time(from),
-                        length: frame_time(self.frames - from),
-                    });
-                }
-                // (A run that turns out to be the room growing louder was
-                // not speech.)
-                self.heard_speech = !self.meter.rose || self.heard_before_run;
-            } else if self.quiet_from.is_none() {
-                self.quiet_from = Some(self.frames);
-            }
-            self.frames += 1;
-        });
+        frames(&mut pending, pcm, |f| self.frame(f, &mut out));
         self.pending = pending;
         out
+    }
+
+    /// The cues worked out so far, oldest first; each once.
+    pub fn take_cues(&mut self) -> Vec<Cue> {
+        std::mem::take(&mut self.cues)
+    }
+
+    fn frame(&mut self, f: &[u8], out: &mut Vec<Pause>) {
+        let rms = frame_rms(f);
+        let db = 20.0 * rms.max(1.0).log10();
+        let samples: Vec<i16> = f
+            .chunks_exact(2)
+            .map(|s| i16::from_le_bytes([s[0], s[1]]))
+            .collect();
+        if self.meter.loud(rms) {
+            if self.quiet_from.is_some() || self.frames == 0 {
+                self.heard_before_run = self.heard_speech;
+            }
+            if let (true, Some(from)) = (self.heard_speech, self.quiet_from.take()) {
+                out.push(Pause {
+                    start: frame_time(from),
+                    length: frame_time(self.frames - from),
+                });
+                if let (Some((louder_by, voiced_from, before)), true) =
+                    (self.at_quiet.take(), self.frames - from >= CUE_MIN_FRAMES)
+                {
+                    self.jobs.push(CueJob {
+                        end: frame_time(self.frames),
+                        louder_by,
+                        voiced_from,
+                        before,
+                        after: Vec::with_capacity(PITCH_SAMPLES),
+                    });
+                }
+            }
+            // (A run that turns out to be the room growing louder was
+            // not speech.)
+            self.heard_speech = !self.meter.rose || self.heard_before_run;
+            self.speech_db[(db as usize).min(99)] += 1;
+        } else if self.quiet_from.is_none() {
+            self.quiet_from = Some(self.frames);
+            let level = median_db(&self.speech_db);
+            let peak = self.recent_db.iter().cloned().fold(f32::MIN, f32::max);
+            self.at_quiet = (peak > f32::MIN).then(|| {
+                (
+                    peak - level,
+                    10f32.powf((level - 18.0) / 20.0).max(ABSOLUTE_FLOOR),
+                    self.recent.clone(),
+                )
+            });
+        }
+        // The speech after each waiting pause.
+        for job in &mut self.jobs {
+            let room = PITCH_SAMPLES - job.after.len();
+            job.after
+                .extend_from_slice(&samples[..room.min(samples.len())]);
+        }
+        let (done, waiting): (Vec<CueJob>, Vec<CueJob>) = std::mem::take(&mut self.jobs)
+            .into_iter()
+            .partition(|j| j.after.len() == PITCH_SAMPLES);
+        self.jobs = waiting;
+        for job in done {
+            let mut value = CUE_PER_DB * (job.louder_by - CUE_DB_AVERAGE);
+            if let (Some(before), Some(after)) = (
+                pitch(&job.before, job.voiced_from),
+                pitch(&job.after, job.voiced_from),
+            ) {
+                let semitones = 12.0 * (after / before).log2();
+                value += CUE_PER_SEMITONE * (semitones - CUE_SEMITONES_AVERAGE);
+            }
+            self.cues.push(Cue {
+                end: job.end,
+                value: CUE_SCALE * value,
+            });
+        }
+        self.recent.extend_from_slice(&samples);
+        if self.recent.len() > PITCH_SAMPLES {
+            self.recent.drain(..self.recent.len() - PITCH_SAMPLES);
+        }
+        self.recent_db.push_back(db);
+        if self.recent_db.len() > LAST_FRAMES {
+            self.recent_db.pop_front();
+        }
+        self.frames += 1;
     }
 
     /// True while the audio last fed is speech (or anything as loud).
@@ -278,6 +401,63 @@ impl PauseDetector {
             _ => None,
         }
     }
+}
+
+/// The median of whole-dB counts (0 when there are none).
+fn median_db(counts: &[u32; 100]) -> f32 {
+    let total: u32 = counts.iter().sum();
+    let mut seen = 0;
+    for (db, &n) in counts.iter().enumerate() {
+        seen += n;
+        if total > 0 && 2 * seen >= total {
+            return db as f32;
+        }
+    }
+    0.0
+}
+
+/// The pitch in Hz of 16 kHz speech: the median over 40 ms windows every
+/// 20 ms of the voiced ones (louder than `voiced_from`, and repeating
+/// themselves between 70 and 400 Hz), when at least three are.
+fn pitch(samples: &[i16], voiced_from: f32) -> Option<f32> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    let mut x = [0f32; 640];
+    while at + 640 <= samples.len() {
+        let window = &samples[at..at + 640];
+        let mean = window.iter().map(|&v| f32::from(v)).sum::<f32>() / 640.0;
+        for (o, &v) in x.iter_mut().zip(window) {
+            *o = f32::from(v) - mean;
+        }
+        let energy: f32 = x.iter().map(|v| v * v).sum();
+        if (energy / 640.0).sqrt() >= voiced_from {
+            let (mut best, mut best_lag) = (f32::MIN, 0);
+            for lag in 40..229 {
+                let c: f32 = x[..640 - lag]
+                    .iter()
+                    .zip(&x[lag..])
+                    .map(|(a, b)| a * b)
+                    .sum();
+                if c > best {
+                    (best, best_lag) = (c, lag);
+                }
+            }
+            if best > 0.4 * energy {
+                found.push(16_000.0 / best_lag as f32);
+            }
+        }
+        at += 320;
+    }
+    if found.len() < 3 {
+        return None;
+    }
+    found.sort_by(f32::total_cmp);
+    let n = found.len();
+    Some(if n % 2 == 1 {
+        found[n / 2]
+    } else {
+        (found[n / 2 - 1] + found[n / 2]) / 2.0
+    })
 }
 
 fn frame_time(frames: u64) -> Duration {
@@ -507,5 +687,41 @@ mod tests {
         audio.extend(noise(32_000 * 4, 1100));
         let mut d = SilenceDetector::new(Duration::from_secs(2));
         assert!(fired_after(&mut d, &audio).is_some());
+    }
+
+    #[test]
+    fn cues_come_for_the_long_pauses_after_the_speech_after_them() {
+        // The test recording: four pauses of 0.3 s or more. Values as the
+        // measurement script gives them (docs/text-quality.md).
+        let audio = speech();
+        let expected = [
+            (3.28, 0.042),
+            (4.02, -0.530),
+            (5.42, -1.323),
+            (8.20, -1.016),
+        ];
+        for piece in [3200, 1000, 641] {
+            let mut d = PauseDetector::new();
+            let mut cues = Vec::new();
+            for (k, chunk) in audio.chunks(piece).enumerate() {
+                d.push(chunk);
+                cues.extend(d.take_cues());
+                // A cue comes no sooner than 0.36 s after its pause ended.
+                let fed = ((k + 1) * piece).min(audio.len()) as f32 / 32_000.0;
+                for c in &cues {
+                    assert!(fed >= c.end.as_secs_f32() + 0.35, "{c:?} at {fed}");
+                }
+            }
+            assert_eq!(cues.len(), expected.len(), "{cues:?}");
+            for (c, (end, value)) in cues.iter().zip(expected) {
+                assert!((c.end.as_secs_f32() - end).abs() < 0.001, "{c:?}");
+                assert!((c.value - value).abs() < 0.01, "{c:?}");
+            }
+            assert!(d.take_cues().is_empty());
+        }
+        // Pauses shorter than 0.3 s get none; silence and noise give none.
+        let mut d = PauseDetector::new();
+        d.push(&noise(32_000 * 5, 60));
+        assert!(d.take_cues().is_empty());
     }
 }
