@@ -44,7 +44,22 @@ editor (it was never confirmed by a final result) and an error is shown.
 
 ## Status
 
-Written, not yet run inside a Discourse instance. See the project roadmap.
-The microphone capture (the part that turns the browser's 44.1 or 48 kHz
-audio into 16 kHz) is the same code as in the relay's own client, which is
-tested in real Chrome.
+Tested in a real Discourse (2026.12.0-latest) with real Chrome, in both of
+the composer's editors (the rich editor, now the default, and the Markdown
+editor): live text appears at the cursor after any text already typed, the
+final text is punctuated, and the posted topic carries exactly that text.
+The test is `crates/gtscribe-server/tests/discourse.rs`; run it against a
+forum with the component installed:
+
+```bash
+GTSCRIBE_LIVE=1 GTSCRIBE_DISCOURSE_URL=http://127.0.0.1:3000 \
+GTSCRIBE_DISCOURSE_USER=admin GTSCRIBE_DISCOURSE_PASSWORD=... \
+cargo test -p gtscribe-server --test discourse -- --test-threads=1
+```
+
+It needs an admin account: it points the component at a relay it starts
+itself, and puts the old address back afterwards. It posts one topic per
+editor and deletes it again.
+
+In the rich editor, each new piece of text moves the focus back to the
+composer (that editor takes text only through its own commands).
