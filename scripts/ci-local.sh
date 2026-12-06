@@ -49,6 +49,12 @@ gcc -O2 -Wall -Wextra -Werror -Icrates/gtscribe-ffi/include bindings/c/live_test
 gcc -O2 -Icrates/gtscribe-ffi/include bindings/c/live_test.c target/release/libgtscribe.a \
   -lpthread -ldl -lm -o "$tmp/c_live_static"
 
+if command -v javac >/dev/null 2>&1; then
+  step "Java binding and its test compile"
+  mkdir -p "$tmp/java"
+  javac -d "$tmp/java" bindings/java/dev/alltech/gtscribe/*.java bindings/java/LiveTest.java
+fi
+
 if [ "$live" = "--live" ]; then
   step "live: core"
   GTSCRIBE_LIVE=1 cargo test -p gtscribe-core --test live --quiet -- --test-threads=1 --nocapture
@@ -62,5 +68,10 @@ if [ "$live" = "--live" ]; then
   step "live: C (shared, static)"
   "$tmp/c_live" tests/fixtures/public-jfk.pcm models/punct-es.bin   # every check, as evidence in the log
   "$tmp/c_live_static" tests/fixtures/public-jfk.pcm | tail -1
+  if [ -d "$tmp/java" ]; then
+    step "live: Java (-Xcheck:jni)"
+    java -Xcheck:jni -Djava.library.path=target/release -cp "$tmp/java" \
+      LiveTest tests/fixtures/public-jfk.pcm models/punct-es.bin
+  fi
 fi
 printf '\nALL CHECKS PASSED\n'

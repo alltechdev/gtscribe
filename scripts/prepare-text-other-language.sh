@@ -4,10 +4,17 @@
 # collection (CC0) and web text from C4 (ODC-BY), cleaned and split into
 # training, tuning and held-out files as prepare-text-corpus.sh does.
 #
-#   scripts/prepare-text-other-language.sh <language> <Tatoeba code> <Common Voice file> <work dir> <corpus dir>
+#   scripts/prepare-text-other-language.sh <language> <Tatoeba code> <Common Voice file> <work dir> <corpus dir> [C4 shards]
 #   scripts/prepare-text-other-language.sh es spa wiki.es.txt work corpus-ml
 #   scripts/prepare-text-other-language.sh de deu wiki.de.txt work corpus-ml
 #   scripts/prepare-text-other-language.sh fr fra wiki-1.fr.txt work corpus-ml
+#   scripts/prepare-text-other-language.sh it ita wiki.it.txt work corpus-ml 8
+#   scripts/prepare-text-other-language.sh pt por sentence-collector.txt work corpus-ml 4
+#   scripts/prepare-text-other-language.sh nl nld sentence-collector.txt work corpus-ml 4
+#
+# The Common Voice file is one of those under server/data/<language>/ in
+# its repository; C4 has its held-out web text of a language in 16 files
+# or fewer (the last argument; the first three are used).
 #
 # Then train (two passes take a quarter of an hour):
 #
@@ -19,7 +26,7 @@
 #
 # Needs curl, bzcat, zcat and jq.
 set -euo pipefail
-lang=$1; tatoeba=$2; cv=$3; work=$4; out=$5
+lang=$1; tatoeba=$2; cv=$3; work=$4; out=$5; shards=$(printf '%05d' "${6:-16}")
 here=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$work" "$out"
 dl() { [ -s "$work/$2" ] || { curl -sSfL --retry 3 -o "$work/$2.part" "$1" && mv "$work/$2.part" "$work/$2"; }; }
@@ -31,7 +38,7 @@ bzcat "$work/$tatoeba.tsv.bz2" | cut -f3 | "$prepare" > "$out/$lang-tatoeba.all.
 dl "https://raw.githubusercontent.com/common-voice/common-voice/main/server/data/$lang/$cv" "cv-$lang.txt"
 "$prepare" < "$work/cv-$lang.txt" > "$out/$lang-wiki.all.txt"
 for k in 0 1 2; do
-  dl "https://huggingface.co/datasets/allenai/c4/resolve/main/multilingual/c4-$lang-validation.tfrecord-0000$k-of-00016.json.gz" "c4-$lang-$k.json.gz"
+  dl "https://huggingface.co/datasets/allenai/c4/resolve/main/multilingual/c4-$lang-validation.tfrecord-0000$k-of-$shards.json.gz" "c4-$lang-$k.json.gz"
 done
 zcat "$work"/c4-"$lang"-[012].json.gz | jq -r '.text' | "$prepare" > "$out/$lang-c4.all.txt"
 
