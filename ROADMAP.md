@@ -554,7 +554,8 @@ reference transcripts, with every transcript retained as evidence.
       Americans, ask not what your country can do for you. Ask what you
       can do for your country."), the Spanish model file, a cut-off
       model refused, use after dispose. `ci-local.sh` builds and runs it
-      where `dotnet` is installed
+      where `dotnet` is installed: the full `ci-local.sh --live` passed
+      with it on 6 December (after the level meter fix, `e321fa7`)
 
 ## 4. Automatic punctuation and grammar
 
