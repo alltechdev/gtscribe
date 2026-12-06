@@ -13,10 +13,34 @@
 //! capitalized word next to another capitalized word (part of a name or a
 //! title: "Yellow River") is not counted, as gtscribe-auto leaves those
 //! alone. Only plain ASCII words of two letters or more, written as a
-//! capital and then lower case; never "I" or its contractions.
+//! capital and then lower case; never "I" or its contractions, and never a
+//! month or a day in the `lower` list ("may").
 
 use std::collections::HashMap;
 use std::io::Write;
+
+/// Months and days, never put in the `lower` list.
+const CALENDAR: [&str; 19] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+];
 
 /// Words (letters and apostrophes, starting with a letter) of a line, each
 /// with whether it starts a sentence.
@@ -114,7 +138,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let text = crate::read(path)?;
         count(text.lines().map(str::to_string), &mut counts);
     }
-    let words = select(&counts, upper, min_count, share);
+    let mut words = select(&counts, upper, min_count, share);
+    if !upper {
+        // A month or a day that is also an ordinary word ("may", "march",
+        // "sun") keeps the capital the recognizer gave it: there the
+        // capital is a choice between two words, not a slip.
+        words.retain(|w| !CALENDAR.contains(&w.as_str()));
+    }
     let mut out = std::io::stdout().lock();
     for w in &words {
         writeln!(out, "{w}").map_err(|e| e.to_string())?;

@@ -979,8 +979,8 @@ mod tests {
         // Sentence starts, names and titles beside another capital, and
         // words that are often capitalized stay as they are.
         assert_eq!(
-            super::fix_capitals("Free at last. The Matrix is old. Grace came."),
-            "Free at last. The Matrix is old. Grace came."
+            super::fix_capitals("Free at last. The Amazon is long. Grace came."),
+            "Free at last. The Amazon is long. Grace came."
         );
         assert_eq!(
             super::fix_capitals("I think Will Smith said I'm fine."),

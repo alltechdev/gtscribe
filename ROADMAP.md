@@ -475,6 +475,12 @@ Must run on low-end phones and old desktops, so it is tiered:
       bigger problem (6.0 % of words on LibriSpeech, against 1.2 % missing).
       `fix_capitals` lowers them from corpus word lists: 6.01 → 5.48 %,
       missing unchanged (2,417 transcripts with LibriSpeech-PC references)
+- [x] The list of words not capitalized inside a sentence made again
+      from all eight text sources (21,346 → 39,695 words; months and days
+      kept off it): wrong capitals on speech recognized live 415 → 358
+      (FLEURS, 12,082 words) and 253 → 205 (LibriSpeech, 7,235 words);
+      0.50 % of the words of correctly written text changed (0.24 %);
+      library 0.09 MB larger (docs/text-quality.md)
 - [~] Large model candidate (`punctuation_fullstop_truecase_english`, Apache
       2.0, 209 MB): runs in Rust (pure-Rust ONNX runtime). Scored on CI
       (run 47415921322) on the first 2,000 utterances of every source:

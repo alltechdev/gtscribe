@@ -613,9 +613,9 @@ and `LivePunctuator`) lowers a capital on a word that edited English almost
 never capitalizes there, unless the word starts a sentence or stands next
 to another capitalized word (names and titles: "Will Smith", "The Matrix"),
 and capitalizes words that are all but always capitalized ("americans",
-"monday", "paris"). The word lists (`crates/gtscribe-auto/data`, 21,346 and
+"monday", "paris"). The word lists (`crates/gtscribe-auto/data`, 39,695 and
 9,355 words) come from `gtscribe-tools case-words` over the training text; they
-are packed at build time (169 KB in the binary) and searched in place.
+are packed at build time and searched in place.
 
 Scored with `gtscribe-tools score-formatting` on the 2,417 recorded LibriSpeech
 test-clean transcripts that have LibriSpeech-PC references: wrong capitals
@@ -624,6 +624,35 @@ missing ones stayed at 1.2 %. On correctly written held-out text it changes
 0.38 % of words, mostly title-like capitals ("a Place of Worship", "Okay,
 And who"). Between partial results a word's capital changed 149 times in
 52,400 LibriSpeech partials (`flicker` example).
+
+### A longer list of ordinary words (5 December)
+
+The first list of words that are not capitalized inside a sentence came
+from five text sources and held 21,346 words; common words such as
+"beyond", "wildlife" and "escape" were not in it, and the recognizer's
+"Beyond", "Wildlife" and "Escape" stayed. Made again from all eight
+sources (`case-words lower 10 0.90 corpus/*.train.txt`: seen ten times,
+lower case nine times in ten) it has 39,695. Wrong capitals inside
+sentences on speech recognized live, against the references' own
+capitals (647 FLEURS recordings, 12,082 words; 400 LibriSpeech
+recordings with LibriSpeech-PC references, 7,235 words):
+
+| List | FLEURS: stray / missing | LibriSpeech: stray / missing | Words changed in correctly written text |
+|---|---|---|---|
+| None (as recognized) | 266 / 195 | 187 / 95 | |
+| 21,346 words (before) | 217 / 198 | 162 / 91 | 0.24 % |
+| share 0.97: 34,512 | 192 / 205 | 133 / 92 | 0.34 % |
+| share 0.95, seen five times: 47,732 | 177 / 205 | 125 / 94 | 0.42 % |
+| **share 0.90: 39,695 (now)** | 148 / 210 | 108 / 97 | 0.50 % |
+| share 0.85 | 139 / 213 | 101 / 100 | 0.56 % |
+| share 0.80: 41,618 | 129 / 216 | 93 / 102 | 0.59 % |
+
+Every step lowers more stray capitals than it takes away right ones, on
+both sets; the steps get smaller below 0.90, and the changes to text that
+was right to begin with keep growing, so it stops there: 358 wrong
+capitals where there were 415 on FLEURS, 205 where there were 253 on
+LibriSpeech. Months and days never go on the list (it had "may": "in
+May" came out as "in may"). The library grew by 0.09 MB.
 
 ## Partial results
 
