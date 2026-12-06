@@ -70,7 +70,65 @@ Spanish word. "a" before a word that
 cannot follow an article is now left alone, since in speech it is nearly
 always the speaker starting over.
 
-Not measured: a comparison with other grammar checkers.
+## Compared with LanguageTool
+
+LanguageTool 6.8 (from Maven Central, `language-en`, English US), 6
+December 2026: every match's first suggestion applied, in two settings.
+"Grammar" has only its grammar rules (spelling, capitals, punctuation,
+typography and style off: recognized text has no spelling mistakes and
+its capitals and marks come from elsewhere). "Wide" adds its spelling,
+confused-word and miscellaneous rules (among them the repeated word).
+
+The case file (296 rows; written alongside gtscribe's rules, so it
+favours them):
+
+| | Errors fixed exactly (of 159) | Correct sentences changed (of 122) | Ambiguous changed (of 15) |
+|---|---|---|---|
+| gtscribe | 159 | 0 | 0 |
+| LanguageTool, grammar | 73 | 5 | 11 |
+| LanguageTool, wide | 130 | 12 | 13 |
+
+Its changes to correct sentences include "Give it it back" → "Give it is
+back", "We had a I mean we had two cars" → "We had a mean we had two
+cars" and "If you need more then call me" → "... more than call me"; to
+the ambiguous ones, "She go yesterday" → "She goes yesterday".
+
+Unseen text, judged against what was said: each changed transcript is
+compared with the human reference, and the change counts as closer or
+further by word edit distance.
+
+LibriSpeech test-clean, 2,620 transcripts of read books (the reference
+is the book's text, so a change away from it is nearly always wrong):
+
+| | Lines changed | Closer | Further | Neither |
+|---|---|---|---|---|
+| gtscribe | 1 | 0 | 1 | 0 |
+| LanguageTool, grammar | 91 | 6 | 72 | 13 |
+| LanguageTool, wide | 343 | 38 | 151 | 154 |
+
+gtscribe's one change is "did he gave" → "did he give", where the
+recognizer had misheard "these he gave". LanguageTool's are mostly older
+English that is correct ("if it be not" → "is not", "he had not time" →
+"no time", "I well knows" → "know") and words the recognizer misheard;
+in the wide setting, names and rare words respelled as well.
+
+EdAcc, 981 transcripts of conversation (the references are verbatim, so
+they keep the speakers' own slips: there, a right fix also counts as
+further). Removing a word said twice is counted on its own:
+
+| | Lines with only a repeated word removed | Other changes | Closer | Further | Neither |
+|---|---|---|---|---|---|
+| gtscribe | 53 | 5 | 2 | 2 | 1 |
+| LanguageTool, grammar | 43 | 82 | 12 | 55 | 15 |
+| LanguageTool, wide | 114 | 142 | 21 | 77 | 44 |
+
+gtscribe's two "further" changes are the speakers' own slips put right
+("did you ever tried" → "try", "they was able" → "they were"). So on text
+nobody wrote rules for, gtscribe changes little and is right when it
+does; LanguageTool finds more kinds of error but changes many lines that
+were right, which in speech recognition output, read without checking,
+does more harm than good. It is a checker for a writer to review, not
+something to apply to dictation by itself.
 
 ## Use
 

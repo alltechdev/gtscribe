@@ -711,7 +711,15 @@ Must run on low-end phones and old desktops, so it is tiered:
 - [x] Grammar on conversational transcripts: 1,373 EdAcc transcripts
       (16,864 words), 58 lines changed, none wrongly in English (3 wrong
       "a" to "an" changes at speech restarts found and fixed first)
-- [ ] Grammar compared with other checkers
+- [x] Grammar compared with other checkers: LanguageTool 6.8 (grammar
+      rules alone, and with its spelling and repetition rules), every
+      first suggestion applied ([docs/grammar.md](docs/grammar.md)). Case
+      file: gtscribe 159/159 fixed, 0 of 137 correct or ambiguous rows
+      changed; LanguageTool 73 or 130 fixed, 16 or 25 changed. 2,620
+      LibriSpeech transcripts: gtscribe changes 1 line, LanguageTool 91
+      (72 of them away from the book's text) or 343. 981 EdAcc
+      transcripts: besides repeated words, gtscribe 5 lines (none
+      wrong), LanguageTool 82 or 142 (55 or 77 away from what was said)
 - [x] Grammar in the C (`GTS_FORMAT_AUTO_GRAMMAR`), Java
       (`FORMAT_AUTO_GRAMMAR`) and relay (`--grammar`) interfaces: all three
       checked (C and Java in their live test programs on Linux, relay in
