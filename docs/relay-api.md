@@ -1,0 +1,198 @@
+# Relay API
+
+`gtscribe-server` (the relay) puts gtscribe on the web: a browser or any
+other program sends audio to it, and it answers with the text, live while
+the audio arrives or all at once for a recording. This page is the whole
+API, as served by the relay in this repository.
+
+A public preview runs at **`https://gtscribe.alltech.dev`**: its page at `/`
+lets anyone try dictation in the browser. Its limits are under
+[The public preview](#the-public-preview).
+
+| Endpoint | Method | What it does |
+|---|---|---|
+| `/ws` | WebSocket | Live dictation: audio in, partial results as you speak, the final result at the end |
+| `/transcribe` | `POST` | A whole recording in, the final result out (JSON) |
+| `/gtscribe.js` | `GET` | The browser client (microphone capture, reconnection) |
+| `/` | `GET` | A test page with a microphone button |
+| `/health` | `GET` | `ok` while the relay runs |
+
+## Audio
+
+The relay takes **16 kHz, mono, 16-bit little-endian PCM**. `POST
+/transcribe` also takes a WAV file of any usual kind (4 to 384 kHz, any number of
+channels, 8/16/24/32-bit integer, 32/64-bit float, A-law or mu-law), which
+it converts; MP3, Ogg, FLAC, MP4, WebM and AIFF are refused by name. Over the WebSocket, send PCM
+only; the browser client converts the microphone's audio for you.
+
+## Origins
+
+A relay started with `--allow-origin` only serves pages from those origins
+(`https://forum.example`, as the browser sends it in the `Origin` header).
+Anything else gets `403`. Programs that are not browsers send no `Origin`
+of their own: send one of the allowed origins.
+
+## Languages
+
+Add `?locale=es_ES` (or `es-ES`) to `/ws` or `/transcribe` for another
+language than the relay's default (`en_US` unless started with `--locale`).
+Text options apply by language: punctuation for English and for each
+language the relay was given a model for (`--punctuation-model`), grammar
+fixes for English only; any other language gets capitals at sentence
+starts. See [languages.md](languages.md) for what each language gets.
+
+## Live dictation: `/ws`
+
+Open a WebSocket to `wss://HOST/ws[?locale=…]`.
+
+**You send:**
+
+| Frame | Meaning |
+|---|---|
+| binary | audio, 16 kHz mono 16-bit PCM, any length (the browser client sends about 100 ms at a time). At the pace of speech, or faster for a recording |
+| text `finish` | no more audio: send the final result |
+| text `cancel` | stop now, no result |
+
+Closing the socket, or sending nothing for the idle time (30 s by default),
+cancels the session.
+
+**You receive** text frames, each one JSON record:
+
+```json
+{"type":"partial","raw_text":"and so my fellow americans","text":"And so my fellow Americans","settled_words":3,"audio_seconds":2.40}
+```
+
+Each partial replaces the one before (it is the whole text so far, not an
+addition).
+
+| Field | Meaning |
+|---|---|
+| `text` | the text to show, with the relay's punctuation, capitals and grammar fixes as configured |
+| `raw_text` | the words as the service gave them; present when the relay changes the text |
+| `settled_words` | how many words at the start the service will hardly change again; the rest often still does |
+| `audio_seconds` | how far into the audio this result reaches, when the service says. A client that loses its connection starts a new session with the audio from there |
+
+```json
+{"type":"final","raw_text":"…","text":"And so my fellow Americans. Ask not what your country can do for you…","confidence":0.957}
+```
+
+The final record ends the session (the relay closes the socket after it).
+`confidence` (0 to 1) is there when the service gives one. With
+`--auto-stop` the relay sends the final record by itself once the speaker
+stops, without waiting for `finish`.
+
+```json
+{"type":"error","message":"…","partial":"And so my fellow"}
+```
+
+An error ends the session. `partial` is the last partial text shown, if
+there was one. It was never confirmed, but it is what the user saw:
+keep it rather than clearing it.
+
+**Refusals.** Before the WebSocket opens: `403` (origin not allowed),
+`400` (a malformed locale, or no WebSocket upgrade), `503` (the relay is
+running as many sessions as it may). A visitor over its own limits gets a
+session that sends one error record saying so (for example "dictation
+limit reached (15 minutes an hour); try again in 12 minutes") and closes,
+so that a page can show the reason.
+
+### From a web page
+
+```html
+<script src="https://HOST/gtscribe.js"></script>
+<script>
+  const session = await Gtscribe.start({
+    url: "wss://HOST/ws",
+    onPartial: (text) => { box.value = text; },
+    locale: "en_US",                       // optional
+  });
+  // … later, when the user is done:
+  const text = await session.finish();     // or session.cancel()
+</script>
+```
+
+The client asks for the microphone, converts its audio to 16 kHz in an
+AudioWorklet (with a fallback for pages that forbid worklets), and, when
+the connection drops in mid-dictation, goes on in a new session without
+losing text. `Gtscribe.transcribeFile(file, { url, onPartial })` does the
+same for an audio file chosen by the user. The page must be served over
+HTTPS (browsers give the microphone only to secure pages).
+
+### From any WebSocket client
+
+```js
+const ws = new WebSocket("wss://HOST/ws");
+ws.binaryType = "arraybuffer";
+ws.onmessage = (e) => {
+  const r = JSON.parse(e.data);
+  if (r.type === "partial") show(r.text);
+  if (r.type === "final") done(r.text);
+  if (r.type === "error") fail(r.message, r.partial);
+};
+ws.onopen = () => {
+  for (const chunk of pcmChunks) ws.send(chunk);   // 16 kHz mono s16le
+  ws.send("finish");
+};
+```
+
+## A recording: `POST /transcribe`
+
+```bash
+curl --data-binary @clip.wav -H "Origin: https://HOST" "https://HOST/transcribe?locale=en_US"
+```
+
+The body is the recording: a WAV file, or raw 16 kHz mono 16-bit PCM. Send
+it with a `Content-Length`. The answer is the final record, as on the
+WebSocket:
+
+```json
+{"type":"final","raw_text":"and so my fellow americans ask not …","text":"And so my fellow Americans. …","confidence":0.957}
+```
+
+| Status | When |
+|---|---|
+| `200` | the final record |
+| `400` | a malformed locale |
+| `403` | origin not allowed |
+| `411` | no `Content-Length` |
+| `413` | larger than the relay accepts (64 MB by default) |
+| `429` | this visitor is over its limits (the record says until when) |
+| `502` | the speech service failed (the error record says how) |
+| `503` | the relay is running as many sessions as it may |
+
+Errors come as error records (`{"type":"error","message":…}`). A page on an
+allowed origin may read the answer: the relay answers the browser's
+preflight and sends `Access-Control-Allow-Origin`.
+
+## Limits
+
+Set when the relay starts (`gtscribe-server --help`):
+
+| Option | Default | Limit |
+|---|---|---|
+| `--max-sessions N` | 16 | sessions at once, for everyone |
+| `--max-seconds N` | 120 | longest session, in seconds |
+| `--idle-seconds N` | 30 | a session that sends nothing this long is ended |
+| `--max-upload-mb N` | 64 | largest recording for `POST /transcribe` |
+| `--max-sessions-per-visitor N` | none | sessions at once from one visitor |
+| `--minutes-per-visitor-per-hour N` | none | minutes of sessions one visitor may use in any hour; a session is cut to what is left |
+
+A visitor is one IPv4 address, or one IPv6 /64. Behind a reverse proxy
+(nginx, Caddy, a Cloudflare tunnel), start the relay with `--behind-proxy`
+so that visitors are told apart by the address the proxy forwards
+(`X-Forwarded-For`) rather than all counted as the proxy.
+
+## The public preview
+
+`https://gtscribe.alltech.dev` runs this relay with English punctuation and
+grammar fixes, and these limits:
+
+- 2 sessions at once per visitor, 32 in all;
+- 15 minutes of dictation per visitor per hour;
+- 120 seconds per session.
+
+It accepts pages from `https://gtscribe.alltech.dev` (its own test page) and
+`https://jtechforums.org`. It is a preview: it can change or go away, and
+audio sent to it goes on to Google's speech service. For your own site,
+run your own relay (see the [README](../README.md) and
+[discourse-gtscribe](../discourse-gtscribe/README.md)).

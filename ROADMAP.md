@@ -1288,6 +1288,23 @@ so the web path is a relay built from the same core.
       the folder at its root, kept equal to it by the `discourse-branch`
       workflow; installed from GitHub into the test forum with that branch:
       no errors
+- [x] Limits per visitor for a relay open to the public:
+      `--max-sessions-per-visitor`, `--minutes-per-visitor-per-hour` (a
+      session is cut to the time left), `--behind-proxy` (visitors told
+      apart by `X-Forwarded-For` from a proxy on this machine or a private
+      address, such as a tunnel in Docker). A visitor is an IPv4 address or
+      an IPv6 /64. Refused WebSocket sessions get an error record a page can
+      show; `POST /transcribe` gets 429 (relay
+      `one_visitor_may_hold_only_so_many_sessions_at_once`,
+      `one_visitor_has_so_many_seconds_an_hour`,
+      `behind_a_proxy_visitors_are_told_apart_by_forwarded_address`; unit
+      `visitors_are_addresses_and_ipv6_networks`)
+- [x] Public preview at https://gtscribe.alltech.dev (behind a Cloudflare
+      tunnel, with the limits above). Live through the public address: JFK
+      posted to `/transcribe` came back with all 22 words (confidence
+      0.957); the WebSocket opens for the preview's own page and for
+      jtechforums.org and is refused (403) for another origin
+- [x] API documented: [docs/relay-api.md](docs/relay-api.md)
 
 ## 9. CI
 
