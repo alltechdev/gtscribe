@@ -173,9 +173,11 @@ settles instead of flickering: `gtscribe_auto::LivePunctuator` in Rust,
 use it. Given the audio, it also uses pauses in the speech to place
 sentence ends and commas; pauses are matched to words by their place in
 the audio, so this works for a recording sent in a tenth of its length as
-well as for live speech (on real speech commas go from 12 % to 47 % F1,
-see [docs/text-quality.md](docs/text-quality.md)). The same modes undo capitals the recognizer puts inside sentences
-("a cold Lucid indifference").
+well as for live speech (on 2,017 recordings recognized live, sentence
+ends are right 92.5 % of the time by F1 against 86.1 % from the text
+alone; see [docs/text-quality.md](docs/text-quality.md)). The same modes
+undo capitals the recognizer puts inside sentences ("a cold Lucid
+indifference").
 
 ## Measured
 
@@ -187,6 +189,8 @@ see [docs/text-quality.md](docs/text-quality.md)). The same modes undo capitals 
 | Conversation, 16 accent groups (EdAcc, 1,373 segments) | 33.6 %, mostly fillers and repeats left out |
 | Single command words (Speech Commands, 1,022 clips) | 65 % recognized |
 | 20 other languages (FLEURS, 120 clips each) | 4.7 % (Spanish) to 10.3 % for eleven of them (Arabic with its spelling conventions set aside); by characters 5.3 % Thai, 6.1 % Japanese, 10.6 % Cantonese, 18.0 % Mandarin; see [docs/languages.md](docs/languages.md) |
+| Punctuation added to speech recognized live (2,017 LibriSpeech clips with punctuated references, pauses used) | sentence end F1 92.5 %, 57 % of commas written are right and 31 % of the reference's are found, 31.2 % of utterances exactly as the reference |
+| Stray capitals inside sentences on the same clips | 2.8 % of words as recognized, 1.4 % after the formatter |
 | First partial result after starting | 0.4 s median |
 | Partial result behind the audio it covers, in real time | 0.09 s median |
 | Final result after the last audio, in real time | 0.26 s median |

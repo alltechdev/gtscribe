@@ -390,7 +390,7 @@ this on speech that no weight or choice here was fitted to, the other
 were recognized live (5 December, with partial results) and scored with
 their pauses:
 
-| 2,017 live clips, with pauses | Exactly right | Sentence end F1 | Comma precision / recall |
+| 2,017 live clips, with pauses (comma weight 6) | Exactly right | Sentence end F1 | Comma precision / recall |
 |---|---|---|---|
 | Linear model | 26.5 % | 86.1 % | 55.1 % / 19.1 % |
 | Recurrent, one pass over five sources | 29.4 % | 91.4 % | 56.1 % / 25.6 % |
