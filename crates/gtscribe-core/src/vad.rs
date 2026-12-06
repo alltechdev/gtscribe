@@ -30,19 +30,60 @@ fn frame_rms(frame: &[u8]) -> f32 {
 #[derive(Debug, Clone)]
 struct Meter {
     noise: f32,
+    /// Frames in a row that were loud, and the quietest of them.
+    loud_run: u32,
+    loud_least: f32,
+    /// The background level when the sound went away altogether.
+    before_nothing: Option<f32>,
 }
+
+/// A frame below this is no sound at all: a muted microphone, a gap in
+/// the capture, silence put into a file. It says nothing about the room.
+const NOTHING: f32 = 4.0;
+
+/// After this many loud frames in a row (three seconds: speech dips below
+/// its level between words far more often) the background is taken to
+/// have risen to the quietest of them.
+const RISEN_AFTER: u32 = 150;
 
 impl Meter {
     fn new() -> Self {
         Meter {
             noise: ABSOLUTE_FLOOR,
+            loud_run: 0,
+            loud_least: f32::MAX,
+            before_nothing: None,
         }
     }
 
     fn loud(&mut self, rms: f32) -> bool {
+        // Through digital silence the level falls to nothing, as it
+        // should; when the sound comes back, so does the room, at the
+        // level it had. (Without this, every frame of the room counted as
+        // speech from then on, for good, since the level only moves on
+        // frames that are not speech: no pause was found any more and the
+        // end of speech never came.)
+        if rms < NOTHING {
+            self.before_nothing.get_or_insert(self.noise);
+        } else if let Some(room) = self.before_nothing.take() {
+            self.noise = self.noise.max(room);
+        }
         let loud = rms > (self.noise * 3.0).max(ABSOLUTE_FLOOR);
         if !loud {
             self.noise += (rms.max(1.0) - self.noise) * 0.05;
+            (self.loud_run, self.loud_least) = (0, f32::MAX);
+        } else {
+            // The same trap from the other side: the room grows louder
+            // than three times what it was (a fan comes on, a window is
+            // opened). Nothing counts as quiet any more, so the level
+            // cannot follow. Three seconds without one quiet frame is not
+            // speech: the quietest of them is the background now.
+            self.loud_run += 1;
+            self.loud_least = self.loud_least.min(rms);
+            if self.loud_run >= RISEN_AFTER {
+                self.noise = self.noise.max(self.loud_least / 3.0 * 1.1);
+                (self.loud_run, self.loud_least) = (0, f32::MAX);
+            }
         }
         loud
     }
