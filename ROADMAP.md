@@ -417,6 +417,10 @@ reference transcripts, with every transcript retained as evidence.
       end F1 91.1 / 88.7 %, long 83.1 / 82.3 %; both with the gentler
       pause weights of languages that put commas by the grammar. Unit
       tests on both model files
+- [x] Indonesian (`-id`; held-out exactly right 17.8 %, the least text
+      of the nine). FLEURS dev live (350 recordings, 58 long): exactly
+      right 34.9 %, sentence end F1 82.6 %, long 74.4 %; stray capitals
+      106 → 52
 - [x] Tried and not adopted: a model that takes the pause after each word
       as an input (format `GTSPUNR3`, `nn --pauses [--hesitation K]`,
       pauses drawn from the lengths measured in long dictation). Long

@@ -156,6 +156,16 @@ fn russian() {
 }
 
 #[test]
+fn indonesian() {
+    both_ways(
+        "punct-id.bin",
+        "id_ID",
+        "apakah kamu bisa membantu saya terima kasih saya akan kembali besok pagi",
+        "Apakah kamu bisa membantu saya? Terima kasih saya akan kembali besok pagi.",
+    );
+}
+
+#[test]
 fn stray_capitals_are_undone_with_the_words_of_the_language() {
     // The recognizer writes capitals inside Polish sentences now and
     // then; the file brings the words that are all but never capitalized.

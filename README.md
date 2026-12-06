@@ -175,9 +175,9 @@ has `confidence`. C, Java and .NET return the same as one JSON object:
 `Recognizer.RecognizeDetails` / `Session.FinishDetails`.
 
 Punctuation is built in for English and comes as a model file for
-Spanish, German, French, Italian, Portuguese, Dutch, Polish and Russian
-(`models/punct-es.bin`, `-de`, `-fr`, `-it`, `-pt`, `-nl`, `-pl`, `-ru`,
-0.6 MB each;
+Spanish, German, French, Italian, Portuguese, Dutch, Polish, Russian and
+Indonesian (`models/punct-es.bin`, `-de`, `-fr`, `-it`, `-pt`, `-nl`,
+`-pl`, `-ru`, `-id`, 0.6 to 1.3 MB each;
 see below); grammar fixes are English only. Format mode 2
 (punctuation) or 3 (and grammar) in C and Java, `--text-mode auto
 [--grammar]` in the CLI, `--punctuate [--grammar]` on the relay. Partial results get punctuation that
@@ -203,8 +203,10 @@ locale)` in Java. Spanish questions get their "¿", French ones their
 space before the "?". On every FLEURS dev recording of each language
 recognized live, sentence end F1 is 90.6 % (Spanish), 93.5 % (German),
 87.1 % (French), 85.7 % (Italian), 91.8 % (Portuguese), 86.5 % (Dutch),
-91.1 % (Polish) and 88.7 % (Russian), and 73 to 89 % in long dictations
-of six recordings in a row; a model for a further language is its text and half an hour of
+91.1 % (Polish), 88.7 % (Russian) and 82.6 % (Indonesian), and 73 to
+89 % in long dictations of six recordings in a row. The files also undo
+the capitals the recognizer puts inside sentences ("po czym Rzucając"):
+half of them in the languages where it does so most; a model for a further language is its text and half an hour of
 training (`scripts/prepare-text-other-language.sh`).
 
 ## Measured

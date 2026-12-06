@@ -908,10 +908,10 @@ May" came out as "in may"). The library grew by 0.09 MB.
 ## Other languages
 
 The trainer never looked at English in particular, so another language
-is its text and a training run. Eight are in `models/` (0.61 MB each,
+is its text and a training run. Nine are in `models/` (0.61 MB each,
 the size and shape of the English one, and 0.2 to 0.7 MB of words for
 capitals, below): Spanish, German, French,
-Italian, Portuguese, Dutch, Polish and Russian.
+Italian, Portuguese, Dutch, Polish, Russian and Indonesian.
 `scripts/prepare-text-other-language.sh` fetches and cleans the text
 (Tatoeba sentences, the Wikipedia sentences collected for Common Voice,
 and web pages from C4; inverted marks, guillemets and the French space
@@ -939,6 +939,7 @@ right; sentence end F1; comma precision / recall):
 | Dutch | 36.1 % | 81.2 % | 63 % / 21 % |
 | Polish | 21.2 % | 70.8 % | 61 % / 49 % |
 | Russian | 36.1 % | 78.4 % | 68 % / 59 % |
+| Indonesian | 17.8 % | 67.9 % | 66 % / 18 % |
 
 German commas follow the grammar, and the model finds two thirds of
 them from the words; Spanish and French commas are more a matter of
@@ -946,7 +947,7 @@ rhythm, as in English, and the models write few of them from the words
 alone (the threshold is set where two in three of those written are
 right).
 
-On speech: every recording of the FLEURS dev sets of the eight languages
+On speech: every recording of the FLEURS dev sets of the nine languages
 (none of it seen in training) was recognized live with partial results,
 alone and six in a row as a long dictation, and scored as the live
 punctuator returns it (`live_accuracy --clips FILE --model M --locale L`,
@@ -970,6 +971,8 @@ fed a word at a time with the pauses):
 | Polish, 55 long | | 83.1 % | 76 % / 65 % | 54.4 %, 75 % / 66 % |
 | Russian, 356 recordings | 41.9 % | 88.7 % | 78 % / 62 % | 41.0 %, 87.1 %, 76 % / 60 % |
 | Russian, 56 long | | 82.3 % | 72 % / 64 % | 47.1 %, 66 % / 67 % |
+| Indonesian, 350 recordings | 34.9 % | 82.6 % | 77 % / 29 % | 31.7 %, 88.8 %, 82 % / 14 % |
+| Indonesian, 58 long | | 74.4 % | 57 % / 23 % | 40.2 %, 62 % / 10 % |
 
 **Capitals.** The recognizer writes a capital inside a sentence now and
 then in these languages too ("po czym Rzucając się"): on 1.3 to 1.7 % of
@@ -990,6 +993,7 @@ capitalized word, as in English:
 | Dutch (3,792) | 49 | 21 | none |
 | Polish (5,945) | 87 | 33 | 3 more |
 | Russian (6,432) | 111 | 46 | 1 more |
+| Indonesian (6,509) | 106 | 52 | 3 more |
 
 German is left out: there the list undid nothing (14 of 14 remain) and
 took nine capitals from nouns that are also verbs ("zum Essen"). Lists
@@ -1010,9 +1014,14 @@ utterances pauses do not help yet. Polish and Russian put their commas
 by the grammar as German does and get the gentler weights too (Polish
 those of Dutch, Russian those of German; with the English ones 49.1 %
 and 35.4 % of single utterances come out exactly right instead of 51.5 %
-and 41.9 %). In all eight languages the long
+and 41.9 %). Indonesian is the weakest of the nine: there is the least
+text for it (30,000 sentences beside the web pages), and on its single
+recordings pauses cost sentence end precision (75 % against 87 % from
+the words alone) while finding twice the commas. In all nine languages
+the long
 dictations gain most: a sentence end F1 of 56 to 75 % from the words
-alone (47 % in Russian) becomes 73 % (Dutch) and 82 to 89 %.
+alone (40 % in Indonesian) becomes 73 to 74 % (Dutch, Indonesian) and
+82 to 89 %.
 
 Use: `gtscribe transcribe --locale es_ES --text-mode auto
 --punctuation-model models/punct-es.bin`; the relay with
