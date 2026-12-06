@@ -908,10 +908,11 @@ May" came out as "in may"). The library grew by 0.09 MB.
 ## Other languages
 
 The trainer never looked at English in particular, so another language
-is its text and a training run. Ten are in `models/` (0.61 MB each,
+is its text and a training run. Eleven are in `models/` (0.61 MB each,
 the size and shape of the English one, and 0.2 to 0.7 MB of words for
 capitals, below): Spanish, German, French,
-Italian, Portuguese, Dutch, Polish, Russian, Indonesian and Turkish.
+Italian, Portuguese, Dutch, Polish, Russian, Indonesian, Turkish and
+Ukrainian.
 `scripts/prepare-text-other-language.sh` fetches and cleans the text
 (Tatoeba sentences, the Wikipedia sentences collected for Common Voice,
 and web pages from C4; inverted marks, guillemets and the French space
@@ -941,6 +942,7 @@ right; sentence end F1; comma precision / recall):
 | Russian | 36.1 % | 78.4 % | 68 % / 59 % |
 | Indonesian | 17.8 % | 67.9 % | 66 % / 18 % |
 | Turkish | 49.3 % | 88.9 % | 67 % / 8 % |
+| Ukrainian | 26.1 % | 73.2 % | 65 % / 59 % |
 
 German commas follow the grammar, and the model finds two thirds of
 them from the words; Spanish and French commas are more a matter of
@@ -948,7 +950,7 @@ rhythm, as in English, and the models write few of them from the words
 alone (the threshold is set where two in three of those written are
 right).
 
-On speech: every recording of the FLEURS dev sets of the ten languages
+On speech: every recording of the FLEURS dev sets of the eleven languages
 (none of it seen in training) was recognized live with partial results,
 alone and six in a row as a long dictation, and scored as the live
 punctuator returns it (`live_accuracy --clips FILE --model M --locale L`,
@@ -976,6 +978,8 @@ fed a word at a time with the pauses):
 | Indonesian, 58 long | | 74.4 % | 57 % / 23 % | 40.2 %, 62 % / 10 % |
 | Turkish, 335 recordings | 34.0 % | 88.9 % | 36 % / 2 % | 33.1 %, 88.5 %, 29 % / 1 % |
 | Turkish, 53 long | | 86.4 % | 67 % / 2 % | 85.2 %, 43 % / 1 % |
+| Ukrainian, 325 recordings | 40.9 % | 91.7 % | 82 % / 65 % | 37.5 %, 87.9 %, 79 % / 63 % |
+| Ukrainian, 53 long | | 77.4 % | 78 % / 68 % | 52.6 %, 72 % / 70 % |
 
 **Capitals.** The recognizer writes a capital inside a sentence now and
 then in these languages too ("po czym Rzucając się"): on 1.3 to 1.7 % of
@@ -998,6 +1002,7 @@ capitalized word, as in English:
 | Russian (6,432) | 111 | 46 | 1 more |
 | Indonesian (6,509) | 106 | 52 | 3 more |
 | Turkish (5,382) | 193 | 79 | 4 more |
+| Ukrainian (5,797) | 73 | 39 | 2 more |
 
 German is left out: there the list undid nothing (14 of 14 remain) and
 took nine capitals from nouns that are also verbs ("zum Essen"). Lists
@@ -1026,7 +1031,8 @@ way round: the verb at the end of a sentence tells where it ends (85 %
 on long dictations from the words alone), but the model writes almost
 no commas, and pauses hardly help with either; it has the German
 weights. Its sentence starts get the dotted capital ("istanbul" becomes
-"İstanbul", "ılık" becomes "Ilık"). In all ten languages the long
+"İstanbul", "ılık" becomes "Ilık"). Ukrainian goes with Russian. In all
+eleven languages the long
 dictations gain most: a sentence end F1 of 56 to 75 % from the words
 alone (40 % in Indonesian, 85 % in Turkish) becomes 73 to 74 % (Dutch,
 Indonesian) and 82 to 89 %.

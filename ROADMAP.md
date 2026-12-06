@@ -435,6 +435,10 @@ reference transcripts, with every transcript retained as evidence.
       `gtscribe_text::format_as` with `Capitals::of_locale`). Live: a
       recording that begins "ilk başta" through the CLI in three text
       modes and the relay with and without the model, "İlk başta" in all
+- [x] Ukrainian (`-uk`; held-out exactly right 26.1 %). FLEURS dev live
+      (325 recordings, 53 long): exactly right 40.9 %, sentence end F1
+      91.7 %, long 77.4 %; the German pause weights; stray capitals
+      73 → 39
 - [x] Tried and not adopted: a model that takes the pause after each word
       as an input (format `GTSPUNR3`, `nn --pauses [--hesitation K]`,
       pauses drawn from the lengths measured in long dictation). Long

@@ -183,6 +183,16 @@ fn turkish() {
 }
 
 #[test]
+fn ukrainian() {
+    both_ways(
+        "punct-uk.bin",
+        "uk_UA",
+        "ти можеш мені допомогти дякую я повернуся завтра вранці",
+        "Ти можеш мені допомогти? Дякую. Я повернуся завтра вранці.",
+    );
+}
+
+#[test]
 fn stray_capitals_are_undone_with_the_words_of_the_language() {
     // The recognizer writes capitals inside Polish sentences now and
     // then; the file brings the words that are all but never capitalized.
