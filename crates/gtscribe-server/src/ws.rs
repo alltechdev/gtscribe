@@ -101,7 +101,18 @@ fn bad(msg: &str) -> io::Error {
 
 /// Read one complete message, answering pings and reassembling fragments.
 /// `client_frames` is true on the server side, where frames must be masked.
+/// A message larger than [`MAX_MESSAGE`] is an error.
 pub fn read_message<S: Read + Write>(stream: &mut S, client_frames: bool) -> io::Result<Message> {
+    read_message_up_to(stream, client_frames, MAX_MESSAGE)
+}
+
+/// As [`read_message`], with a size limit of the caller's (a trusted peer,
+/// such as a browser's debugging port, can send messages of many megabytes).
+pub fn read_message_up_to<S: Read + Write>(
+    stream: &mut S,
+    client_frames: bool,
+    max: usize,
+) -> io::Result<Message> {
     let mut data: Vec<u8> = Vec::new();
     let mut kind: Option<u8> = None;
     loop {
@@ -128,7 +139,7 @@ pub fn read_message<S: Read + Write>(stream: &mut S, client_frames: bool) -> io:
         }
         // Compared as 64-bit numbers: a length past 4 GiB must not wrap
         // around on a 32-bit machine.
-        if len > MAX_MESSAGE as u64 || data.len() as u64 + len > MAX_MESSAGE as u64 {
+        if len > max as u64 || data.len() as u64 + len > max as u64 {
             return Err(bad("message too large"));
         }
         let mut mask = [0u8; 4];

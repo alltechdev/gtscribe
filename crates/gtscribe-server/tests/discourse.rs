@@ -85,7 +85,7 @@ impl DevTools {
         let request = serde_json::json!({"id": id, "method": method, "params": params});
         ws::write_text(self, &request.to_string(), true).unwrap();
         loop {
-            match ws::read_message(self, false).unwrap() {
+            match ws::read_message_up_to(self, false, 64 << 20).unwrap() {
                 ws::Message::Text(t) => {
                     let v: serde_json::Value = serde_json::from_str(&t).unwrap();
                     if v["id"] == id {
