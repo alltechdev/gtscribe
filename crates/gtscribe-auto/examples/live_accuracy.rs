@@ -4,7 +4,8 @@
 //!
 //!   cargo run --release -p gtscribe-auto --example live_accuracy -- \
 //!       corpus/gutenberg.test.txt [--join N] [--limit N]
-//!   cargo run --release -p gtscribe-auto --example live_accuracy -- --clips clips.tsv
+//!   cargo run --release -p gtscribe-auto --example live_accuracy -- --clips clips.tsv \
+//!       [--model punct-es.bin --locale es_ES]
 //!
 //! Each test utterance (or N in a row) is stripped of punctuation and fed
 //! to `LivePunctuator` a word at a time. Scored against the reference:
@@ -17,12 +18,14 @@
 mod common;
 
 use common::{score, Utterance};
-use gtscribe_auto::{auto_format, LivePunctuator, LIVE_HOLD_WORDS};
+use gtscribe_auto::{auto_format, Language, LivePunctuator, LIVE_HOLD_WORDS};
 use gtscribe_punct::Mark;
+use std::sync::Arc;
 
 /// The mark after each word of displayed text.
 fn marks(text: &str) -> Vec<Mark> {
-    text.split_whitespace()
+    text.replace("\u{a0}?", "?")
+        .split_whitespace()
         .map(|w| match w.chars().last() {
             Some(',') => Mark::Comma,
             Some('.') | Some('!') => Mark::Period,
@@ -36,7 +39,7 @@ fn marks(text: &str) -> Vec<Mark> {
 /// (id, words, the silence after each word, the reference mark after each).
 /// Each is fed a word at a time with its pauses, as a live session would
 /// deliver it.
-fn clips(path: &str) {
+fn clips(path: &str, language: Option<Arc<Language>>) {
     let text = std::fs::read_to_string(path).expect("read the clips");
     let (mut test, mut finish, mut kept): (Vec<Utterance>, Vec<_>, Vec<_>) = Default::default();
     for line in text.lines() {
@@ -58,7 +61,10 @@ fn clips(path: &str) {
         if pauses.len() != words.len() || gold.len() != words.len() {
             continue;
         }
-        let mut live = LivePunctuator::new();
+        let mut live = match &language {
+            Some(language) => LivePunctuator::new().in_language(language.clone()),
+            None => LivePunctuator::new(),
+        };
         let mut last = String::new();
         for n in 1..=words.len() {
             last = live.partial(&words[..n].join(" "));
@@ -92,7 +98,17 @@ fn main() {
         .position(|a| a == "--clips")
         .and_then(|i| args.get(i + 1))
     {
-        return clips(path);
+        let option = |name: &str| {
+            args.iter()
+                .position(|a| a == name)
+                .and_then(|i| args.get(i + 1))
+        };
+        let language = option("--model").map(|file| {
+            let bytes = std::fs::read(file).expect("read the model");
+            let locale = option("--locale").map_or("", String::as_str);
+            Arc::new(Language::from_model(&bytes, locale).expect("a punctuation model"))
+        });
+        return clips(path, language);
     }
     let value = |name: &str, default: usize| {
         args.iter()
