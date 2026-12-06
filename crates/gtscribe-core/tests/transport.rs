@@ -42,6 +42,8 @@ struct Reply {
     chunked: bool,
     /// Never answer; hold the connection open.
     hang: bool,
+    /// Say nothing for this long after the first piece of the body.
+    pause: Duration,
 }
 
 impl Reply {
@@ -51,6 +53,7 @@ impl Reply {
             body,
             chunked: true,
             hang: false,
+            pause: Duration::ZERO,
         }
     }
     fn status(status: u16) -> Self {
@@ -59,6 +62,7 @@ impl Reply {
             body: Vec::new(),
             chunked: false,
             hang: false,
+            pause: Duration::ZERO,
         }
     }
     fn hang() -> Self {
@@ -67,6 +71,7 @@ impl Reply {
             body: Vec::new(),
             chunked: false,
             hang: true,
+            pause: Duration::ZERO,
         }
     }
 }
@@ -147,10 +152,15 @@ fn serve(up: Reply, down: Reply) -> (Options, Arc<Mutex<Seen>>) {
                 if reply.chunked {
                     out.extend(b"Transfer-Encoding: chunked\r\n\r\n");
                     // Split awkwardly to exercise chunk reassembly.
-                    for piece in reply.body.chunks(7) {
+                    for (k, piece) in reply.body.chunks(7).enumerate() {
                         out.extend(format!("{:x}\r\n", piece.len()).as_bytes());
                         out.extend(piece);
                         out.extend(b"\r\n");
+                        if k == 0 && !reply.pause.is_zero() {
+                            let _ = w.write_all(&out);
+                            out.clear();
+                            std::thread::sleep(reply.pause);
+                        }
                     }
                     out.extend(b"0\r\n\r\n");
                 } else {
@@ -396,6 +406,32 @@ fn read_timeout_when_server_is_silent() {
     opts.read_timeout = Duration::from_millis(300);
     let e = recognize(PCM, false, &opts, |_| {}).unwrap_err();
     assert!(matches!(e, Error::Timeout(_)), "{e:?}");
+}
+
+#[test]
+fn a_quiet_down_channel_is_no_error_while_audio_is_being_sent() {
+    // Seen live: the service says nothing on /down through 25 s of silence
+    // (and through speech it makes nothing of) and then goes on.
+    let quiet = Reply {
+        pause: Duration::from_millis(1200),
+        ..Reply::ok(hello())
+    };
+    let (mut opts, _) = serve(Reply::ok(vec![]), quiet.clone());
+    opts.read_timeout = Duration::from_millis(300);
+    let pcm = vec![0u8; 64_000]; // two seconds
+    let t = recognize(&pcm[..], true, &opts, |_| {}).unwrap();
+    assert_eq!(t.text, "hello");
+    // Once all the audio is sent, results are due within the read timeout.
+    let (mut opts, _) = serve(Reply::hang(), quiet);
+    opts.read_timeout = Duration::from_millis(300);
+    let begun = Instant::now();
+    let e = recognize(PCM, false, &opts, |_| {}).unwrap_err();
+    assert!(matches!(e, Error::Timeout(_)), "{e:?}");
+    assert!(
+        begun.elapsed() < Duration::from_millis(1100),
+        "{:?}",
+        begun.elapsed()
+    );
 }
 
 #[test]

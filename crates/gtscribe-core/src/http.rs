@@ -578,6 +578,10 @@ impl Read for Body<'_> {
                                 self.mode = Mode::Done;
                                 return Ok(0);
                             }
+                            // Taken: a read of the size line that times
+                            // out and is tried again must not take it for
+                            // this line.
+                            *first = true;
                         }
                         let Some(line) = self.conn.read_line()? else {
                             self.mode = Mode::Done;

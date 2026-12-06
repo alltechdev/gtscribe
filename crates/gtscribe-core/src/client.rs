@@ -198,12 +198,21 @@ struct Tee<'a, R> {
     down: bool,
     /// Told about every byte that arrives, as a sign the session is alive.
     heard: Option<&'a Heard>,
+    /// For `/down`: the session's control and read timeout. While audio is
+    /// still being sent, a read that times out is not an error: the service
+    /// says nothing through a silence, or through speech it makes nothing
+    /// of, for as long as that lasts (seen live: 26 s, and the results came
+    /// on afterwards), and the read timeout counts from the end of the
+    /// upload.
+    patience: Option<(&'a Control, Duration)>,
 }
 
 /// When `/down` last delivered anything.
 struct Heard {
     since: Instant,
     last_ms: std::sync::atomic::AtomicU64,
+    /// When the upload ended (`u64::MAX` while audio is still being sent).
+    uploaded_ms: std::sync::atomic::AtomicU64,
 }
 
 impl Heard {
@@ -211,7 +220,24 @@ impl Heard {
         Heard {
             since: Instant::now(),
             last_ms: std::sync::atomic::AtomicU64::new(u64::MAX),
+            uploaded_ms: std::sync::atomic::AtomicU64::new(u64::MAX),
         }
+    }
+
+    /// The upload has ended: from now on results are due.
+    fn uploaded(&self) {
+        self.uploaded_ms.store(
+            self.since.elapsed().as_millis() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    /// Is audio still being sent, or did that end within the last `window`?
+    fn sending(&self, window: Duration) -> bool {
+        let ended = self.uploaded_ms.load(std::sync::atomic::Ordering::Relaxed);
+        ended == u64::MAX
+            || (self.since.elapsed().as_millis() as u64).saturating_sub(ended)
+                < window.as_millis() as u64
     }
 
     fn now(&self) {
@@ -232,7 +258,20 @@ impl Heard {
 
 impl<R: Read> Read for Tee<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.inner.read(buf)?;
+        let n = loop {
+            match self.inner.read(buf) {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) && self.heard.zip(self.patience).is_some_and(
+                        |(heard, (control, window))| {
+                            heard.sending(window) && control.check().is_ok()
+                        },
+                    ) => {}
+                r => break r?,
+            }
+        };
         if let (Some(heard), true) = (self.heard, n > 0) {
             heard.now();
         }
@@ -629,6 +668,7 @@ fn download(
             capture: &opts.capture,
             down: true,
             heard: Some(heard),
+            patience: Some((control, opts.read_timeout)),
         },
         opts,
         emitter,
@@ -992,6 +1032,7 @@ fn attempt_once(
                 opts,
                 &session_lost,
             );
+            heard.uploaded();
             // The answer on /up comes only once the service has worked through
             // all the audio. For a long recording sent faster than it was
             // spoken that takes longer than the read timeout, while results
@@ -1057,6 +1098,7 @@ fn attempt_once(
                     capture: &opts.capture,
                     down: false,
                     heard: None,
+                    patience: None,
                 });
                 let (text, segments) = decode(&mut src, opts, emitter).map_err(up)?;
                 control.check().map_err(Failed::Local)?;
