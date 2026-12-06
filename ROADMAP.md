@@ -526,6 +526,12 @@ reference transcripts, with every transcript retained as evidence.
       70 s recording as live input with punctuation took 620–710 ms of
       CPU before and 670–730 ms with it (two runs each), peak memory the
       same (10.7 MB). Full `ci-local.sh --live` passed with it (`c8ff54b`)
+- [x] Tried and not adopted (6 December): a second cue for commas at
+      pauses of 0.15 to 0.5 s, where the pitch after the pause also tells
+      a comma from no mark (AUC 0.68; pause length 0.75). Fitted on half
+      the readers, comma F1 on the other half 45.1 → 45.4 % and 47.3 →
+      48.1 %, sentence ends 63.2 → 63.1 % and 68.4 → 68.5 %: under a
+      point, for pitch tracking at every short pause
 - [x] Tried and not adopted (6 December): each pause measured against
       the speaker's own median pause in the recording, since readers
       differ in how long they stop. Sentence end F1 on the 299 long
