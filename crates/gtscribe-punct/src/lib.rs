@@ -798,6 +798,26 @@ pub fn english() -> Model {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_long_pause_speaks_for_a_sentence_end_and_a_short_one_for_a_comma() {
+        let w = super::PauseWeights::default();
+        // No pause: a sentence end is less likely, a comma as likely as
+        // the words make it.
+        let (end, comma) = w.logits(0.05);
+        assert!(end < -1.0 && comma <= 0.0);
+        // Half a second: the comma gains more.
+        let (end, comma) = w.logits(0.5);
+        assert!(comma > end && end > 0.0);
+        // A second in the middle of a sentence: still the comma.
+        let (end, comma) = w.logits(1.1);
+        assert!(comma > end);
+        // Two seconds: the sentence end, by a wide margin.
+        let (end, comma) = w.logits(2.0);
+        assert!(end > comma + 2.0);
+        // And no more for a longer one.
+        assert_eq!(w.logits(2.0), w.logits(9.0));
+    }
     use super::*;
 
     fn words(text: &str) -> Vec<String> {

@@ -392,7 +392,10 @@ then 32 of the 40, and 33 then 43 commas where the references have 53
 ("...mangrove belt in the world. Stretching 80 km..." and "...the
 territory of Hong Kong. Its name and is..." are each one sentence now).
 
-**A larger set of live clips, used for nothing before.** To check all of
+**A larger set of live clips, used for nothing before.** (The pauses in
+these files were placed one word late in one case out of six; see the
+correction under "Long dictation" below. The comparisons between models
+stand, the absolute figures with pauses are a little off.) To check all of
 this on speech that no weight or choice here was fitted to, the other
 2,017 LibriSpeech test-clean recordings that have punctuated references
 were recognized live (5 December, with partial results) and scored with
@@ -736,6 +739,90 @@ That is a small gain next to pauses heard in the audio (comma F1 11.7 to
 recording the segment gaps alone removed a correct sentence end. So the
 formatter does not use them; the times are there for applications
 (subtitles, karaoke-style display).
+
+### Long dictation (6 December)
+
+Everything above was measured on single utterances, and single utterances
+hide the case that matters most in dictation. LibriSpeech and FLEURS
+recordings are cut where sentences end, so inside one of them a pause is
+almost never a sentence end: 6 % of the pauses of 0.5 to 1.5 s in the
+2,017 recordings, against 47 % that are commas. Weights fitted on such
+recordings learn that a pause means a comma and never a full stop, and the
+sentence end F1 they are scored by is mostly the last mark of the
+utterance, which is always there.
+
+So long recordings were made: six utterances in a row, 299 from
+LibriSpeech (consecutive utterances of one chapter, so one reader going
+on; 118 words each on average) and 106 from FLEURS (sentences from
+different speakers), recognized live with partial results like the
+others. In them the pauses say something else:
+
+| Pause after a word (299 long LibriSpeech recordings) | Words | Sentence end | Comma |
+|---|---|---|---|
+| under 0.15 s | 28,958 | 0.3 % | 4.0 % |
+| 0.15–0.3 s | 1,635 | 1.8 % | 14.3 % |
+| 0.3–0.5 s | 1,494 | 13.7 % | 38.5 % |
+| 0.5–0.75 s | 1,165 | 31.6 % | 34.2 % |
+| 0.75–1 s | 680 | 50.1 % | 21.6 % |
+| 1–1.5 s | 591 | 62.3 % | 15.7 % |
+| over 1.5 s | 355 | 53 % | 20 % |
+
+(The references leave out the marks that were "!" or ";" in the books, so
+the true share of sentence ends after long pauses is higher.)
+
+With the weights as they were, pauses made a long dictation worse than
+its text alone: the sentence ends of 71 seconds of read speech came out as
+commas, every one ("...of the storm and whirlwind, Hester Prynne
+nevertheless, the loving mother of this one child, ran little risk...",
+one sentence of 179 words).
+
+| Sentence end F1 (comma precision / recall) | Text only | Weights until now | Fitted on long and single together | **Now** |
+|---|---|---|---|---|
+| 299 long LibriSpeech recordings | 56.2 % (51 / 24) | 41.3 % (37 / 44) | 70.3 % (47 / 46) | **63.8 %** (44 / 48) |
+| 106 long FLEURS recordings | 57.5 % (59 / 27) | 44.8 % (40 / 35) | | **61.1 %** (51 / 37) |
+| 2,017 LibriSpeech utterances | 86.1 % (58 / 19) | 91.6 % (59 / 40) | 86.9 % (59 / 40) | **88.5 %** (59 / 42) |
+| 647 FLEURS utterances | 86.9 % (62 / 27) | 88.1 % (56 / 35) | | **85.6 %** (56 / 34) |
+
+The weights now (`PauseWeights::default`): a comma gains 6 per second of
+pause from 0.15 s, up to 0.75 s; a sentence end gains 4 per second from
+0.3 s, up to 2 s; no pause after a word takes 3 off a sentence end there.
+Fitting long and single recordings together (each set counting the same;
+`pauses a.tsv,b.tsv`) gives the sentence end 6 per second up to 1.25 s
+(the column in the table, with the shortest pause kept at 0.15 s), and
+more sentence ends found in long read speech. The share was set lower
+on purpose: until a pause is 1.2 s long the sentence end gains less from
+it than the comma, so a speaker who stops for a second in the middle of a
+sentence gets a comma at most, unless the words themselves end a sentence
+there. Read speech has few such stops; dictation and speeches have many.
+The JFK recording has two (1.16 s after "Americans", 1.12 s after "ask
+not"): the fitted weights write "And so my fellow Americans. Ask not. What
+your country can do for you.", the weights now "And so my fellow
+Americans, ask not what your country can do for you. Ask what you can do
+for your country." (live, at speaking speed and at full speed; before the
+change there was a comma after "ask not" as well).
+
+The 71 seconds from above, live at speaking speed, now have five of their
+six sentence ends and three that the reader's long pauses put in the
+middle of a sentence ("...a wild flow of spirits. That Hester could not
+help questioning..."); single utterances lose three points of sentence
+end F1, from sentence ends written at pauses inside them. As the live
+punctuator returns it (`live_accuracy --clips`, each recording fed a word
+at a time with its pauses): 67.0 % sentence end F1 on the long
+LibriSpeech recordings, 88.4 % on the single ones.
+
+**A correction to the figures above.** The files that the 2,017 and the
+FLEURS utterances were scored from on 5 December had every pause placed by
+a slack of +0.2 s instead of the −0.2 s that `LivePunctuator` uses
+(`pause-clips ... 0.2 reach` for `-0.2`): one pause in six landed one word
+late, behind a short word that follows it ("...punished, had | given
+her"). The library itself was not affected, but the tables of 5 December
+understate what pauses give: with the placement the library uses, the
+weights of that day find 40 % of the commas of the 2,017 utterances, not
+30 %, and get 31.8 % of them exactly right, not 31.2 % (sentence end F1
+91.6 %, not 92.5 %). The table above and everything after it uses the
+right placement; slacks of −0.2, −0.1 and 0 give the same scores, and
+49 % of the pauses of 0.3 s and more then stand at a word that the
+reference follows with a mark (33 % with the wrong sign).
 
 ## Capitals
 

@@ -69,6 +69,22 @@ impl Language {
         let mut parts = locale.split(['_', '-']);
         let language = parts.next().unwrap_or("").to_lowercase();
         let region = parts.next().unwrap_or("").to_uppercase();
+        if language == "de" {
+            // German commas follow the grammar, and the model finds most
+            // of them in the words; pauses count for less than in English
+            // (fitted on 363 German recordings and 59 long ones recognized
+            // live, docs/text-quality.md).
+            model.options.pause = gtscribe_punct::PauseWeights {
+                min: 0.15,
+                cap: 0.5,
+                end_per_second: 2.0,
+                end_below: -3.0,
+                comma_per_second: 2.0,
+                comma_below: -0.5,
+                end_from: 0.5,
+                end_cap: 2.0,
+            };
+        }
         Ok(Language {
             model,
             english: false,
@@ -1157,6 +1173,40 @@ mod tests {
             super::opening_marks("hora es? \u{bf}Vienes? Y tú", true),
             "hora es? \u{bf}Vienes? Y tú"
         );
+    }
+
+    #[test]
+    fn long_pauses_between_sentences_end_them() {
+        // Dictation with a stop of two seconds between sentences: full
+        // stops, not one sentence strung together with commas.
+        let raw = "the meeting went well and everyone agreed on the budget \
+                   the next step is hiring two engineers before the summer \
+                   after that we will look at the office again";
+        let mut pauses = vec![0.0; raw.split_whitespace().count()];
+        pauses[9] = 2.0;
+        pauses[19] = 2.2;
+        let text = super::auto_format_timed(raw, &pauses);
+        assert!(text.contains("budget. The next step"), "{text}");
+        assert!(text.contains("summer. After that"), "{text}");
+        // Stops of a third of a second in the same places may give
+        // commas, and must not give sentence ends the words do not have.
+        pauses[9] = 0.35;
+        pauses[19] = 0.35;
+        let short = super::auto_format_timed(raw, &pauses);
+        assert!(
+            short.matches('.').count() <= auto_format(raw).matches('.').count(),
+            "{short}"
+        );
+    }
+
+    #[test]
+    fn german_counts_pauses_for_less() {
+        let bytes = include_bytes!("../../gtscribe-punct/model/en.bin");
+        let german = super::Language::from_model(bytes, "de_DE").unwrap();
+        let other = super::Language::from_model(bytes, "es_ES").unwrap();
+        let (end, comma) = german.model.options.pause.logits(0.6);
+        let (other_end, other_comma) = other.model.options.pause.logits(0.6);
+        assert!(comma < other_comma && end < other_end);
     }
 
     #[test]
