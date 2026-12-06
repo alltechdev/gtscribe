@@ -38,7 +38,7 @@ usage:
                      with --text-mode auto: punctuate with this model instead
                      of the built-in English one (models/punct-es.bin, -de,
                      -fr, -it, -pt, -nl, -pl, -ru, -id, -tr, -uk, -vi,
-                     -ko, -hi, -he; use with --locale).
+                     -ko, -hi, -he, -ar; use with --locale).
                      Spanish questions get their opening mark; the English
                      capital and grammar steps are left out
       --grammar      also fix certain grammar slips in the final result

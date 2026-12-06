@@ -908,11 +908,11 @@ May" came out as "in may"). The library grew by 0.09 MB.
 ## Other languages
 
 The trainer never looked at English in particular, so another language
-is its text and a training run. Fifteen are in `models/` (0.61 MB each,
+is its text and a training run. Sixteen are in `models/` (0.61 MB each,
 the size and shape of the English one, and 0.2 to 0.7 MB of words for
 capitals, below): Spanish, German, French,
 Italian, Portuguese, Dutch, Polish, Russian, Indonesian, Turkish,
-Ukrainian, Vietnamese, Korean, Hindi and Hebrew.
+Ukrainian, Vietnamese, Korean, Hindi, Hebrew and Arabic.
 `scripts/prepare-text-other-language.sh` fetches and cleans the text
 (Tatoeba sentences, the Wikipedia sentences collected for Common Voice,
 and web pages from C4; inverted marks, guillemets and the French space
@@ -947,6 +947,7 @@ right; sentence end F1; comma precision / recall):
 | Korean | 23.4 % | 72.8 % | 70 % / 11 % |
 | Hindi | 32.7 % | 81.0 % | 72 % / 15 % |
 | Hebrew | 21.4 % | 69.6 % | 69 % / 8 % |
+| Arabic | 19.9 % | 66.7 % | 67 % / 11 % |
 
 German commas follow the grammar, and the model finds two thirds of
 them from the words; Spanish and French commas are more a matter of
@@ -992,6 +993,8 @@ fed a word at a time with the pauses):
 | Hindi, 21 long | | 82.3 % | 77 % / 18 % | 74.1 %, 66 % / 19 % |
 | Hebrew, 326 recordings | 33.1 % | 89.7 % | 47 % / 5 % | 33.4 %, 89.8 %, 80 % / 3 % |
 | Hebrew, 24 long | | 70.1 % | 25 % / 8 % | 45.4 %, 57 % / 4 % |
+| Arabic, 294 recordings | 35.7 % | 82.5 % | 71 % / 13 % | 38.8 %, 89.6 %, 86 % / 8 % |
+| Arabic, 24 long | | 77.0 % | 54 % / 13 % | 43.8 %, 54 % / 7 % |
 
 **Capitals.** The recognizer writes a capital inside a sentence now and
 then in these languages too ("po czym Rzucając się"): on 1.3 to 1.7 % of
@@ -1066,7 +1069,10 @@ writers and the recognizer mix are one word to the model (Arabic alef
 with or without hamza, "ة" and "ه", "ى" and "ي", the Hindi nukta). Web
 text was scarce for the three in C4's held-out part, so eight files of
 its training part were added. Hindi sentences end with the verb, as
-Turkish and Korean ones do, and get the German weights. Hebrew finds
+Turkish and Korean ones do, and get the German weights. Arabic gets the
+Dutch ones: its readers stop inside sentences, so the English weights
+cost eleven points on single recordings, and without pauses the words
+find fewer than a third of the sentence ends of a long dictation. Hebrew finds
 nine in ten sentence ends of single recordings and next to no commas.
 Its long recordings say little: the Hebrew recognizer leaves out half
 the words when one speaker follows another (docs/languages.md), so the

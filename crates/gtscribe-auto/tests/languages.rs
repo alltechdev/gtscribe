@@ -224,6 +224,23 @@ fn hindi() {
 }
 
 #[test]
+fn arabic() {
+    // Its own question mark; and the recognizer's spelling of a word
+    // ("\u{627}\u{644}\u{627}\u{646}" without the madda) is the same word to the model.
+    both_ways(
+        "punct-ar.bin",
+        "ar_EG",
+        "كم الساعة الآن أعتقد أننا يجب أن نذهب",
+        "كم الساعة الآن\u{61f} أعتقد أننا يجب أن نذهب.",
+    );
+    let language = language("punct-ar.bin", "ar_EG");
+    assert_eq!(
+        auto_format_in("كم الساعه الان اعتقد اننا يجب ان نذهب", &[], &language),
+        "كم الساعه الان\u{61f} اعتقد اننا يجب ان نذهب."
+    );
+}
+
+#[test]
 fn hebrew() {
     both_ways(
         "punct-he.bin",

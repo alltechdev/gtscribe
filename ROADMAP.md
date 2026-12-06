@@ -478,6 +478,16 @@ reference transcripts, with every transcript retained as evidence.
       from the words alone), on text with half its words missing, since
       the Hebrew recognizer leaves much out when speakers change. Live
       through the CLI under `he-IL` and `iw-IL`
+- [x] Arabic (`-ar`; 1.3 million sentences; vowel marks taken out;
+      held-out exactly right 19.9 %, sentence end F1 66.7 %). The
+      recognizer's Egyptian spelling ("الساعه الان" for "الساعة الآن") is
+      the same word to the model (`recurrent::spelled`; the Hindi nukta
+      likewise). FLEURS dev live (294 recordings, 24 long): sentence end
+      F1 82.5 % and 77.0 % with the Dutch pause weights (89.6 % and
+      43.8 % from the words alone: its readers stop inside sentences,
+      and the words say little in a long dictation), commas 71 % / 13 %.
+      Live through the CLI: a long recording of six sentences, every
+      sentence end found and one too many, the comma written "،"
 - [x] Swahili trained and left out: 25,000 sentences of text are too
       few (sentence end F1 58 % in long dictations)
 - [x] Tried and not adopted: a model that takes the pause after each word
@@ -518,7 +528,6 @@ reference transcripts, with every transcript retained as evidence.
       can do for your country."), the Spanish model file, a cut-off
       model refused, use after dispose. `ci-local.sh` builds and runs it
       where `dotnet` is installed
-- [ ] Models for more languages (Arabic and Hebrew in work)
 
 ## 4. Automatic punctuation and grammar
 
