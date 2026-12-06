@@ -158,6 +158,7 @@ void gts_session_free(gts_session *session);
 #define GTS_FORMAT_COMMANDS 1  /* also turn spoken "comma", "new line"... into symbols */
 #define GTS_FORMAT_AUTO 2      /* add punctuation automatically (English; other languages: gts_live_new_with_model) */
 #define GTS_FORMAT_AUTO_GRAMMAR 3 /* GTS_FORMAT_AUTO, then certain grammar fixes; can change words */
+#define GTS_FORMAT_SENTENCES_TURKISH 5 /* the same with the dotted capital of Turkish and Azerbaijani: "istanbul" becomes "İstanbul" */
 #define GTS_FORMAT_SENTENCES_OTHER_LANGUAGE 4 /* capitalize sentence starts only: for text that is not English, where a word "i" is not the pronoun */
 
 /* Format recognized text. Cheap enough to call on every partial with

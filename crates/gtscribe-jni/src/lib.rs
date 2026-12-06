@@ -434,12 +434,17 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFormat<'l>(
         let out = match mode {
             2 => gtscribe_auto::auto_format(&raw),
             3 => gtscribe_auto::auto_format_corrected(&raw),
-            4 => gtscribe_text::format_other_language(
+            4 | 5 => gtscribe_text::format_as(
                 &raw,
                 gtscribe_text::Format {
                     commands: false,
                     identifier: false,
                     sentence_start: sentence_start != JNI_FALSE,
+                },
+                if mode == 5 {
+                    gtscribe_text::Capitals::Dotted
+                } else {
+                    gtscribe_text::Capitals::Plain
                 },
             ),
             0 | 1 => gtscribe_text::format(

@@ -260,6 +260,7 @@ public class LiveTest {
         check(codeOf(() -> Gtscribe.format("x", 99, true)) == GtscribeException.ARGUMENT, "format bad mode");
         check(Gtscribe.format("i bambini e i genitori", Gtscribe.FORMAT_SENTENCES_OTHER_LANGUAGE, true).equals("I bambini e i genitori"),
                 "sentence capitals for another language leave its word i");
+        check(Gtscribe.format("istanbul", Gtscribe.FORMAT_SENTENCES_TURKISH, true).equals("\u0130stanbul"), "Turkish dotted capital");
         // Another language from its model file (no network).
         if (args.length > 1) {
             byte[] model = Files.readAllBytes(Paths.get(args[1]));

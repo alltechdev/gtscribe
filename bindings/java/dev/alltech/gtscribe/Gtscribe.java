@@ -43,6 +43,8 @@ public final class Gtscribe {
     public static final int FORMAT_AUTO_GRAMMAR = 3;
     /** Capitalize sentence starts only: for text that is not English, where a word "i" is not the pronoun. */
     public static final int FORMAT_SENTENCES_OTHER_LANGUAGE = 4;
+    /** The same with the dotted capital of Turkish and Azerbaijani: "istanbul" becomes "İstanbul". */
+    public static final int FORMAT_SENTENCES_TURKISH = 5;
 
     /**
      * Format recognized text. Only FORMAT_AUTO_GRAMMAR changes which words were recognized.

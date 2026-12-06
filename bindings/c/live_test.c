@@ -421,6 +421,9 @@ int main(int argc, char **argv) {
     char *italian = gts_format("i bambini e i genitori", GTS_FORMAT_SENTENCES_OTHER_LANGUAGE, 1);
     CHECK(italian && strcmp(italian, "I bambini e i genitori") == 0, "sentence capitals for another language leave its word i");
     gts_string_free(italian);
+    char *turkish = gts_format("istanbul", GTS_FORMAT_SENTENCES_TURKISH, 1);
+    CHECK(turkish && strcmp(turkish, "\xc4\xb0stanbul") == 0, "Turkish dotted capital");
+    gts_string_free(turkish);
     char *english = gts_format("so i said", GTS_FORMAT_SENTENCES, 1);
     CHECK(english && strcmp(english, "So I said") == 0, "English pronoun");
     gts_string_free(english);

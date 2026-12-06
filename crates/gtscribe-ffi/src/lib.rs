@@ -512,6 +512,7 @@ const FORMAT_COMMANDS: c_int = 1;
 const FORMAT_AUTO: c_int = 2;
 const FORMAT_AUTO_GRAMMAR: c_int = 3;
 const FORMAT_SENTENCES_OTHER_LANGUAGE: c_int = 4;
+const FORMAT_SENTENCES_TURKISH: c_int = 5;
 
 #[cfg(feature = "punctuation")]
 fn auto_punctuate(raw: &str) -> String {
@@ -713,12 +714,17 @@ pub unsafe extern "C" fn gts_format(
     let formatted = catch_unwind(|| match mode {
         FORMAT_AUTO => auto_punctuate(raw),
         FORMAT_AUTO_GRAMMAR => gtscribe_grammar::correct(&auto_punctuate(raw)).0,
-        FORMAT_SENTENCES_OTHER_LANGUAGE => gtscribe_text::format_other_language(
+        FORMAT_SENTENCES_OTHER_LANGUAGE | FORMAT_SENTENCES_TURKISH => gtscribe_text::format_as(
             raw,
             gtscribe_text::Format {
                 commands: false,
                 identifier: false,
                 sentence_start: sentence_start != 0,
+            },
+            if mode == FORMAT_SENTENCES_TURKISH {
+                gtscribe_text::Capitals::Dotted
+            } else {
+                gtscribe_text::Capitals::Plain
             },
         ),
         FORMAT_COMMANDS | FORMAT_SENTENCES => gtscribe_text::format(
