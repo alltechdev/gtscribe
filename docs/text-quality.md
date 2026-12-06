@@ -384,6 +384,38 @@ then 32 of the 40, and 33 then 43 commas where the references have 53
 ("...mangrove belt in the world. Stretching 80 km..." and "...the
 territory of Hong Kong. Its name and is..." are each one sentence now).
 
+**A larger set of live clips, used for nothing before.** To check all of
+this on speech that no weight or choice here was fitted to, the other
+2,017 LibriSpeech test-clean recordings that have punctuated references
+were recognized live (5 December, with partial results) and scored with
+their pauses:
+
+| 2,017 live clips, with pauses | Exactly right | Sentence end F1 | Comma precision / recall |
+|---|---|---|---|
+| Linear model | 26.5 % | 86.1 % | 55.1 % / 19.1 % |
+| Recurrent, one pass over five sources | 29.4 % | 91.4 % | 56.1 % / 25.6 % |
+| **After the wider mix (built in)** | **30.9 %** | **92.6 %** | 55.7 % / **32.5 %** |
+| After the third stage (below) | 30.6 % | 92.5 % | 55.8 % / 32.3 % |
+
+With three sets of clips the comma weight was looked at once more, for
+the built-in model (exactly right / sentence end F1 / comma precision on
+the 2,017, the 400 and the FLEURS clips):
+
+| Comma weight | 2,017 LibriSpeech | 400 LibriSpeech | 647 FLEURS |
+|---|---|---|---|
+| 4 | 31.5 % / 92.2 % / 60.2 % | 30.0 % / 91.9 % / 59.1 % | 34.5 % / 87.6 % / 58.4 % |
+| **5 (now)** | 31.2 % / 92.5 % / 57.3 % | 30.8 % / 92.6 % / 57.6 % | 34.2 % / 87.9 % / 56.7 % |
+| 6 (the table above) | 30.9 % / 92.6 % / 55.7 % | 31.2 % / 93.0 % / 55.6 % | 33.2 % / 87.8 % / 54.4 % |
+
+Five keeps the sentence ends of six and gets more right overall (31.8 %
+of all 3,064 clips against 31.4 %; four: 31.9 %, with sentence ends a
+little worse).
+
+From the text alone the built-in model gets 29.2 % of them exactly right
+and sentence end F1 86.1 %, the linear model 23.0 % and 72.9 %. On the
+same recordings the formatter leaves 481 stray capitals inside sentences
+where the recognizer wrote 993 (35,707 words; 465 missing where 454 were).
+
 A third stage (889,000 utterances, the same eight sources with more
 dialogue again) was better on text and not on speech: 38.4 % against
 37.6 % exactly right on the five earlier held-out sets, 17.8 % against
@@ -479,7 +511,7 @@ several weights:
 |---|---|---|---|---|---|---|
 | 0 | 27.5 % | 46.3 % / 8.4 % | 89.5 % | 32.8 % | 63.6 % / 23.6 % | 84.0 % |
 | 4 | 28.0 % | 52.5 % / 19.3 % | 90.2 % | 31.4 % | 56.2 % / 29.3 % | 84.0 % |
-| **6 (now)** | 29.0 % | 49.3 % / 23.7 % | 90.4 % | 30.0 % | 52.4 % / 32.1 % | 84.0 % |
+| **6** | 29.0 % | 49.3 % / 23.7 % | 90.4 % | 30.0 % | 52.4 % / 32.1 % | 84.0 % |
 | 8 | 29.5 % | 48.2 % / 29.4 % | 91.5 % | 28.4 % | 49.2 % / 34.3 % | 84.0 % |
 | 12 | 27.8 % | 44.1 % / 37.0 % | 93.2 % | 27.5 % | 44.2 % / 37.1 % | 84.0 % |
 | 16 (before) | 27.2 % | 41.9 % / 40.8 % | 93.8 % | 26.6 % | 41.1 % / 38.7 % | 84.0 % |
@@ -487,12 +519,15 @@ several weights:
 No weight is best on everything: a larger one finds more commas, writes
 more wrong ones, and on LibriSpeech turns some wrong sentence ends into
 commas. Six is where about half the commas written are right on both
-sets and the share exactly right is near its best on both
-(`PauseWeights::default`).
+sets and the share exactly right is near its best on both. (That was
+the choice with these two sets and the model of that hour; with a third
+set and the model built in now it became 5, further down:
+`PauseWeights::default`.)
 
 Three more things about pauses were measured with the model that is
 built in now (LibriSpeech clips / FLEURS clips, exactly right and
-sentence end F1; as shipped: 31.2 % and 93.0 % / 33.1 % and 87.8 %):
+sentence end F1; with the comma weight at 6: 31.2 % and 93.0 % / 33.1 %
+and 87.8 %):
 
 - "No pause after this word, so hardly a sentence end" (the weight
   `end_below`, -4): at -3 and -2 nearly the same (93.0 → 92.9 → 92.5 % /

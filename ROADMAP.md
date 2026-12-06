@@ -605,6 +605,12 @@ Must run on low-end phones and old desktops, so it is tiered:
 - [x] Marks shown while speaking, with pauses, scored on the live clips
       (`live_accuracy --clips`): sentence end F1 92.6 % (final text 93.0 %)
       on LibriSpeech, 88.2 % (87.8 %) on FLEURS
+- [x] 2,017 more LibriSpeech recordings recognized live with partial
+      results (5 December) as a check on speech nothing was fitted to: the
+      built-in model 30.9 % exactly right and sentence end F1 92.6 % with
+      pauses, the one-pass model 29.4 % / 91.4 %, the linear model 26.5 % /
+      86.1 %; stray capitals 993 → 481 in 35,707 words. Comma weight set
+      to 5 on all three clip sets (31.8 % of 3,064 clips exactly right)
 - [x] A third training stage tried (889,000 utterances, more dialogue
       again): better on held-out text (38.4 % against 37.6 %), not on the
       live clips (30.2 % against 31.2 %, 31.8 % against 33.2 %); not built in
