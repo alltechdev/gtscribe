@@ -472,7 +472,9 @@ reference transcripts, with every transcript retained as evidence.
       (76 % / 12 %); the German pause weights. With the first model,
       trained on 240,000 sentences: 90.3 % and 78.3 % (figures first
       given here, 91.0 % and 82.3 %, came from evaluation files with the
-      pauses placed 0.4 s late, rebuilt since). Live through the
+      pauses placed 0.4 s late, rebuilt since). A word table four times
+      the size (1.8 MB): held-out 84.9 %, live 91.0 % and 81.7 %; not
+      worth three times the size here. Live through the
       CLI: a long recording of six sentences came out with five dandas
 - [x] Hebrew (`-he`; 1.4 million sentences, most of them from eight
       files of C4's training part; points taken out; a word table four
