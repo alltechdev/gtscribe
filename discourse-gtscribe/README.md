@@ -35,7 +35,9 @@ you speak.
    branch `discourse-component` (under the advanced options). That branch
    holds this folder at its root, which Discourse needs (it reads
    `about.json` from the root only, so installing `main` fails with "about.json
-   does not exist"); it is updated from this folder on every push.
+   does not exist"). It is published from this folder once the
+   component's tests have passed in a real Discourse, so updating the
+   component always gets a tested version.
 3. In the component's settings, set **relay url** to
    `wss://forum.example/gtscribe/ws` and add the component to your theme.
    Set **locale** if your forum is not in English (for example `es_ES`).

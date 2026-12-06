@@ -1,13 +1,15 @@
-# Keeps the `discourse-component` branch equal to the discourse-gtscribe/
-# folder, with the component at the branch's root: Discourse installs a
-# theme component from a git repository only when about.json is at the root.
+# Publishes the discourse-gtscribe/ folder as the `discourse-component`
+# branch, with the component at the branch's root (Discourse installs a theme
+# component from a git repository only when about.json is at the root).
+# Only a commit whose Discourse tests passed (plain Discourse, and with
+# JtechTools and its theme) is published, so a forum that updates the
+# component always gets a version that worked in a real forum.
 name: discourse-branch
 on:
-  push:
+  workflow_run:
+    workflows: [discourse]
+    types: [completed]
     branches: [main]
-    paths:
-      - discourse-gtscribe/**
-      - .github/workflows/discourse-branch.yml
   workflow_dispatch:
 
 permissions:
@@ -15,11 +17,14 @@ permissions:
 
 jobs:
   split:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # The commit the Discourse tests ran on, not whatever main is now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Split the folder into the branch and push it
         run: |
           git subtree split --prefix discourse-gtscribe -b discourse-component
