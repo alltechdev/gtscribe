@@ -605,6 +605,9 @@ Must run on low-end phones and old desktops, so it is tiered:
 - [x] Marks shown while speaking, with pauses, scored on the live clips
       (`live_accuracy --clips`): sentence end F1 92.6 % (final text 93.0 %)
       on LibriSpeech, 88.2 % (87.8 %) on FLEURS
+- [x] A third training stage tried (889,000 utterances, more dialogue
+      again): better on held-out text (38.4 % against 37.6 %), not on the
+      live clips (30.2 % against 31.2 %, 31.8 % against 33.2 %); not built in
 - [x] A second training pass tried: a third of the way through it is not
       ahead of the one-pass model on the category set or on live clips
       (docs/text-quality.md); stopped

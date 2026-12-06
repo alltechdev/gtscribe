@@ -384,6 +384,17 @@ then 32 of the 40, and 33 then 43 commas where the references have 53
 ("...mangrove belt in the world. Stretching 80 km..." and "...the
 territory of Hong Kong. Its name and is..." are each one sentence now).
 
+A third stage (889,000 utterances, the same eight sources with more
+dialogue again) was better on text and not on speech: 38.4 % against
+37.6 % exactly right on the five earlier held-out sets, 17.8 % against
+17.5 % on web text and 55.3 % against 54.2 % on stories, but 30.2 %
+against 31.2 % on the LibriSpeech live clips and 31.8 % against 33.2 % on
+the FLEURS ones (sentence end F1 92.7 % against 93.0 %, 87.3 % against
+87.8 %). The differences on the clips are a handful of clips each way;
+with nothing gained where it counts, the model after the second stage
+stays. A model of this size seems to have learned what this text can
+teach it.
+
 On all 2,620 transcripts the picture for long dictation is less good
 than that sample says: with the finished model the final text contradicts
 11.1 % of the marks shown for single utterances (linear model 13.2 %) but
