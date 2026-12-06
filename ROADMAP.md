@@ -494,6 +494,17 @@ reference transcripts, with every transcript retained as evidence.
       the marks of each script
 - [x] Swahili trained and left out: 25,000 sentences of text are too
       few (sentence end F1 58 % in long dictations)
+- [x] Tried and not adopted (6 December): each pause measured against
+      the speaker's own median pause in the recording, since readers
+      differ in how long they stop. Sentence end F1 on the 299 long
+      LibriSpeech recordings 62.7 % (63.8 % without), FLEURS long 60.7 %
+      (61.1 %), single recordings +0.6 and +1.0; with a square root of
+      the ratio 62.9 / 61.1 / +0.6 / +0.9. Where long dictation loses its
+      sentence ends is a comma at a long pause: pauses of 0.8 s or more
+      precede a sentence end in 56 % of cases and a comma in 19 %, yet
+      the comma logit is the larger one up to 1.2 s. Stronger end weights
+      move the balance (end 6/s to 1.25 s: long 70.3 %, single 86.9 %
+      against 88.5 %); the choice between the two stands as before
 - [x] Tried and not adopted: a model that takes the pause after each word
       as an input (format `GTSPUNR3`, `nn --pauses [--hesitation K]`,
       pauses drawn from the lengths measured in long dictation). Long
