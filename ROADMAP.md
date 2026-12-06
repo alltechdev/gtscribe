@@ -564,7 +564,7 @@ Must run on low-end phones and old desktops, so it is tiered:
       35.1 % against 62.1 % / 28.1 %, ahead on each of the five sources;
       category set 86 % against 79 %; live clips with pauses 29.8 % against
       24.5 % exactly right (LibriSpeech) and 32.3 % against 20.6 %
-      (FLEURS); no mark taken back in partial results; 42 microseconds per
+      (FLEURS); no mark taken back in partial results; 35 microseconds per
       word against 2.3; library 0.15 MB smaller (docs/text-quality.md).
       The linear model is kept as `model/en-linear.bin`
 - [ ] The recurrent model timed on ARM and on a phone

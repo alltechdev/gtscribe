@@ -377,9 +377,9 @@ replaces this one if it scores better the same way
 (`scripts/eval-punctuation.sh`).
 
 Reading a whole utterance costs more than the built-in model's 2.3
-microseconds per word: with 128 units, 42 (measured while the machine was
-also training; 96 before the punctuation crate was built for speed
-instead of size, which is what lets the compiler use vector instructions).
+microseconds per word: with 128 units, 35 (42 while the machine was also
+training; 96 before the punctuation crate was built for speed instead of
+size, which is what lets the compiler use vector instructions).
 The layers' weights stay bytes in memory. Partial results are not affected
 the same way, because only the marks not yet shown are worked out
 (`Model::predict_from`).

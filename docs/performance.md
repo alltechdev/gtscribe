@@ -143,9 +143,9 @@ The same on ARM64 Linux (GitHub `ubuntu-24.04-arm`, Neoverse N2, run
 | 11 s clip at full speed, with punctuation and grammar | 6.0 MB | under 10 ms | 3 |
 
 Punctuation there took 2.3 microseconds per word with the linear model,
-the same as on x86-64. The recurrent model that is built in now takes 42
-on x86-64 (measured while the machine was busy) and has not been timed on
-ARM.
+the same as on x86-64. The recurrent model that is built in now takes 35
+on x86-64 (a 20-word sentence: under a millisecond) and has not been
+timed on ARM.
 
 ## Budgets
 
