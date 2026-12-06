@@ -439,6 +439,28 @@ and sentence end F1 86.1 %, the linear model 23.0 % and 72.9 %. On the
 same recordings the formatter leaves 481 stray capitals inside sentences
 where the recognizer wrote 993 (35,707 words; 465 missing where 454 were).
 
+**Two rows per word.** Words reach the model through a table of 16,384
+rows found by hashing, so many words share a row. A variant in which a
+word's vector is the sum of two rows, found by two hashes (words that
+share one still differ in the other; same size, `nn --two-rows`, model
+magic `GTSPUNR2`), was trained from nothing in one pass over all eight
+sources (1.45 million utterances), with a one-row model trained the same
+way beside it:
+
+| One pass over eight sources | One row | Two rows | Built in (two stages) |
+|---|---|---|---|
+| Five held-out sets: exactly right (comma threshold 0.5) | 38.3 % | 38.6 % | 37.6 % |
+| 2,017 LibriSpeech live clips with pauses | 30.9 % | 30.5 % | 31.2 % |
+| 400 LibriSpeech live clips | 29.2 % | 29.8 % | 30.8 % |
+| 647 FLEURS live clips | 33.5 % | 34.0 % | 34.2 % |
+| Category set | 88 % | 84 % | 87 % |
+
+Three tenths of a point on text and nothing consistent on speech: shared
+rows are not what holds this model back. The library reads both kinds;
+the built-in model stays. (Building the punctuation crate for speed also
+made the trainer three times as fast: a pass like this takes 20 minutes
+on the development machine where the first took a day of sittings.)
+
 A third stage (889,000 utterances, the same eight sources with more
 dialogue again) was better on text and not on speech: 38.4 % against
 37.6 % exactly right on the five earlier held-out sets, 17.8 % against

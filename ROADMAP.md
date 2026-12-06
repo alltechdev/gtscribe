@@ -625,6 +625,11 @@ Must run on low-end phones and old desktops, so it is tiered:
       pauses, the one-pass model 29.4 % / 91.4 %, the linear model 26.5 % /
       86.1 %; stray capitals 993 → 481 in 35,707 words. Comma weight set
       to 5 on all three clip sets (31.8 % of 3,064 clips exactly right)
+- [x] Two rows of the word table per word tried (`GTSPUNR2`, `nn
+      --two-rows`; gradient and model checks pass), against a one-row
+      model trained the same way: 38.6 % against 38.3 % on held-out text,
+      no consistent difference on the three sets of live clips; the
+      library reads both, the built-in model stays
 - [x] A third training stage tried (889,000 utterances, more dialogue
       again): better on held-out text (38.4 % against 37.6 %), not on the
       live clips (30.2 % against 31.2 %, 31.8 % against 33.2 %); not built in
