@@ -934,8 +934,8 @@ Measured live, reported as median and worst case over repeated runs.
       country." Tests: pauses after 25 s of zeros as in the recording
       alone, pauses and the end of speech under a hiss that starts at
       four times the starting level. Pauses found in the 304 long
-      LibriSpeech recordings change in 64 (28,073 pauses → 28,429; of half
-      a second or more 1,707 → 1,806), sentence end F1 63.8 → 63.6 and
+      LibriSpeech recordings change in 64 (28,073 pauses → 28,429; of 0.75 s
+      or more 1,707 → 1,806), sentence end F1 63.8 → 63.6 and
       FLEURS 61.1 → 61.1
 - [x] End-of-speech detection in the streaming session
       (`detect_end_of_speech`), verified live: a microphone left running
