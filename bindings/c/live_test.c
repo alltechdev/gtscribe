@@ -403,7 +403,8 @@ int main(int argc, char **argv) {
         text = NULL;
         rc = gts_session_finish(pl.session, &text, &error);
         shown = rc == GTS_OK && text ? gts_live_finish(live, text) : NULL;
-        CHECK(shown && strstr(shown, "Americans, ask not"), "recording sent at once keeps the comma its pause gives");
+        CHECK(shown && (strstr(shown, "Americans, ask not") || strstr(shown, "Americans. Ask not")),
+              "recording sent at once keeps the mark its pause gives");
         CHECK(pl.last_seconds > 5.0 && pl.last_seconds < 12.0, "partials say how far into the audio they reach");
         if (shown) printf("     %s (reach up to %.2f s, %d partials placed)\n", shown, pl.last_seconds, pl.calls);
         gts_string_free(shown);

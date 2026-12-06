@@ -531,7 +531,18 @@ reference transcripts, with every transcript retained as evidence.
       70 s recording as live input with punctuation took 620–710 ms of
       CPU before and 670–730 ms with it (two runs each), peak memory the
       same (10.7 MB). Full `ci-local.sh --live` passed with it (`c8ff54b`)
-- [x] Tried and not adopted (6 December): stronger sentence-end weights
+- [x] Stronger sentence-end weights, taken once spontaneous speech was
+      measured (6 December, later): the end gains 6/s from 0.4 s to 1.35 s
+      (was 4/s from 0.3 s to 2.0 s). With the voice cue: long read
+      dictation 63.4 → 66.4 % and 68.1 → 71.0 % (readers not fitted on),
+      832 earnings-call stretches 54.4 → 55.9 % at the same precision
+      (72.9 / 72.8 %), single sentences 88.7 → 88.5 % (LibriSpeech), 85.8
+      → 85.9 % (FLEURS), 89.9 → 89.5 % (VoxPopuli). The test recording
+      now reads "And so my fellow Americans. Ask not. What your country
+      can do for you. Ask what you can do for your country.": its pauses
+      of 1.16 s and 1.12 s inside the sentence are rhetorical; the tests
+      that pinned its comma accept either mark. Earlier the same day:
+- [x] Tried and not adopted at first (6 December): stronger sentence-end weights
       together with the voice cue. 6/s from 0.3 to 1.25 s: long dictation
       of unseen readers 63.4 → 69.7 % and 68.1 → 74.3 %, single sentences
       88.7 → 87.6 % and 85.8 → 85.7 %; live through the CLI, 60 long

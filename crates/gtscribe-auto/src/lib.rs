@@ -1372,7 +1372,9 @@ mod tests {
             );
             live.finish(raw)
         };
-        assert!(run(0.0, true).contains("Americans, ask not"));
+        // (A pause of more than a second ends the sentence by itself; a
+        // cue against it turns it back into a comma.)
+        assert!(run(0.0, true).contains("Americans. Ask not"));
         for first in [true, false] {
             assert!(
                 run(6.0, first).contains("Americans. Ask not"),

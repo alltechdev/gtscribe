@@ -286,21 +286,24 @@ impl Default for PauseWeights {
     /// there much less likely. Utterances alone say that a pause never
     /// ends a sentence, because they were cut where the sentences end;
     /// weights fitted on them alone turn the sentence ends of a long
-    /// dictation into commas. The sentence end's share is kept below the
-    /// fit's (6 per second up to 1.25 s): up to a pause of 1.2 s it stays
-    /// under the comma's, so that a speaker who stops for a second in the
-    /// middle of a sentence gets a comma at most unless the words say
-    /// otherwise.
+    /// dictation into commas. The sentence end gains 6 per second from
+    /// 0.4 s to 1.35 s, so that from about 0.9 s on it outweighs the comma;
+    /// below 0.4 s it gains nothing. Measured with the voice cue on read
+    /// and on spontaneous speech recognized live (docs/text-quality.md):
+    /// long read dictation +3 points of sentence end F1, 832 stretches of
+    /// earnings calls +1.5 at the same precision, single sentences within
+    /// half a point. Rhetorical pauses of more than a second inside a
+    /// sentence (the test recording's "Americans") become sentence ends.
     fn default() -> Self {
         PauseWeights {
             min: 0.15,
             cap: 0.75,
-            end_per_second: 4.0,
+            end_per_second: 6.0,
             end_below: -3.0,
             comma_per_second: 6.0,
             comma_below: 0.0,
-            end_from: 0.3,
-            end_cap: 2.0,
+            end_from: 0.4,
+            end_cap: 1.35,
         }
     }
 }
@@ -848,13 +851,15 @@ mod tests {
         // the words make it.
         let (end, comma) = w.logits(0.05);
         assert!(end < -1.0 && comma <= 0.0);
+        // A third of a second: a comma, never a sentence end from it.
+        let (end, comma) = w.logits(0.36);
+        assert!(comma > 1.0 && end == 0.0);
         // Half a second: the comma gains more.
         let (end, comma) = w.logits(0.5);
         assert!(comma > end && end > 0.0);
-        // A second in the middle of a sentence: still the comma.
+        // More than a second: the sentence end.
         let (end, comma) = w.logits(1.1);
-        assert!(comma > end);
-        // Two seconds: the sentence end, by a wide margin.
+        assert!(end > comma);
         let (end, comma) = w.logits(2.0);
         assert!(end > comma + 2.0);
         // And no more for a longer one.

@@ -641,6 +641,30 @@ December; "Long dictation" below), and no pause after a word makes a
 sentence end there much less likely. Timing is used only if at least one
 pause was found, so noisy audio falls back to text alone.
 
+**Pause weights measured on spontaneous speech** (6 December). The
+weights above were chosen on read speech, where a pause of more than a
+second is nearly always a sentence end; people talking also stop in the
+middle of a sentence. 832 stretches of earnings calls and 1,645
+VoxPopuli parliament segments were recognized live for this
+(docs/measuring.md). In the calls a pause of 0.8 s or more comes before a
+sentence end 38 % of the time (read books: 56 %). Sentence end F1, all
+with the voice cue below:
+
+| | 4/s from 0.3 s (before) | 6/s from 0.4 s (now) | 6/s from 0.3 s |
+|---|---|---|---|
+| Long read, readers B / A | 63.4 / 68.1 % | 66.4 / 71.0 % | 69.7 / 74.3 % |
+| Earnings calls, 832 long | 54.4 % | 55.9 % | 57.1 % |
+| LibriSpeech single / FLEURS single | 88.7 / 85.8 % | 88.5 / 85.9 % | 87.6 / 85.7 % |
+| VoxPopuli, 1,645 single | 89.9 % | 89.5 % | 88.1 % |
+
+6/s from 0.4 s gains everywhere a dictation runs on, with the calls'
+precision unchanged (72.9 → 72.8 %), and costs at most half a point on
+single sentences; from 0.3 s gains more on long speech but breaks single
+sentences more often (39 instead of 32 of 200 LibriSpeech sentences live).
+A pause under 0.4 s no longer counts for a sentence end at all. The
+test recording's rhetorical pauses (1.16 s after "Americans", 1.12 s
+after "ask not") are sentence ends now.
+
 **What the voice does at a pause** (since 6 December). Pause length
 alone cannot tell a sentence end from a comma: of the pauses of 0.8 s or
 more in the long LibriSpeech dictations, 56 % come before a sentence end
