@@ -581,6 +581,17 @@ Must run on low-end phones and old desktops, so it is tiered:
       sentence end F1 93.0 % and 87.8 % (91.5 %, 85.6 %); held-out stories
       54.2 % (35.6 %), web text 17.5 % (16.1 %); task dialogue two points
       lower (docs/text-quality.md)
+- [x] Found and fixed: after one measured pause, a speaker who then
+      dictates without a break got no sentence ends (every later gap
+      counted as "no pause"). The lack of a pause now counts only within
+      24 words of a measured one; live clip scores unchanged; unit test.
+      Also measured and not adopted: a weaker no-pause weight, never
+      turning a sentence end into a comma at a pause, and applying the
+      rule only to speakers who pause often (docs/text-quality.md)
+- [x] 40 FLEURS sentences live in real time, before and after the wider
+      model: sentence ends written 55 → 48 where the references have 44,
+      the right number of sentence ends in 28 → 32 of 40, commas 33 → 43
+      (references 53)
 - [x] A second training pass tried: a third of the way through it is not
       ahead of the one-pass model on the category set or on live clips
       (docs/text-quality.md); stopped

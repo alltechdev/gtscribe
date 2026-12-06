@@ -16,6 +16,10 @@ const HEAD: usize = 8 + 4 * 4 + 4 + 5 * 4;
 /// forward layer's state close to what the whole text would give.
 const LEAD_IN: usize = 64;
 
+/// How many words before and after a measured pause the lack of a pause
+/// counts against a sentence end.
+const PAUSE_REACH: usize = 24;
+
 fn fnv(seed: u64, s: &str) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64 ^ seed;
     for b in s.bytes() {
@@ -323,6 +327,24 @@ impl Recurrent {
         let mut marks = vec![Mark::None; n];
         let logit = |p: f32| (p.max(1e-9) / (1.0 - p).max(1e-9)).ln();
         let comma_bias = -logit(self.comma_at.clamp(0.01, 0.99));
+        // "No pause here, so hardly a sentence end" is what a pause nearby
+        // says about how this speaker talks. It says nothing about speech
+        // long before or after it: someone who stopped once to think and
+        // then dictates without a break would otherwise get no sentence
+        // end from then on (and with none shown, a live dictation never
+        // settles its beginning, so the pause never leaves the window).
+        let mut near_pause = vec![false; n];
+        if let Some(p) = pauses {
+            for (j, _) in p
+                .iter()
+                .enumerate()
+                .take(n)
+                .filter(|(_, &x)| x >= options.pause.min)
+            {
+                let to = (j + PAUSE_REACH).min(n - 1);
+                near_pause[j.saturating_sub(PAUSE_REACH)..=to].fill(true);
+            }
+        }
         for (k, p) in self.probabilities(words, from).into_iter().enumerate() {
             let i = from + k;
             let question = p[3] > p[2];
@@ -336,7 +358,8 @@ impl Recurrent {
                 continue;
             }
             let (pause_end, pause_comma) = match pauses.and_then(|p| p.get(i)) {
-                Some(&pause) => options.pause.logits(pause),
+                Some(&pause) if near_pause[i] => options.pause.logits(pause),
+                Some(_) => (0.0, 0.0),
                 None => (0.0, 0.0),
             };
             let end = logit(p[2] + p[3]) + options.end_bias + pause_end;

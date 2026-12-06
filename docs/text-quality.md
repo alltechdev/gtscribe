@@ -377,7 +377,12 @@ It gives up two points on task-oriented dialogue text, which it now sees
 less of, and gains on everything that was recognized from speech and on
 both kinds of text it had never been scored on; over all seven held-out
 sets 37.0 % against 33.8 % exactly right. Speech is what this is for, so
-the wider model is built in.
+the wider model is built in. Forty FLEURS sentences sent live in real
+time before and after the change: 55 sentence ends written before and 48
+after where the references have 44, the right number of them in 28 and
+then 32 of the 40, and 33 then 43 commas where the references have 53
+("...mangrove belt in the world. Stretching 80 km..." and "...the
+territory of Hong Kong. Its name and is..." are each one sentence now).
 
 On all 2,620 transcripts the picture for long dictation is less good
 than that sample says: with the finished model the final text contradicts
@@ -450,7 +455,33 @@ No weight is best on everything: a larger one finds more commas, writes
 more wrong ones, and on LibriSpeech turns some wrong sentence ends into
 commas. Six is where about half the commas written are right on both
 sets and the share exactly right is near its best on both
-(`PauseWeights::default`). The run goes on, and a later state of it
+(`PauseWeights::default`).
+
+Three more things about pauses were measured with the model that is
+built in now (LibriSpeech clips / FLEURS clips, exactly right and
+sentence end F1; as shipped: 31.2 % and 93.0 % / 33.1 % and 87.8 %):
+
+- "No pause after this word, so hardly a sentence end" (the weight
+  `end_below`, -4): at -3 and -2 nearly the same (93.0 → 92.9 → 92.5 % /
+  87.8 → 87.8 → 87.9 %), at -1 and 0 worse on LibriSpeech (90.6 %,
+  86.0 %). It stays.
+- Never letting a pause turn a sentence end into a comma: worse (30.8 %
+  and 91.0 % / 33.1 % and 87.5 %). Where these readers pause and the
+  model wants a sentence end, a comma is right more often. Not done.
+- Applying the no-pause rule only to speakers who pause every few words:
+  worse (29.8 % and 91.3 % / 32.9 % and 87.8 %); more than half the clips
+  have fewer than one pause in sixteen words and the rule still helps
+  them. Not done.
+
+One thing was wrong, though, and no clip shows it because clips are
+short: a speaker who stopped once to think and then dictated without a
+break got no sentence end for the rest of the dictation. Every later gap
+counted as "no pause", and with no sentence end shown the beginning never
+settled, so the one pause never left the window. The lack of a pause now
+counts only within 24 words of a measured pause; further away the text
+decides. The clip scores are the same to the decimal, and the 150-word
+dictation with one pause gets its sentence ends again from the 37th word
+on (unit test). The run goes on, and a later state of it
 replaces this one if it scores better the same way
 (`scripts/eval-punctuation.sh`).
 

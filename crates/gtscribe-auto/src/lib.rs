@@ -1131,6 +1131,35 @@ mod tests {
     }
 
     #[test]
+    fn one_pause_does_not_cost_the_rest_of_a_dictation_its_sentence_ends() {
+        // The speaker stops once to think and then dictates without a
+        // break: away from that pause the text decides, sentences end, and
+        // the beginning settles.
+        let words = long_dictation();
+        let mut live = LivePunctuator::new();
+        let mut raw = String::new();
+        let mut shown = String::new();
+        for (i, word) in words[..150].iter().enumerate() {
+            if !raw.is_empty() {
+                raw.push(' ');
+            }
+            raw.push_str(word);
+            shown = live.partial(&raw);
+            if i == 9 {
+                live.pause(2.0);
+            }
+        }
+        let ends_after_the_pause = shown
+            .split_whitespace()
+            .skip(40)
+            .filter(|w| w.ends_with(['.', '?']))
+            .count();
+        assert!(ends_after_the_pause >= 10, "{shown}");
+        assert!(live.frozen_pauses.len() > 10);
+        assert_eq!(live.frozen_pauses[9], 2.0);
+    }
+
+    #[test]
     fn pauses_survive_the_part_left_alone() {
         let words = long_dictation();
         // The speaker pauses half a second after every sentence (they are
