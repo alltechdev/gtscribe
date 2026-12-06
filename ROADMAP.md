@@ -358,6 +358,10 @@ reference transcripts, with every transcript retained as evidence.
 - [x] Which locales the service accepts, probed live with 112 codes: 103
       select their own language model, about 75 languages
       ([docs/languages.md](docs/languages.md))
+- [x] Yiddish tried under seven more codes (`yi`, `yi_US`, `yi_IL`, `ji`,
+      `ji_IL`, `yi_Hebr`, `yid`): all return the `en_US` text, so the
+      service has no Yiddish (6 December, same recording, `he_IL` and
+      `de_DE` load their own models)
 - [x] Accuracy per locale with speech in that language: 20 languages, 120
       FLEURS dev clips each, from 4.7 % WER (Spanish) to 23 % (Dutch);
       Arabic 10.3 % once its spelling conventions are folded (40.1 % as

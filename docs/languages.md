@@ -21,6 +21,10 @@ Probed live on 4 December 2026 with 112 locale codes
   `en_SG`, `cy_GB`, `ga_IE`, `yi_001`, `la_001`, `eo_001` and `haw_US`.
   For the two English ones that may simply be the same model; Welsh, Irish,
   Yiddish, Latin, Esperanto and Hawaiian appear unsupported.
+  Yiddish was tried again on 6 December under seven more codes (`yi`,
+  `yi_US`, `yi_IL`, `ji`, `ji_IL`, `yi_Hebr`, `yid`): each returned the
+  `en_US` text word for word, while `he_IL` and `de_DE` loaded their own
+  models for the same recording. There is no Yiddish here.
 
 Locales that selected their own model:
 
