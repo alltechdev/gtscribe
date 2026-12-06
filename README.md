@@ -223,6 +223,9 @@ training (`scripts/prepare-text-other-language.sh`).
 | Punctuation added to speech recognized live (2,017 LibriSpeech utterances with punctuated references, pauses used) | sentence end F1 88.5 %, 59 % of commas written are right and 42 % of the reference's are found, 31.4 % of utterances exactly as the reference |
 | The same in long dictation (299 recordings of six utterances in a row, 118 words on average) | sentence end F1 63.8 % (56.2 % from the words alone), 44 % of commas written are right and 48 % found (51 % and 24 %) |
 | Stray capitals inside sentences on the same clips | 2.8 % of words as recognized, 1.4 % after the formatter |
+| Punctuation in ten more languages (every FLEURS dev recording of each, recognized live) | sentence end F1 82.6 to 93.5 % on single recordings, 73 to 89 % in long dictations; exactly right 34 to 52 % of recordings |
+| Stray capitals in those languages | halved in Italian, Portuguese, Dutch, Polish, Russian, Indonesian and Turkish (1.3 to 3.6 % of words as recognized) |
+| A speaker 20 dB quieter than before in the same session | 85 % of the words kept; 98 % with `--steady-level` |
 | First partial result after starting | 0.4 s median |
 | Partial result behind the audio it covers, in real time | 0.09 s median |
 | Final result after the last audio, in real time | 0.26 s median |
