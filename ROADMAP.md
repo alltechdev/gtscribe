@@ -568,6 +568,11 @@ Must run on low-end phones and old desktops, so it is tiered:
       word against 2.3; library 0.15 MB smaller (docs/text-quality.md).
       The linear model is kept as `model/en-linear.bin`
 - [ ] The recurrent model timed on ARM and on a phone
+- [~] Marks shown in partial results that the final text then changes:
+      with the recurrent model 11.1 % for single utterances (13.2 % with
+      the linear one) but 18.3 % in long dictation (14.8 %), on all 2,620
+      LibriSpeech transcripts; none is taken back while speaking. Holding
+      back six or eight words instead of four does not lower it (measured)
 - [ ] Punctuation good enough to call finished (commas and long dictation)
 
 ## 5. Speed

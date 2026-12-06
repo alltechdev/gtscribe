@@ -348,7 +348,11 @@ than that sample says: with the finished model the final text contradicts
 screen before the end (74.7 % against 66.3 %, 80.3 % against 73.4 %). A
 mark in a partial result is decided with four words after it; the final
 text is read as a whole, and this model makes more of the whole than the
-linear one did. The finished model also writes the JFK
+linear one did. Waiting for more words does not change that: on a
+fifth of the transcripts, holding back six or eight words instead of four
+gave 18.1 % and 17.3 % against 16.0 % for four in a row and 10.6 % and
+10.0 % against 10.1 % for single utterances, and showed marks later. The
+hold stays at four. The finished model also writes the JFK
 sentence right from the text alone ("...can do for you. Ask what you can
 do for your country."). Every offline test of the workspace passes with
 it (`scripts/ci-local.sh`, all checks), and so do the relay's nine live
