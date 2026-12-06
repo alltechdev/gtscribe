@@ -473,6 +473,18 @@ sentence end F1; as shipped: 31.2 % and 93.0 % / 33.1 % and 87.8 %):
   have fewer than one pause in sixteen words and the rule still helps
   them. Not done.
 
+A pause also put commas after words that never end a phrase ("back and
+forth between, the two pools"). Sixty-nine frequent words that are
+followed by a comma less than once in 250 times in three million lines
+of the training text ("the", "of", "between", "into", "their"...) no
+longer take one (`phrases.rs`). It is a small thing in the scores (comma
+precision 55.4 → 55.6 % and 54.2 → 54.4 % on the two clip sets, held-out
+text and the category set unchanged). Taking sentence ends back after
+those words as well was tried and cost more than it gained: spoken
+questions and answers do end on them ("who is it for", "yes I can";
+held-out exactly right 35.0 → 34.4 %, question mark recall 72.1 →
+69.4 % on 2,500 utterances from each of seven sources).
+
 One thing was wrong, though, and no clip shows it because clips are
 short: a speaker who stopped once to think and then dictated without a
 break got no sentence end for the rest of the dictation. Every later gap

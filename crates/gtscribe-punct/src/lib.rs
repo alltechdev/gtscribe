@@ -18,6 +18,7 @@ pub enum Mark {
 
 mod clauses;
 mod lists;
+mod phrases;
 pub mod recurrent;
 pub use clauses::embedded_questions;
 pub use lists::list_commas;
@@ -504,6 +505,7 @@ impl Model {
             let mut marks = model.predict(words, pauses, &self.options, from.min(n));
             list_commas(words, &mut marks);
             embedded_questions(words, &mut marks, pauses);
+            phrases::no_comma_after_a_word_that_goes_on(words, &mut marks);
             return marks;
         }
         let beam = self.options.beam.clamp(1, MAX_BEAM);
