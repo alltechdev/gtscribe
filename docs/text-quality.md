@@ -341,6 +341,15 @@ default now, the linear model with weights fitted for it. No model takes
 a mark back in partial results. The two rows on partial results are from
 every twentieth transcript.)
 
+A second pass over the same text was started and scored a third of the
+way through (435,000 utterances into it), at the same comma threshold: on
+held-out text 39.2 % exactly right against 38.8 % (with the threshold the
+trainer picked for it, 0.40), but 85 % against 86 % on the category set,
+28.5 % against 29.8 % on the LibriSpeech live clips and 32.6 % against
+32.3 % on the FLEURS ones. Nothing in that says more passes over this
+text help; it was stopped and the one-pass model stays. More and other
+text is what is left to try.
+
 On all 2,620 transcripts the picture for long dictation is less good
 than that sample says: with the finished model the final text contradicts
 11.1 % of the marks shown for single utterances (linear model 13.2 %) but

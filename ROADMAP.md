@@ -568,6 +568,9 @@ Must run on low-end phones and old desktops, so it is tiered:
       word against 2.3; library 0.15 MB smaller (docs/text-quality.md).
       The linear model is kept as `model/en-linear.bin`
 - [ ] The recurrent model timed on ARM and on a phone
+- [x] A second training pass tried: a third of the way through it is not
+      ahead of the one-pass model on the category set or on live clips
+      (docs/text-quality.md); stopped
 - [x] Marks shown in partial results that the final text then changes
       (9.1 % in long dictation since the final text keeps the settled
       beginning, below; before that:
