@@ -926,7 +926,15 @@ Must run on low-end phones and old desktops, so it is tiered:
       from the words alone, 56.3 % with the pause weights as they are,
       58.7 % with the end gaining 6/s from 0.4 s. Also prepared: the
       transcripts of the other 109 calls, fillers and repeated words
-      taken out (36,758 lines), as training text for the English model
+      taken out (36,758 lines), as training text for the English model.
+      VoxPopuli, all 1,645 segments recognized live (word error rate
+      13.8 %): sentence end F1 87.2 % from the words alone, 89.0 % with
+      the pause weights as they are, 88.1 % and 87.0 % with the end
+      gaining 6/s from 0.4 s and from 0.3 s; commas 36.2 % from the words,
+      45.1 % with pauses. The English model given one more pass with the
+      call transcripts in its mix: held-out text 37.1 % exactly right
+      (36.8 %), VoxPopuli 88.1 % (89.0 %), long LibriSpeech readers +0.8
+      and +1.5, single sentences −0.7 and −0.3: not better
 - [ ] Punctuation good enough to call finished: in long read speech half
       of the sentence ends are still missed or written as commas (recall
       53 %), and a speaker's long stop in the middle of a sentence can
