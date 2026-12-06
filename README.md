@@ -31,13 +31,12 @@ you speak.
    ```
 
 2. In Discourse: Admin → Customize → Themes → Components → Install → From a
-   git repository, with URL `https://github.com/alltechdev/gtscribe` and
-   branch `discourse-component` (under the advanced options). That branch
-   holds this folder at its root, which Discourse needs (it reads
-   `about.json` from the root only, so installing `main` fails with "about.json
-   does not exist"). It is published from this folder once the
-   component's tests have passed in a real Discourse, so updating the
-   component always gets a tested version.
+   git repository, with URL `https://github.com/alltechdev/discourse-gtscribe`.
+   That repository is published from this folder once the component's tests
+   have passed in a real Discourse (plain, and with JtechTools and its JTech
+   theme), so updating the component always gets a tested version. (Forums
+   that installed from the `discourse-component` branch of
+   `alltechdev/gtscribe` keep getting the same updates there.)
 3. In the component's settings, set **relay url** to
    `wss://forum.example/gtscribe/ws` and add the component to your theme.
    Set **locale** if your forum is not in English (for example `es_ES`).
