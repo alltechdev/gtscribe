@@ -153,6 +153,7 @@ Every row must end up `[x]`. Rows are added whenever a new case is found.
 | [x] | Server closes mid-body: incomplete, not success | T `incomplete_download_response` |
 | [x] | Connection refused | T `connection_refused_is_startup_failure` |
 | [x] | Silent server: read timeout | T `read_timeout_when_server_is_silent` |
+| [x] | `/down` quiet for longer than the read timeout while audio is still being sent: no error (the service says nothing through silence and goes on); the timeout counts from the end of the upload | T `a_quiet_down_channel_is_no_error_while_audio_is_being_sent`; live, one session each without retries: 25 s and 60 s of silence between two readings, 44 of 44 words, `/down` quiet 26.2 s and 61.3 s (before: read timeout at 30 s) |
 | [x] | Body delimited by connection close (no length, not chunked) | E `body_delimited_by_connection_close` |
 | [x] | `100 Continue` interim response skipped | E `interim_100_continue_and_lowercase_headers` |
 | [x] | Malformed status line / garbage instead of HTTP | E `garbage_instead_of_http` |

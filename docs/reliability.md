@@ -103,6 +103,33 @@ quiet that long too, the timeout stands. Tested offline with a fake service
 that sends partials for 1.3 s before answering on `/up`, with a 0.3 s read
 timeout.
 
+## Nothing said for longer than the read timeout
+
+Seen on 6 December with Hebrew recordings sent at recording speed: 2 of
+24 one-minute recordings failed with a read timeout on `/down`, 19 s
+after the last partial result, in the middle of the upload. The service
+had not gone away. It says nothing on `/down` while it hears nothing it
+can write: through silence, and with the Hebrew model through whole
+sentences (every one of those recordings has a stretch of 8 to 15 s
+without a result). Tried in English with the test recording, 25 s of
+silence, and the recording again, in one session: with the 18 s read
+timeout it failed at 30 s; with a 60 s one the second half arrived as it
+was spoken, 26 s after the last result of the first. A live session went
+on in a new upstream session at that point, which it did not need.
+
+**Handling:** while audio is still being sent, a read timeout on `/down`
+is not an error; the timeout counts from the end of the upload (the
+session deadline and cancel still apply, and a `/down` that is closed or
+answers with an error is seen as before). A live session whose results
+stand still while speech goes in is still replaced after `stalled_after`.
+Checked live, one session each, no retries: 25 s and 60 s of silence
+between two readings of the test recording, all 44 words both times,
+nothing on `/down` for 26.2 s and 61.3 s. Offline: a fake service that is
+quiet for 1.2 s in the middle of a two-second paced upload, with a 0.3 s
+read timeout (and the timeout still ends a session whose upload is over).
+The body reader could not be read again after a timeout that fell
+between the end of one chunk and the size of the next; that is fixed too.
+
 ## Last word lost when the audio stops right after it
 
 Seen with one-word recordings (Speech Commands, 1,022 clips of one second):
@@ -429,7 +456,7 @@ the words do the rest.
 | `down_ready_timeout` | 5 s | How long `/down` may stay silent once audio flows |
 | `timeout` | none | Deadline for the whole session |
 | `fallback_profiles` | none | Request profiles tried in order when the service rejects the one before |
-| `read_timeout` | 18 s | Longest silence on a connection (on `/up` after the upload: on both connections) |
+| `read_timeout` | 18 s | Longest silence on a connection once the audio is sent (on `/up`: on both connections); while audio is being sent `/down` may stay quiet |
 | `trailing_silence` | 0.5 s | Silence sent after the last audio; 0 disables |
 | `leading_silence` | none | Silence sent before the first audio (every later upstream session of a live session gets 0.5 s regardless) |
 | `reconnect_for` | 20 s | How long a live session keeps trying when its connections are lost and none can be opened; zero gives up at once |
