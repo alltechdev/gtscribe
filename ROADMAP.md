@@ -589,6 +589,11 @@ Must run on low-end phones and old desktops, so it is tiered:
       300 runs before, 0 of 200 after; live: 66 s in four upstream
       sessions, 132 of 132 words, no partial result shorter than the one
       before; docs/reliability.md)
+- [x] Everything run again with the model and rules as they are at the end
+      of 5 December (Linux x86-64): `scripts/ci-local.sh` all checks; live
+      against the service: the library's 20 tests, the relay's 9, the
+      browser clients' 6 in Chrome, the command line's, C's and Java's 9;
+      a 20-minute and two 330 s real-time dictations
 - [ ] The recurrent model timed on ARM and on a phone
 - [x] Trained on with a wider mix (web text, novels and stories added,
       722,000 utterances) and built in: live clips with pauses 31.2 %
