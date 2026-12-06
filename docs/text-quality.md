@@ -1084,9 +1084,10 @@ Dutch ones: its readers stop inside sentences, so the English weights
 cost four points on single recordings, and without pauses the words
 find fewer than a third of the sentence ends of a long dictation. Hebrew finds
 nine in ten sentence ends of single recordings and next to no commas.
-Its long recordings say little: the Hebrew recognizer leaves out half
-the words when one speaker follows another (docs/languages.md), so the
-text that is punctuated there is not the text that was read.
+Its long recordings say little: a third of the Hebrew recordings are
+45 dB quieter than the rest, and joined after a loud one they are
+largely left out (docs/reliability.md), so the text that is punctuated
+there is not the text that was read.
 
 In the other eleven languages the long
 dictations gain most: a sentence end F1 of 56 to 75 % from the words

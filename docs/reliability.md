@@ -446,6 +446,15 @@ leveller instead of 79 % (94 % when levelled by hand): their falls of up
 to 40 dB are more than the 30 dB it will raise, and the first second
 after a fall is over before it has acted.
 
+Hebrew, 6 December: a third of the Hebrew FLEURS recordings are very
+quiet (their loud parts near −59 dBFS, against −13 for the median one),
+so the 24 long recordings made by joining six of them have falls of 47
+dB in the median. Recognized live at recording speed, they lose 912 of
+their 2,424 words as they are (word error rate 48.5 %) and 576 through
+the leveller (37.5 %). The quiet recordings do worse on their own as
+well (35.9 % against 25.4 %), but not for being quiet: raised by hand to
+a normal level they come out at 33.7 % against 35.5 %.
+
 Reproduce: `cargo run --release -p gtscribe-core --example level -- in.pcm
 out.pcm` applies the leveller to a file; `gtscribe bench` and a count of
 the words do the rest.

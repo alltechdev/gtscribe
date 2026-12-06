@@ -262,6 +262,7 @@ leaves out much of what is said far below the loudest speech of a session.
 | | Case | Test |
 |---|---|---|
 | [x] | Measured live: six FLEURS sentences of different speakers in a row keep 78 % of the words they get alone; sentences 12 dB or more below the one before keep 38 % | 106 recordings; docs/reliability.md |
+| [x] | Hebrew, 24 long recordings of six FLEURS sentences with falls of 47 dB in the median: word error rate 48.5 % as they are, 37.5 % through the leveller (words left out 912 → 576 of 2,424); the quiet recordings raised by hand on their own: 35.5 → 33.7 %, so their own errors are not the level | live, at recording speed and at full speed |
 | [x] | Measured live, one reader, second half turned down: 10 dB costs nothing (98.1 % of the words kept against 98.4 %), 20 dB one word in seven (85.2 %) | 30 recordings of six consecutive LibriSpeech utterances |
 | [x] | Different voices at one level: 96.5 % kept (99.9 % for one reader), so it is mostly the level | 30 recordings of six readers |
 | [x] | `Leveler`: speech more than 6 dB below the loudest so far is raised to 6 dB below it; steady audio passes sample for sample; never turned down, not moved in silence, back within milliseconds, no clipping | U `level::tests` (6) |
@@ -481,8 +482,10 @@ reference transcripts, with every transcript retained as evidence.
       FLEURS dev live (326 recordings): exactly right 32.2 %, sentence
       end F1 88.5 % (89.2 % with the usual table), next to no commas
       (54 % / 10 %); the English pause weights. Long (24 of six
-      sentences): 77.6 % (73.0 % with the usual table), on text with half its words missing, since
-      the Hebrew recognizer leaves much out when speakers change. Live
+      sentences): 77.6 % (73.0 % with the usual table), on text with 38 % of its words missing: a third of the Hebrew
+      recordings are 45 dB quieter than the rest, and joined after a loud
+      one they are left out (48.5 % → 37.5 % word error rate through the
+      leveller). Live
       through the CLI under `he-IL` and `iw-IL`
 - [x] Arabic (`-ar`; 1.3 million sentences; vowel marks taken out;
       held-out exactly right 19.9 %, sentence end F1 66.7 %). The

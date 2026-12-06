@@ -90,11 +90,14 @@ Hebrew was added on 6 December and is the least accurate of them by
 characters: one character in six is wrong or missing. Part of that is
 not hearing: Hebrew spells many words with or without a vowel letter
 ("המילים", "המלים"), and eight of the 328 dev recordings are cut off
-before their sentence ends. But words and half sentences are also left
-out where the other languages lose none, and the Hebrew model says
-nothing for 8 to 15 s at a time in a long recording (docs/reliability.md,
-"Nothing said for longer than the read timeout"). There is no Yiddish
-(above).
+before their sentence ends. A third of its recordings are also far
+quieter than the rest and are recognized worse (35.9 % against 25.4 %
+by words), though not because they are quiet: raised to a normal level
+they do hardly better (docs/reliability.md, "Speech that gets quieter
+during a session"). Joined into long recordings, the quiet ones after
+loud ones are largely left out, and the service then says nothing for 8
+to 15 s at a time ("Nothing said for longer than the read timeout").
+There is no Yiddish (above).
 
 English on the same kind of material (FLEURS en_us test, 647 clips) is
 9.9 % by words. One Italian clip failed (119 of 120); none in the other
