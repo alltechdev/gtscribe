@@ -238,16 +238,42 @@ pub fn labelled(text: &str) -> (Vec<String>, Vec<char>) {
 pub fn pauses(rms: &[f64]) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
     let (mut noise, mut heard, mut quiet_from) = (160.0_f64, false, None::<usize>);
+    // As the detector's meter: the room's level comes back with the sound
+    // after digital silence, and three seconds without a quiet frame mean
+    // the background has risen to the quietest of them.
+    let (mut before_nothing, mut loud_run, mut loud_least) = (None::<f64>, 0u32, f64::MAX);
+    let (mut nothing_run, mut measured) = (0u32, 0u32);
     for (i, &v) in rms.iter().enumerate() {
+        if v < 4.0 {
+            if measured >= 10 {
+                before_nothing.get_or_insert(noise);
+            }
+            nothing_run += 1;
+        } else {
+            if let (Some(room), true) = (before_nothing.take(), nothing_run >= 25) {
+                noise = noise.max(room);
+            }
+            nothing_run = 0;
+        }
         if v > (noise * 3.0).max(160.0) {
             if let (true, Some(from)) = (heard, quiet_from) {
                 out.push((from as f64 * FRAME_S, i as f64 * FRAME_S));
             }
             quiet_from = None;
             heard = true;
+            loud_run += 1;
+            loud_least = loud_least.min(v);
+            if loud_run >= 150 {
+                noise = noise.max(loud_least / 3.0 * 1.1);
+                (loud_run, loud_least) = (0, f64::MAX);
+            }
         } else {
             noise += (v.max(1.0) - noise) * 0.05;
+            if v >= 4.0 {
+                measured += 1;
+            }
             quiet_from.get_or_insert(i);
+            (loud_run, loud_least) = (0, f64::MAX);
         }
     }
     out

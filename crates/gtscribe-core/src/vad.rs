@@ -35,7 +35,16 @@ struct Meter {
     loud_least: f32,
     /// The background level when the sound went away altogether.
     before_nothing: Option<f32>,
+    nothing_run: u32,
+    /// Quiet frames with sound in them that the level has followed: before
+    /// there were some, the level is where it starts, not the room's.
+    measured: u32,
+    /// The last frame showed the background to have risen: what was
+    /// taken for sound since it last was quiet was the room.
+    rose: bool,
 }
+
+const MEASURED_AFTER: u32 = 10;
 
 /// A frame below this is no sound at all: a muted microphone, a gap in
 /// the capture, silence put into a file. It says nothing about the room.
@@ -53,6 +62,9 @@ impl Meter {
             loud_run: 0,
             loud_least: f32::MAX,
             before_nothing: None,
+            nothing_run: 0,
+            measured: 0,
+            rose: false,
         }
     }
 
@@ -64,13 +76,25 @@ impl Meter {
         // frames that are not speech: no pause was found any more and the
         // end of speech never came.)
         if rms < NOTHING {
-            self.before_nothing.get_or_insert(self.noise);
-        } else if let Some(room) = self.before_nothing.take() {
-            self.noise = self.noise.max(room);
+            if self.measured >= MEASURED_AFTER {
+                self.before_nothing.get_or_insert(self.noise);
+            }
+            self.nothing_run += 1;
+        } else {
+            // (Half a second of it at least: a clean recording dips below
+            // the mark between words without the sound having gone.)
+            if let (Some(room), true) = (self.before_nothing.take(), self.nothing_run >= 25) {
+                self.noise = self.noise.max(room);
+            }
+            self.nothing_run = 0;
         }
         let loud = rms > (self.noise * 3.0).max(ABSOLUTE_FLOOR);
+        self.rose = false;
         if !loud {
             self.noise += (rms.max(1.0) - self.noise) * 0.05;
+            if rms >= NOTHING {
+                self.measured = self.measured.saturating_add(1);
+            }
             (self.loud_run, self.loud_least) = (0, f32::MAX);
         } else {
             // The same trap from the other side: the room grows louder
@@ -83,6 +107,7 @@ impl Meter {
             if self.loud_run >= RISEN_AFTER {
                 self.noise = self.noise.max(self.loud_least / 3.0 * 1.1);
                 (self.loud_run, self.loud_least) = (0, f32::MAX);
+                self.rose = true;
             }
         }
         loud
@@ -107,6 +132,8 @@ pub struct SilenceDetector {
     speech_run: u32,
     quiet_run: u32,
     heard_speech: bool,
+    /// Whether speech had been heard before the present run of sound.
+    heard_before_run: bool,
     ended: bool,
 }
 
@@ -122,6 +149,7 @@ impl SilenceDetector {
             speech_run: 0,
             quiet_run: 0,
             heard_speech: false,
+            heard_before_run: false,
             ended: false,
         }
     }
@@ -139,10 +167,18 @@ impl SilenceDetector {
 
     fn frame(&mut self, frame: &[u8]) {
         if self.meter.loud(frame_rms(frame)) {
+            if self.speech_run == 0 {
+                self.heard_before_run = self.heard_speech;
+            }
             self.speech_run += 1;
             self.quiet_run = 0;
             if self.speech_run >= self.min_speech_frames {
                 self.heard_speech = true;
+            }
+            if self.meter.rose {
+                // It was the room growing louder, not speech.
+                self.heard_speech = self.heard_before_run;
+                self.speech_run = 0;
             }
         } else {
             self.speech_run = 0;
@@ -181,6 +217,7 @@ pub struct PauseDetector {
     frames: u64,
     quiet_from: Option<u64>,
     heard_speech: bool,
+    heard_before_run: bool,
 }
 
 impl Default for PauseDetector {
@@ -197,6 +234,7 @@ impl PauseDetector {
             frames: 0,
             quiet_from: None,
             heard_speech: false,
+            heard_before_run: false,
         }
     }
 
@@ -207,13 +245,18 @@ impl PauseDetector {
         let mut pending = std::mem::take(&mut self.pending);
         frames(&mut pending, pcm, |f| {
             if self.meter.loud(frame_rms(f)) {
+                if self.quiet_from.is_some() || self.frames == 0 {
+                    self.heard_before_run = self.heard_speech;
+                }
                 if let (true, Some(from)) = (self.heard_speech, self.quiet_from.take()) {
                     out.push(Pause {
                         start: frame_time(from),
                         length: frame_time(self.frames - from),
                     });
                 }
-                self.heard_speech = true;
+                // (A run that turns out to be the room growing louder was
+                // not speech.)
+                self.heard_speech = !self.meter.rose || self.heard_before_run;
             } else if self.quiet_from.is_none() {
                 self.quiet_from = Some(self.frames);
             }
@@ -415,5 +458,54 @@ mod tests {
         d.reset();
         assert!(!d.heard_speech());
         assert!(!d.push(&vec![0u8; 64_000]));
+    }
+
+    /// Pauses of at least half a second found in `audio` from `from` seconds on.
+    fn long_pauses(audio: &[u8], from: f32) -> usize {
+        PauseDetector::new()
+            .push(audio)
+            .iter()
+            .filter(|p| p.start.as_secs_f32() >= from && p.length.as_secs_f32() >= 0.5)
+            .count()
+    }
+
+    #[test]
+    fn pauses_are_found_again_after_digital_silence() {
+        // Seen live: two readings with silence between them in one
+        // session; the second got no punctuation. Through the zeros the
+        // background level fell to nothing, and afterwards the room
+        // itself counted as speech for good.
+        let alone = long_pauses(&speech(), 0.0);
+        assert!(alone >= 3, "{alone}");
+        let mut audio = speech();
+        audio.extend(vec![0u8; 32_000 * 25]);
+        audio.extend(speech());
+        assert_eq!(long_pauses(&audio, 36.0), alone);
+        // And the end of speech still comes after the second reading.
+        audio.extend(vec![0u8; 32_000 * 4]);
+        let mut d = SilenceDetector::new(Duration::from_secs(2));
+        assert!(fired_after(&mut d, &audio).is_some());
+    }
+
+    #[test]
+    fn pauses_are_found_again_after_the_room_grows_louder() {
+        // The same recording with a hiss under it four times as loud as
+        // the level the meter starts from: a fan comes on. Within three
+        // seconds the level has followed.
+        let mut audio = speech();
+        let quiet_part = audio.len();
+        audio.extend(speech());
+        let hiss = noise(audio.len() - quiet_part, 1100);
+        for (k, pair) in audio[quiet_part..].chunks_exact_mut(2).enumerate() {
+            let v = i16::from_le_bytes([pair[0], pair[1]])
+                .saturating_add(i16::from_le_bytes([hiss[2 * k], hiss[2 * k + 1]]));
+            pair.copy_from_slice(&v.to_le_bytes());
+        }
+        let found = long_pauses(&audio, 11.0 + 3.0);
+        assert!(found >= 2, "{found}");
+        // And the end of speech comes although the hiss goes on.
+        audio.extend(noise(32_000 * 4, 1100));
+        let mut d = SilenceDetector::new(Duration::from_secs(2));
+        assert!(fired_after(&mut d, &audio).is_some());
     }
 }
