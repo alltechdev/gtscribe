@@ -41,4 +41,6 @@ jobs:
             echo "::warning::secret DISCOURSE_GTSCRIBE_TOKEN is not set; alltechdev/discourse-gtscribe not updated"
             exit 0
           fi
-          git push --force "https://x-access-token:${TOKEN}@github.com/alltechdev/discourse-gtscribe.git" discourse-component:main
+          # Without checkout's own credential, which would win over the token.
+          git -c http.https://github.com/.extraheader= push --force \
+            "https://x-access-token:${TOKEN}@github.com/alltechdev/discourse-gtscribe.git" discourse-component:main
