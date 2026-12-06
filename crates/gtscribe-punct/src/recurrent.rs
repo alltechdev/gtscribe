@@ -50,11 +50,39 @@ fn fnv(seed: u64, s: &str) -> u64 {
 
 /// The second row of the word table for a word, in models that use two.
 pub fn second_row(word: &str, vocab_bits: u32) -> usize {
-    (fnv(3, word) & ((1 << vocab_bits) - 1)) as usize
+    (fnv(3, &spelled(word)) & ((1 << vocab_bits) - 1)) as usize
+}
+
+/// A word as the tables know it: spellings that differ only in what
+/// writers and the recognizer leave out at will are one word. Arabic alef
+/// with or without its hamza, the final "ة" and "ى" written as "ه" and
+/// "ي" (the recognizer's Egyptian spelling), and the Hindi nukta ("ज़"
+/// or "ज").
+pub fn spelled(word: &str) -> std::borrow::Cow<'_, str> {
+    let folds = |c: char| {
+        matches!(
+            c,
+            '\u{622}' | '\u{623}' | '\u{625}' | '\u{671}' | '\u{629}' | '\u{649}' | '\u{93c}'
+        )
+    };
+    if !word.contains(folds) {
+        return std::borrow::Cow::Borrowed(word);
+    }
+    word.chars()
+        .filter_map(|c| match c {
+            '\u{622}' | '\u{623}' | '\u{625}' | '\u{671}' => Some('\u{627}'),
+            '\u{629}' => Some('\u{647}'),
+            '\u{649}' => Some('\u{64a}'),
+            '\u{93c}' => None,
+            other => Some(other),
+        })
+        .collect::<String>()
+        .into()
 }
 
 /// Rows of the word and suffix tables for a word.
 pub fn ids(word: &str, vocab_bits: u32, suffix_bits: u32) -> (usize, usize) {
+    let word = &*spelled(word);
     let suffix = match word.char_indices().rev().nth(2) {
         Some((at, _)) => &word[at..],
         None => word,
@@ -479,6 +507,29 @@ impl Recurrent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spellings_the_recognizer_and_writers_mix_are_one_word() {
+        for (a, b) in [
+            ("\u{623}\u{631}\u{636}", "\u{627}\u{631}\u{636}"),
+            (
+                "\u{643}\u{628}\u{64a}\u{631}\u{629}",
+                "\u{643}\u{628}\u{64a}\u{631}\u{647}",
+            ),
+            ("\u{639}\u{644}\u{649}", "\u{639}\u{644}\u{64a}"),
+            (
+                "\u{91c}\u{93c}\u{94d}\u{92f}\u{93e}\u{926}\u{93e}",
+                "\u{91c}\u{94d}\u{92f}\u{93e}\u{926}\u{93e}",
+            ),
+        ] {
+            assert_ne!(a, b);
+            assert_eq!(ids(a, 14, 10), ids(b, 14, 10), "{a} {b}");
+            assert_eq!(second_row(a, 14), second_row(b, 14));
+        }
+        // Any other word is taken as it is.
+        assert!(matches!(spelled("straße"), std::borrow::Cow::Borrowed(_)));
+        assert_ne!(ids("resume", 14, 10), ids("résumé", 14, 10));
+    }
 
     /// A small model with arbitrary weights.
     fn sample() -> Vec<u8> {

@@ -104,6 +104,7 @@ fn draw_bins(marks: &[Mark], seed: u64, bins: &mut Vec<u8>) {
 /// Rows for a word: in the word table, in the suffix table, and the second
 /// row in the word table when there are two.
 fn ids(word: &str) -> (usize, usize, Option<usize>) {
+    let word = &*gtscribe_punct::recurrent::spelled(word);
     let suffix = match word.char_indices().rev().nth(2) {
         Some((at, _)) => &word[at..],
         None => word,
