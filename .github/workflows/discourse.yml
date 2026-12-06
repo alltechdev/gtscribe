@@ -1,0 +1,46 @@
+# The Discourse theme component in a real, current Discourse: a development
+# forum in Docker, the component installed from this checkout, and Chrome
+# dictating into the composer (both editors) through the relay, live.
+# Runs when the component, the relay or this test changes, every Monday (to
+# catch changes in Discourse itself), and from the "Run workflow" button.
+name: discourse
+on:
+  push:
+    branches: [main]
+    paths:
+      - discourse-gtscribe/**
+      - crates/gtscribe-server/**
+      - scripts/discourse-test.sh
+      - .github/workflows/discourse.yml
+  pull_request:
+    paths:
+      - discourse-gtscribe/**
+      - crates/gtscribe-server/**
+  schedule:
+    - cron: "41 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Discourse branch or tag
+        default: main
+
+jobs:
+  discourse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Room for Discourse (its image alone is 5 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the test first (while nothing else runs)
+        run: cargo test -p gtscribe-server --test discourse --no-run
+      - name: Discourse, the component, and dictation in Chrome
+        env:
+          DISCOURSE_REF: ${{ inputs.ref || 'main' }}
+        run: scripts/discourse-test.sh "$RUNNER_TEMP/discourse"
+      - name: Discourse's log, on failure
+        if: failure()
+        run: sudo tail -80 "$RUNNER_TEMP/discourse/src/tmp/gtscribe-dev.log" || true
