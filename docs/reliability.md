@@ -124,7 +124,9 @@ answers with an error is seen as before). A live session whose results
 stand still while speech goes in is still replaced after `stalled_after`.
 Checked live, one session each, no retries: 25 s and 60 s of silence
 between two readings of the test recording, all 44 words both times,
-nothing on `/down` for 26.2 s and 61.3 s. Offline: a fake service that is
+nothing on `/down` for 26.2 s and 61.3 s; and the 24 Hebrew recordings
+again, none failed, two of them through 19 and 21.6 s without a result.
+Offline: a fake service that is
 quiet for 1.2 s in the middle of a two-second paced upload, with a 0.3 s
 read timeout (and the timeout still ends a session whose upload is over).
 The body reader could not be read again after a timeout that fell
