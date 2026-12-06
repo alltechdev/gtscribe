@@ -341,8 +341,8 @@ default now, the linear model with weights fitted for it. No model takes
 a mark back in partial results.) The finished model also writes the JFK
 sentence right from the text alone ("...can do for you. Ask what you can
 do for your country."). Every offline test of the workspace passes with
-it (`scripts/ci-local.sh` with the second snapshot, `cargo test
---workspace` with the finished one).
+it (`scripts/ci-local.sh`, all checks), and so do the relay's nine live
+tests.
 
 A second set of live clips, made while the second snapshot was built in: the 647 FLEURS
 en_us recordings (read sentences from Wikipedia, with the references'
