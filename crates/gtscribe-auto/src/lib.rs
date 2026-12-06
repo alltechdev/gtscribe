@@ -181,7 +181,7 @@ impl Language {
             // Polish, whose commas follow the grammar as German ones do;
             // and for Arabic, whose readers stop inside a sentence as
             // often (294 recordings and 24 long ones: sentence end F1
-            // 82.5 % and 77.0 %, against 78.6 % and 77.3 % with the
+            // 84.5 % and 78.7 %, against 80.3 % and 79.3 % with the
             // English weights and 89.6 % and 43.8 % with none).
             model.options.pause = gtscribe_punct::PauseWeights {
                 min: 0.15,

@@ -955,7 +955,7 @@ right; sentence end F1; comma precision / recall):
 | Ukrainian | 26.1 % | 73.2 % | 65 % / 59 % |
 | Vietnamese | 14.4 % | 63.0 % | 66 % / 6 % |
 | Korean | 23.4 % | 72.8 % | 70 % / 11 % |
-| Hindi | 32.7 % | 81.0 % | 72 % / 15 % |
+| Hindi | 34.6 % | 83.7 % | 77 % / 17 % |
 | Hebrew | 22.6 % | 72.1 % | 68 % / 10 % |
 | Arabic | 19.9 % | 66.7 % | 67 % / 11 % |
 
@@ -999,12 +999,12 @@ fed a word at a time with the pauses):
 | Vietnamese, 57 long | | 71.5 % | 77 % / 8 % | 33.2 %, 59 % / 8 % |
 | Korean, 226 recordings | 45.1 % | 87.1 % | 43 % / 4 % | 46.9 %, 89.4 %, 20 % / 1 % |
 | Korean, 37 long | | 89.7 % | 31 % / 4 % | 91.5 %, 36 % / 4 % |
-| Hindi, 236 recordings | 36.0 % | 91.0 % | 79 % / 9 % | 38.1 %, 91.7 %, 83 % / 11 % |
-| Hindi, 21 long | | 82.3 % | 77 % / 18 % | 74.1 %, 66 % / 19 % |
+| Hindi, 236 recordings | 37.3 % | 91.1 % | 76 % / 12 % | 38.6 %, 91.7 %, 87 % / 13 % |
+| Hindi, 21 long | | 80.2 % | 77 % / 18 % | 73.1 %, 77 % / 18 % |
 | Hebrew, 326 recordings | 32.2 % | 88.5 % | 54 % / 10 % | |
 | Hebrew, 24 long | | 77.6 % | 40 % / 11 % | |
-| Arabic, 294 recordings | 35.7 % | 82.5 % | 71 % / 13 % | 38.8 %, 89.6 %, 86 % / 8 % |
-| Arabic, 24 long | | 77.0 % | 54 % / 13 % | 43.8 %, 54 % / 7 % |
+| Arabic, 294 recordings | 36.1 % | 84.5 % | 68 % / 10 % | 38.8 %, 89.6 %, 86 % / 8 % |
+| Arabic, 24 long | | 78.7 % | 53 % / 10 % | 43.8 %, 54 % / 7 % |
 
 **Capitals.** The recognizer writes a capital inside a sentence now and
 then in these languages too ("po czym Rzucając się"): on 1.3 to 1.7 % of
@@ -1081,7 +1081,7 @@ text was scarce for the three in C4's held-out part, so eight files of
 its training part were added. Hindi sentences end with the verb, as
 Turkish and Korean ones do, and get the German weights. Arabic gets the
 Dutch ones: its readers stop inside sentences, so the English weights
-cost eleven points on single recordings, and without pauses the words
+cost four points on single recordings, and without pauses the words
 find fewer than a third of the sentence ends of a long dictation. Hebrew finds
 nine in ten sentence ends of single recordings and next to no commas.
 Its long recordings say little: the Hebrew recognizer leaves out half

@@ -463,11 +463,15 @@ reference transcripts, with every transcript retained as evidence.
       belong to their word, and `Language` writes the script's marks as
       the last output step (not in numbers or web addresses). Tests:
       offline and live punctuator with `hi_IN` and `ar-EG`
-- [x] Hindi (`-hi`; 240,000 sentences of text; held-out exactly right
-      32.7 %, sentence end F1 81.0 %, comma 72 % / 15 %). FLEURS dev live
-      (236 recordings, 21 long): exactly right 36.0 %, sentence end F1
-      91.0 % (91.7 % from the words alone), long 82.3 % (74.1 %); few
-      commas (79 % / 9 %); the German pause weights. Live through the
+- [x] Hindi (`-hi`; 1.4 million sentences of text, most of them from
+      eight files of C4's training part; held-out exactly right 34.6 %,
+      sentence end F1 83.7 %, comma 77 % / 17 %). FLEURS dev live (236
+      recordings, 21 long): exactly right 37.3 %, sentence end F1 91.1 %
+      (91.7 % from the words alone), long 80.2 % (73.1 %); few commas
+      (76 % / 12 %); the German pause weights. With the first model,
+      trained on 240,000 sentences: 90.3 % and 78.3 % (figures first
+      given here, 91.0 % and 82.3 %, came from evaluation files with the
+      pauses placed 0.4 s late, rebuilt since). Live through the
       CLI: a long recording of six sentences came out with five dandas
 - [x] Hebrew (`-he`; 1.4 million sentences, most of them from eight
       files of C4's training part; points taken out; a word table four
@@ -485,9 +489,12 @@ reference transcripts, with every transcript retained as evidence.
       recognizer's Egyptian spelling ("الساعه الان" for "الساعة الآن") is
       the same word to the model (`recurrent::spelled`; the Hindi nukta
       likewise). FLEURS dev live (294 recordings, 24 long): sentence end
-      F1 82.5 % and 77.0 % with the Dutch pause weights (89.6 % and
+      F1 84.5 % and 78.7 % with the Dutch pause weights (89.6 % and
       43.8 % from the words alone: its readers stop inside sentences,
-      and the words say little in a long dictation), commas 71 % / 13 %.
+      and the words say little in a long dictation; 80.3 % and 79.3 %
+      with the English ones), commas 68 % / 10 %. (First given as 82.5 %
+      and 77.0 %, from evaluation files with the pauses placed 0.4 s
+      late.)
       Live through the CLI: a long recording of six sentences, every
       sentence end found and one too many, the comma written "،"
 - [x] Arabic, Hindi and Hebrew through the relay, live: `POST
