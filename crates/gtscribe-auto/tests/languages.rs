@@ -72,3 +72,29 @@ fn french() {
         "Est-ce que tu viens ce soir? Oui, je viens après le travail.",
     );
 }
+
+#[test]
+fn italian() {
+    both_ways(
+        "punct-it.bin",
+        "it_IT",
+        "dove si trova la stazione non lo so credo che sia vicino al centro",
+        "Dove si trova la stazione? Non lo so. Credo che sia vicino al centro.",
+    );
+}
+
+#[test]
+fn portuguese() {
+    both_ways(
+        "punct-pt.bin",
+        "pt_BR",
+        "você pode me ajudar com isso obrigado eu volto amanhã de manhã",
+        "Você pode me ajudar com isso? Obrigado. Eu volto amanhã de manhã.",
+    );
+    both_ways(
+        "punct-pt.bin",
+        "pt_BR",
+        "a reunião foi boa e todos concordaram com o orçamento o próximo passo é contratar dois engenheiros",
+        "A reunião foi boa e todos concordaram com o orçamento. O próximo passo é contratar dois engenheiros.",
+    );
+}

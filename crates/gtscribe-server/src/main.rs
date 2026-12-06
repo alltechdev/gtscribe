@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-sessions N]
-                       [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--punctuation-model LANG=FILE]... [--grammar] [--auto-stop S] [--locale L] [--profile FILE]
+                       [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--punctuation-model LANG=FILE]... [--grammar] [--auto-stop S] [--steady-level] [--locale L] [--profile FILE]
                        [--max-upload-mb N]
 
   --listen ADDR        address to bind (default 127.0.0.1:8787)
@@ -25,9 +25,13 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
   --grammar            also fix certain grammar slips in the final result
   --auto-stop S        finish a session by itself after S seconds of quiet
                        following speech
+  --steady-level       raise speech that falls far below the loudest so far
+                       before it is sent on (a second speaker further from
+                       the microphone is otherwise mostly left out). Not for
+                       noisy places: it raises background talk too
   --locale L           recognition language (default en_US); a client can ask
                        for another one per session with /ws?locale=es_ES.
-                       Punctuation and grammar apply to English only
+                       Grammar fixes apply to English only
   --profile FILE       request profile, as for `gtscribe --profile`: what is
                        sent to the service, with fallbacks after --- lines
                        (see docs/api-drift.md)
@@ -69,6 +73,10 @@ fn main() -> ExitCode {
                 .map(|n| config.max_upload_bytes = n.saturating_mul(1 << 20)),
             "--format" => {
                 config.format = true;
+                Ok(())
+            }
+            "--steady-level" => {
+                config.upstream.steady_level = true;
                 Ok(())
             }
             "--auto-stop" => args

@@ -337,7 +337,10 @@ pub struct Options {
     /// ([`crate::Leveler`]). The service follows the loudest speech of a
     /// session and leaves out most of what is said 12 dB or more below
     /// it, as when the speaker leans back from the microphone
-    /// (docs/reliability.md has the measurements). Default: off.
+    /// (docs/reliability.md has the measurements). It also raises what
+    /// the service would rightly leave out: other people talking in the
+    /// background while the speaker is silent. So it is off unless asked
+    /// for, here or by the profile's `steady_level`.
     pub steady_level: bool,
     /// When set, the raw exchange is recorded here (see [`Capture`]).
     pub capture: Option<std::sync::Arc<std::sync::Mutex<Capture>>>,
@@ -376,6 +379,17 @@ impl Default for Options {
             fallback_profiles: Vec::new(),
             endpoint: Endpoint::default(),
         }
+    }
+}
+
+impl Options {
+    /// The leveller for a session, if the profile or the option asks for
+    /// one ([`Options::steady_level`]).
+    fn leveler(&self) -> Option<crate::Leveler> {
+        self.profile
+            .steady_level
+            .unwrap_or(self.steady_level)
+            .then(crate::Leveler::new)
     }
 }
 
@@ -1137,7 +1151,7 @@ pub fn recognize<R: Read>(
     on_partial: impl FnMut(&str) + Send,
 ) -> Result<Transcript> {
     run(
-        &mut ReaderSource(source, options.steady_level.then(crate::Leveler::new)),
+        &mut ReaderSource(source, options.leveler()),
         paced,
         options,
         Box::new(on_partial),
@@ -1307,7 +1321,7 @@ impl StreamingSession {
             deadline,
             silence: None,
             speech_ended: false,
-            leveler: options.steady_level.then(crate::Leveler::new),
+            leveler: options.leveler(),
             options,
             shared,
             part_started: Instant::now(),

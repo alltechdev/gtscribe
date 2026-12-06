@@ -51,6 +51,11 @@ usage:
       --no-continue  live input: do not go on in a new session when this one
                      nears the service's five-minute limit (it then ends
                      with an error there)
+      --steady-level raise speech that falls far below the loudest so far
+                     before it is sent: the service leaves out most of what
+                     is said 20 dB below earlier speech (a second speaker
+                     further from the microphone). Not for noisy places:
+                     it raises people talking in the background too
       --stats        report peak memory and CPU time on stderr (Linux, Android)
                      and, for live input, how many upstream sessions it took
       --auto-stop S  with '-': stop by itself once speech is followed by S
@@ -303,10 +308,12 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut punctuation_model: Option<Vec<u8>> = None;
     let mut no_continue = false;
     let mut continue_after = None;
+    let mut steady_level = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--paced" => paced = true,
+            "--steady-level" => steady_level = true,
             "--no-partials" => partials = false,
             "--text" => {
                 text_only = true;
@@ -419,6 +426,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     if no_continue {
         options.continue_after = None;
     }
+    options.steady_level = steady_level;
     if let Some(t) = leading {
         options.leading_silence = t;
     }

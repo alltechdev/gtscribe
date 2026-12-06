@@ -75,6 +75,10 @@ pub struct Profile {
     /// Seconds of silence sent after the last audio, when the profile sets
     /// it (key `trailing_silence`); otherwise the session option decides.
     pub trailing_silence: Option<std::time::Duration>,
+    /// Whether quieter speech is raised towards the loudest before it is
+    /// sent, when the profile says (key `steady_level`, `on` or `off`);
+    /// otherwise the session option decides.
+    pub steady_level: Option<bool>,
 }
 
 impl Default for Profile {
@@ -90,6 +94,7 @@ impl Default for Profile {
             up_path: "/m/voice-search/up".into(),
             down_path: "/m/voice-search/down".into(),
             trailing_silence: None,
+            steady_level: None,
         }
     }
 }
@@ -161,6 +166,18 @@ impl Profile {
                             number + 1
                         ))?;
                     p.trailing_silence = Some(std::time::Duration::from_secs_f32(seconds));
+                }
+                "steady_level" => {
+                    p.steady_level = Some(match value {
+                        "on" => true,
+                        "off" => false,
+                        _ => {
+                            return Err(format!(
+                                "line {}: steady_level must be on or off",
+                                number + 1
+                            ))
+                        }
+                    });
                 }
                 "settings" => {
                     p.settings = value

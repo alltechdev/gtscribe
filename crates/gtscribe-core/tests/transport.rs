@@ -473,6 +473,79 @@ fn streaming_session_conserves_pcm_across_odd_writes() {
     assert_eq!(decode_upload_pcm(&up.3), data);
 }
 
+/// Loud speech, then speech 26 dB below it: a tone stands in for both.
+fn loud_then_quiet() -> Vec<u8> {
+    let tone = |amplitude: f32, samples: usize| {
+        (0..samples).flat_map(move |i| ((amplitude * (i as f32 * 0.2).sin()) as i16).to_le_bytes())
+    };
+    tone(12000.0, 24000).chain(tone(600.0, 40000)).collect()
+}
+
+#[test]
+fn steady_level_raises_what_falls_far_below_the_loudest() {
+    let data = loud_then_quiet();
+    let levelled = gtscribe_core::Leveler::new().process(&data);
+    assert_ne!(levelled, data);
+    assert_eq!(levelled[..48000], data[..48000]);
+
+    // Off unless asked for: the audio goes out as it came.
+    let (opts, seen) = serve(Reply::ok(vec![]), Reply::ok(hello()));
+    recognize(&data[..], false, &opts, |_| {}).unwrap();
+    let up = |seen: &Arc<Mutex<Seen>>| {
+        let seen = seen.lock().unwrap();
+        decode_upload_pcm(&seen.requests.iter().find(|r| r.0 == "up").unwrap().3)
+    };
+    assert_eq!(up(&seen), data);
+
+    // One recording, by the option and by the profile.
+    let (mut opts, seen) = serve(Reply::ok(vec![]), Reply::ok(hello()));
+    opts.steady_level = true;
+    recognize(&data[..], false, &opts, |_| {}).unwrap();
+    assert_eq!(up(&seen), levelled);
+    let (mut opts, seen) = serve(Reply::ok(vec![]), Reply::ok(hello()));
+    opts.profile.steady_level = Some(true);
+    recognize(&data[..], false, &opts, |_| {}).unwrap();
+    assert_eq!(up(&seen), levelled);
+    // The profile wins over the option.
+    let (mut opts, seen) = serve(Reply::ok(vec![]), Reply::ok(hello()));
+    opts.steady_level = true;
+    opts.profile.steady_level = Some(false);
+    recognize(&data[..], false, &opts, |_| {}).unwrap();
+    assert_eq!(up(&seen), data);
+
+    // A live session, written in odd pieces that split samples.
+    let (mut opts, seen) = serve(Reply::ok(vec![]), Reply::ok(hello()));
+    opts.steady_level = true;
+    let mut s = StreamingSession::start(opts, |_| {}).unwrap();
+    for piece in data.chunks(777) {
+        s.write(piece).unwrap();
+    }
+    assert_eq!(s.finish().unwrap().text, "hello");
+    assert_eq!(up(&seen), levelled);
+
+    // The same without blocking: a piece offered again after the queue was
+    // full is levelled once.
+    let (mut opts, seen) = serve(Reply::ok(vec![]), Reply::ok(hello()));
+    opts.steady_level = true;
+    let mut s = StreamingSession::start(opts, |_| {}).unwrap();
+    let mut refused = 0;
+    for piece in data.chunks(641) {
+        while !s.try_write(piece).unwrap() {
+            refused += 1;
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    assert_eq!(s.finish().unwrap().text, "hello");
+    assert_eq!(up(&seen), levelled, "{refused} pieces were offered again");
+
+    // Half a sample at the end is still an error.
+    let (mut opts, _) = serve(Reply::ok(vec![]), Reply::ok(hello()));
+    opts.steady_level = true;
+    let mut s = StreamingSession::start(opts, |_| {}).unwrap();
+    s.write(&data[..1001]).unwrap();
+    assert!(matches!(s.finish().unwrap_err(), Error::Protocol(_)));
+}
+
 #[test]
 fn streaming_session_cancel_and_errors() {
     let (opts, _) = serve(Reply::hang(), Reply::hang());
