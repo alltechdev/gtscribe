@@ -784,6 +784,20 @@ rule for questions inside statements came in between the two runs, and so
 did the list rule for commas. The audiobook text has few questions (15 in
 the held-out half), so that number moves a lot from run to run.
 
+### Wrong commas at pauses in spontaneous speech
+
+In the earnings calls and the parliament speeches most wrong marks at a
+pause of 0.3 s or more are commas where the reference has none (941 and 696
+of them), and they follow nouns ("year", "quarter", "Europe", "country")
+rather than words that cannot end a phrase ("the", "of"), which the model
+already leaves alone: the speaker stops between the subject and its verb,
+where writing puts no comma. Letting a pause add to the comma only where
+the words alone already make one plausible (the model's own comma logit
+above a floor) is a trade-off, not a gain (6 December, shipped weights,
+comma F1 without a floor / floor −3 / floor −2): calls 34.2 / 33.8 / 32.2,
+parliament 44.7 / 45.4 / 45.5, long read dictation 46.8 / 46.7 / 46.0;
+sentence end F1 within a point. Not adopted.
+
 ### Recordings get the pauses too
 
 At first a pause was given to the words on screen at the moment it ended,
