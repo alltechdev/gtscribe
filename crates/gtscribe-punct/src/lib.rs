@@ -237,6 +237,8 @@ pub struct Options {
     /// lists, questions inside statements, no comma after words that go
     /// on). Turn off for a model of another language.
     pub english_rules: bool,
+    /// The capital of "i" at a sentence start is "İ" (Turkish).
+    pub dotted_capital: bool,
 }
 
 impl Default for Options {
@@ -246,6 +248,7 @@ impl Default for Options {
             end_bias: 0.0,
             pause: PauseWeights::default(),
             english_rules: true,
+            dotted_capital: false,
         }
     }
 }
@@ -669,6 +672,7 @@ impl Model {
                 if let Some(first) = chars.next() {
                     let mut upper = first.to_uppercase();
                     match (upper.next(), upper.next()) {
+                        _ if first == 'i' && self.options.dotted_capital => out.push('İ'),
                         (Some(u), None) => out.push(u),
                         _ => out.push(first),
                     }

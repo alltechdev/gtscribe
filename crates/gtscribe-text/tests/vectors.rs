@@ -155,3 +155,13 @@ fn another_language_keeps_its_word_i() {
         "Dobrze i wszyscy"
     );
 }
+
+#[test]
+fn turkish_capitals_are_the_same_words() {
+    use gtscribe_text::word_signature;
+    assert_eq!(
+        word_signature("İstanbul Ilık"),
+        word_signature("istanbul ılık")
+    );
+    assert_ne!(word_signature("istanbul"), word_signature("istanbol"));
+}

@@ -471,7 +471,15 @@ pub fn word_signature(text: &str) -> Vec<String> {
             }
         }
         let word: String = chars[start..i].iter().collect();
-        words.push(word.to_lowercase().replace('\u{2019}', "'"));
+        // The Turkish letters "ı" and "İ" count as "i": their capitals
+        // and small letters cross over ("ılık" is written "Ilık" at a
+        // sentence start), and a capital must not look like another word.
+        words.push(
+            word.to_lowercase()
+                .replace('\u{2019}', "'")
+                .replace('\u{307}', "")
+                .replace('ı', "i"),
+        );
     }
     words
 }

@@ -33,6 +33,8 @@ pub struct Language {
     /// A no-break space goes before a question mark (French outside
     /// Canada).
     space_before_marks: bool,
+    /// The capital of "i" is "İ" (Turkish, Azerbaijani).
+    dotted_capital: bool,
     /// Words the language all but never capitalizes inside a sentence,
     /// if the model file brought them: the recognizer's stray capitals
     /// on them are undone.
@@ -113,6 +115,7 @@ impl Language {
             english: true,
             opening_marks: false,
             space_before_marks: false,
+            dotted_capital: false,
             lower: None,
         })
     }
@@ -145,6 +148,7 @@ impl Language {
         let mut parts = locale.split(['_', '-']);
         let language = parts.next().unwrap_or("").to_lowercase();
         let region = parts.next().unwrap_or("").to_uppercase();
+        model.options.dotted_capital = language == "tr" || language == "az";
         if language == "de" || language == "ru" {
             // German commas follow the grammar, and the model finds most
             // of them in the words; pauses count for less than in English
@@ -182,6 +186,7 @@ impl Language {
             english: false,
             opening_marks: language == "es",
             space_before_marks: language == "fr" && region != "CA",
+            dotted_capital: language == "tr" || language == "az",
             lower,
         })
     }
@@ -214,10 +219,27 @@ impl Language {
     fn sentences(&self, text: &str) -> String {
         let options = gtscribe_text::Format::default();
         if self.english {
-            gtscribe_text::format(text, options)
-        } else {
-            gtscribe_text::format_other_language(text, options)
+            return gtscribe_text::format(text, options);
         }
+        let formatted = gtscribe_text::format_other_language(text, options);
+        if !self.dotted_capital {
+            return formatted;
+        }
+        // Where an "i" was given its capital, it is the dotted one.
+        if formatted.chars().count() != text.chars().count() {
+            return formatted;
+        }
+        formatted
+            .chars()
+            .zip(text.chars())
+            .map(|(now, before)| {
+                if (now, before) == ('I', 'i') {
+                    'İ'
+                } else {
+                    now
+                }
+            })
+            .collect()
     }
 
     /// Capitals and the marks that go with the sentence marks, for text
@@ -229,7 +251,13 @@ impl Language {
             return fix_capitals(&interjection_commas(&formatted));
         }
         let formatted = match &self.lower {
-            Some(lower) => fix_capitals_by(&formatted, |w| lower.contains(w), |_| false),
+            // (With a dotted capital, a word in "I" or "İ" is left as it
+            // is: which small letter it would get is not ours to say.)
+            Some(lower) => fix_capitals_by(
+                &formatted,
+                |w| lower.contains(w) && !(self.dotted_capital && w.starts_with('i')),
+                |_| false,
+            ),
             None => formatted,
         };
         if self.opening_marks {
@@ -1342,6 +1370,20 @@ mod tests {
         let (end, comma) = german.model.options.pause.logits(0.6);
         let (other_end, other_comma) = other.model.options.pause.logits(0.6);
         assert!(comma < other_comma && end < other_end);
+    }
+
+    #[test]
+    fn turkish_sentences_start_with_a_dotted_capital() {
+        // (The English model stands in for a Turkish one.)
+        let bytes = include_bytes!("../../gtscribe-punct/model/en.bin");
+        let turkish = super::Language::from_model(bytes, "tr_TR").unwrap();
+        assert_eq!(
+            turkish.sentences("istanbul güzel. ılık bir gün"),
+            "İstanbul güzel. Ilık bir gün"
+        );
+        let other = super::Language::from_model(bytes, "pl_PL").unwrap();
+        assert_eq!(other.sentences("i tak. i nie"), "I tak. I nie");
+        assert!(super::auto_format_in("istanbul is far", &[], &turkish).starts_with("İstanbul"));
     }
 
     #[test]
