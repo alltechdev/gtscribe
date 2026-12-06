@@ -1282,14 +1282,15 @@ back whatever is held; what changes is how many of the marks shown differ
 in the final text and how many of the final marks were on screen before the
 end.
 
-| Held words | Shown marks the final text differs from | Final marks shown before the end |
+| Held words | Shown marks the final text differs from: one utterance / four in a row / punctuation cases | Final marks shown before the end: the same |
 |---|---|---|
-| 1 | 25.7 % | 53.4 % |
-| 2 | 17.8 % | 59.8 % |
-| 3 | 14.1 % | 67.4 % |
-| 4 | 11.1 % | 73.1 % |
+| 1 | 25.7 % / 16.6 % / 14.3 % | 53.4 % / 58.4 % / 57.1 % |
+| 2 | 17.8 % / 12.5 % / 9.1 % | 59.8 % / 65.4 % / 79.4 % |
+| 3 | 14.1 % / 12.2 % / 5.2 % | 67.4 % / 73.7 % / 87.3 % |
+| 4 | 11.1 % / 11.4 % / 3.8 % | 73.1 % / 80.1 % / 81.0 % |
 
-Two halves the wait for a mark at a cost of 6.7 points; the final text is
+Two halves the wait for a mark at a cost of 6.7 points on single
+utterances and 1.1 on four in a row; the final text is
 the same whichever is held. On the JFK recording, all four settings show no
 mark the final text differs from, except four (one of two).
 
