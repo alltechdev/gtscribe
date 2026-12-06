@@ -14,6 +14,7 @@
 #   scripts/prepare-text-other-language.sh uk ukr sentence-collector.txt work corpus-ml 2
 #   scripts/prepare-text-other-language.sh hi hin sentence-collector.txt work corpus-ml 2
 #   scripts/prepare-text-other-language.sh ar ara sentence-collector.txt work corpus-ml 4
+#   scripts/prepare-text-other-language.sh he heb sentence-collector.txt work corpus-ml 1
 #
 # The Common Voice file is one of those under server/data/<language>/ in
 # its repository; C4 has its held-out web text of a language in 16 files
@@ -40,14 +41,17 @@ dl "https://downloads.tatoeba.org/exports/per_language/$tatoeba/${tatoeba}_sente
 bzcat "$work/$tatoeba.tsv.bz2" | cut -f3 | "$prepare" > "$out/$lang-tatoeba.all.txt"
 dl "https://raw.githubusercontent.com/common-voice/common-voice/main/server/data/$lang/$cv" "cv-$lang.txt"
 "$prepare" < "$work/cv-$lang.txt" > "$out/$lang-wiki.all.txt"
+# (C4 files Hebrew under its old code.)
+c4=$lang; [ "$lang" = he ] && c4=iw
 for k in 0 1 2; do
   [ "$k" -lt "${6:-16}" ] || break
-  dl "https://huggingface.co/datasets/allenai/c4/resolve/main/multilingual/c4-$lang-validation.tfrecord-0000$k-of-$shards.json.gz" "c4-$lang-$k.json.gz"
+  dl "https://huggingface.co/datasets/allenai/c4/resolve/main/multilingual/c4-$c4-validation.tfrecord-0000$k-of-$shards.json.gz" "c4-$lang-$k.json.gz"
 done
-# (The Hindi and Arabic web text has pages in other scripts among it.)
+# (The Hindi, Arabic and Hebrew web text has pages in other scripts among it.)
 case $lang in
   hi) own() { LC_ALL=C.UTF-8 grep -aP '\p{Devanagari}' | LC_ALL=C.UTF-8 grep -avP '[\p{Hangul}\p{Han}\p{Cyrillic}\p{Arabic}]'; } ;;
   ar) own() { LC_ALL=C.UTF-8 grep -aP '\p{Arabic}' | LC_ALL=C.UTF-8 grep -avP '[\p{Hangul}\p{Han}\p{Cyrillic}\p{Devanagari}]'; } ;;
+  he) own() { LC_ALL=C.UTF-8 grep -aP '\p{Hebrew}' | LC_ALL=C.UTF-8 grep -avP '[\p{Hangul}\p{Han}\p{Cyrillic}\p{Arabic}]'; } ;;
   *) own() { cat; } ;;
 esac
 zcat "$work"/c4-"$lang"-[012].json.gz | jq -r '.text' | own | "$prepare" > "$out/$lang-c4.all.txt"

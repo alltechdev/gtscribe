@@ -33,9 +33,9 @@ fn ok_chars(s: &str) -> bool {
     })
 }
 
-/// A letter of the Indic scripts or of Arabic.
+/// A letter of Hebrew, of Arabic or of the Indic scripts.
 fn without_capitals(c: char) -> bool {
-    c.is_alphabetic() && matches!(c, '\u{600}'..='\u{6ff}' | '\u{900}'..='\u{dff}')
+    c.is_alphabetic() && matches!(c, '\u{5d0}'..='\u{6ff}' | '\u{900}'..='\u{dff}')
 }
 
 /// Sentence ends inside a paragraph: after . ? ! (and closing quotes), when
@@ -51,8 +51,8 @@ fn split_sentences(p: &str) -> Vec<String> {
         let next_starts = words
             .get(k + 1)
             .and_then(|n| n.trim_start_matches(['"', '\'']).chars().next())
-            // (Hindi and Arabic have no capitals: any of their letters
-            // starts a sentence.)
+            // (Hindi, Arabic and Hebrew have no capitals: any of their
+            // letters starts a sentence.)
             .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit() || without_capitals(c));
         if ends && next_starts {
             out.push(cur.join(" "));
@@ -122,9 +122,17 @@ fn main() {
                 ['\u{200c}', '\u{200d}', '\u{200e}', '\u{200f}', '\u{640}'],
                 "",
             )
-            // (nor do the vowel marks of Arabic, which the recognizer
-            // hardly ever writes)
-            .replace(|c| matches!(c, '\u{64b}'..='\u{65f}' | '\u{670}'), "")
+            // (nor do the vowel marks of Arabic and the points of
+            // Hebrew, which the recognizer hardly ever writes)
+            .replace(
+                |c| matches!(c, '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{591}'..='\u{5bd}' | '\u{5bf}'..='\u{5c7}'),
+                "",
+            )
+            // Hebrew: the maqaf is a hyphen, geresh and gershayim are
+            // written as the plain quotes.
+            .replace('\u{5be}', "-")
+            .replace('\u{5f3}', "'")
+            .replace('\u{5f4}', "\"")
             .replace(['\u{ab}', '\u{bb}'], "\"")
             .replace(" ?", "?")
             .replace(" !", "!")
