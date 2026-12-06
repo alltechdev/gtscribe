@@ -56,6 +56,11 @@ pub struct Config {
     pub auto_stop_seconds: f64,
     /// Largest recording accepted by `POST /transcribe`, in bytes.
     pub max_upload_bytes: u64,
+    /// Punctuation for other languages than English, by language ("es",
+    /// "de": the locale up to its first `_`), used with `punctuate` when a
+    /// client asks for a locale of that language. Without one, another
+    /// language gets its sentence starts capitalized and nothing more.
+    pub languages: std::collections::HashMap<String, Arc<gtscribe_auto::Language>>,
     /// Settings for the upstream recognition session.
     pub upstream: Options,
 }
@@ -72,6 +77,7 @@ impl Default for Config {
             grammar: false,
             auto_stop_seconds: 0.0,
             max_upload_bytes: 64 << 20,
+            languages: std::collections::HashMap::new(),
             upstream: Options::default(),
         }
     }
@@ -328,11 +334,26 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         .locale
         .to_ascii_lowercase()
         .starts_with("en");
-    let (punctuate, grammar) = (config.punctuate && english, config.grammar && english);
-    let format = config.format || ((config.punctuate || config.grammar) && !english);
+    // Another language is punctuated if a model for it was given.
+    let language = (!english)
+        .then(|| {
+            let spoken = upstream.profile.locale.to_ascii_lowercase();
+            let spoken = spoken.split(['_', '-']).next().unwrap_or("");
+            config.languages.get(spoken).cloned()
+        })
+        .flatten();
+    let (punctuate, grammar) = (
+        config.punctuate && (english || language.is_some()),
+        config.grammar && english,
+    );
+    let format = config.format || ((config.punctuate || config.grammar) && !punctuate);
+    let punctuator = || match &language {
+        Some(language) => gtscribe_auto::LivePunctuator::new().in_language(language.clone()),
+        None => gtscribe_auto::LivePunctuator::new(),
+    };
     // The last partial as shown to the client, for the error record.
     let shown = Arc::new(Mutex::new(None::<String>));
-    let live = Arc::new(Mutex::new(gtscribe_auto::LivePunctuator::new()));
+    let live = Arc::new(Mutex::new(punctuator()));
     // How many words at the start of each partial the service marks as
     // settled; the rest may still change. Formatting keeps the words, so
     // the count holds for `text` as well as `raw_text`.
@@ -592,8 +613,23 @@ fn transcribe_post(
         .locale
         .to_ascii_lowercase()
         .starts_with("en");
-    let (punctuate, grammar) = (config.punctuate && english, config.grammar && english);
-    let format = config.format || ((config.punctuate || config.grammar) && !english);
+    // Another language is punctuated if a model for it was given.
+    let language = (!english)
+        .then(|| {
+            let spoken = upstream.profile.locale.to_ascii_lowercase();
+            let spoken = spoken.split(['_', '-']).next().unwrap_or("");
+            config.languages.get(spoken).cloned()
+        })
+        .flatten();
+    let (punctuate, grammar) = (
+        config.punctuate && (english || language.is_some()),
+        config.grammar && english,
+    );
+    let format = config.format || ((config.punctuate || config.grammar) && !punctuate);
+    let punctuator = || match &language {
+        Some(language) => gtscribe_auto::LivePunctuator::new().in_language(language.clone()),
+        None => gtscribe_auto::LivePunctuator::new(),
+    };
     // The recording is read from the socket as it is sent on.
     let received = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let cut_short = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -605,7 +641,7 @@ fn transcribe_post(
     };
     // Pauses in the recording, matched to the words by their place in
     // the audio, as for a live session.
-    let live = Arc::new(Mutex::new(gtscribe_auto::LivePunctuator::new()));
+    let live = Arc::new(Mutex::new(punctuator()));
     let reach = Arc::new(std::sync::atomic::AtomicU64::new(0));
     upstream.audio_micros = Some(reach.clone());
     let audio = Paused {

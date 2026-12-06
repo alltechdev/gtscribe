@@ -772,6 +772,32 @@ fn locale_per_session_and_text_options_for_english_only() {
         last,
         "{\"type\":\"final\",\"raw_text\":\"hello there\",\"text\":\"Hello there.\"}"
     );
+    // With a model for its language, a Spanish session is punctuated too,
+    // with opening question marks and without the English steps. (The
+    // English model stands in for a Spanish one here.)
+    let spanish = gtscribe_auto::Language::from_model(
+        include_bytes!("../../gtscribe-punct/model/en.bin"),
+        "es",
+    )
+    .unwrap();
+    let port = start(Config {
+        upstream: scripted_upstream(final_event("what time is it"), true),
+        punctuate: true,
+        grammar: true,
+        languages: [("es".to_owned(), std::sync::Arc::new(spanish))].into(),
+        ..Config::default()
+    });
+    let mut c = upgrade_with(port, "?locale=es_ES").unwrap();
+    ws::write_frame(&mut c, 0x2, &[0u8; 3200], true).unwrap();
+    ws::write_text(&mut c, "finish", true).unwrap();
+    let mut last = String::new();
+    while let ws::Message::Text(t) = ws::read_message(&mut c, false).unwrap() {
+        last = t;
+    }
+    assert_eq!(
+        last,
+        "{\"type\":\"final\",\"raw_text\":\"what time is it\",\"text\":\"\u{bf}What time is it?\"}"
+    );
     // A locale that could not be one is refused before any session starts.
     for bad in [
         "?locale=../../etc",

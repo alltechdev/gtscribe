@@ -1,6 +1,6 @@
 //! Measure pauses in live speech as a punctuation signal.
 //!
-//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below] [--model FILE]
+//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below] [--model FILE] [--other-language]
 //!
 //! Each line: id, the recognizer's words, the silence in seconds after each
 //! word, and the reference mark after each word (`_` none, `,` `.` `?`),
@@ -70,6 +70,14 @@ fn objective(s: &Stats) -> f64 {
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `--other-language`: without the rules written for English.
+    let other_language = match args.iter().position(|a| a == "--other-language") {
+        Some(i) => {
+            args.remove(i);
+            true
+        }
+        None => false,
+    };
     // `--model FILE` scores another model than the built-in one.
     let other = args.iter().position(|a| a == "--model").map(|i| {
         let path = args.remove(i + 1);
@@ -82,6 +90,7 @@ fn main() {
     let fit: Vec<&Clip> = clips.iter().step_by(2).collect();
     let test: Vec<&Clip> = clips.iter().skip(1).step_by(2).collect();
     let mut model = other.unwrap_or_else(english);
+    model.options.english_rules = !other_language;
     println!(
         "{} clips, {} words",
         clips.len(),

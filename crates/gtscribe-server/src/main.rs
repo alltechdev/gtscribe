@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-sessions N]
-                       [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--grammar] [--auto-stop S] [--locale L] [--profile FILE]
+                       [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--punctuation-model LANG=FILE]... [--grammar] [--auto-stop S] [--locale L] [--profile FILE]
                        [--max-upload-mb N]
 
   --listen ADDR        address to bind (default 127.0.0.1:8787)
@@ -18,6 +18,10 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
   --format             capitalize sentences in results
   --punctuate          also add punctuation: in full to the final result, and
                        to partials once settled (never taken back)
+  --punctuation-model LANG=FILE
+                       with --punctuate: punctuate that language too when a
+                       client asks for it (es=models/punct-es.bin; may be
+                       given several times). Other languages get capitals only
   --grammar            also fix certain grammar slips in the final result
   --auto-stop S        finish a session by itself after S seconds of quiet
                        following speech
@@ -112,6 +116,26 @@ fn main() -> ExitCode {
             "--grammar" => {
                 config.grammar = true;
                 Ok(())
+            }
+            "--punctuation-model" => {
+                let value = args.next().unwrap_or_default();
+                match value.split_once('=') {
+                    Some((language, path)) => std::fs::read(path)
+                        .map_err(|e| format!("{path}: {e}"))
+                        .and_then(|bytes| {
+                            gtscribe_auto::Language::from_model(&bytes, language)
+                                .map_err(|e| format!("{path}: {e}"))
+                        })
+                        .map(|model| {
+                            config
+                                .languages
+                                .insert(language.to_ascii_lowercase(), std::sync::Arc::new(model));
+                        }),
+                    None => Err(
+                        "--punctuation-model needs LANGUAGE=FILE, such as es=models/punct-es.bin"
+                            .to_owned(),
+                    ),
+                }
             }
             "-h" | "--help" => {
                 print!("{USAGE}");
