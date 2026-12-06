@@ -236,7 +236,7 @@ delivered to the app.
 | [x] | Paced upload resumes pacing after the replayed part | E `paced_retry_resumes_pacing_after_the_replayed_audio` |
 | [x] | Live: failure rate on fast clips, retry off vs on | Earlier runs with retry off: 24 of 366 sessions dropped (6.6 %). Full pass on 5 December, the same 300 clips eight at a time: off 11 of 300 dropped (all within 0.3 s, `/up` closed before any response), on 0 of 300 (7 completed at the second attempt) |
 | [x] | Live: do paced (real-time) sessions ever see this drop? | Not in 300 real-time sessions with retries off, eight at a time (`bench --paced --retries 0`): 0 dropped, 0 empty |
-| [ ] | Is the drop caused by the dev machine's outbound proxy or by Google? Compare on a direct connection (CI runner) | |
+| [x] | Is the drop caused by the dev machine's outbound proxy or by Google? Compare on a direct connection (CI runner) | The proxy. On a GitHub runner's direct connection (`drops.yml`, run 47711650043) the same 300 fast clips eight at a time: retries off 0 of 300 dropped, on 0 of 300 (none needed a retry), off again 0 of 300; first partial median 0.18 s, 90th percentile 0.23 to 0.24 s. Through the development machine's proxy: 11 of 300 with retries off. The retry stays: proxies are common on the machines this runs on |
 
 ### Real-time sessions that are lost
 
@@ -1322,7 +1322,10 @@ so the web path is a relay built from the same core.
       relay and every Monday (`discourse.yml`, `scripts/discourse-test.sh`);
       the startup-drop measurement on a direct connection (`drops.yml`).
       The ARM, canary and long-session runs that the billing cap had
-      stopped were started again. Results below as they come in
+      stopped were started again. First results: Discourse on the runner
+      (2026.12.0-latest, run 47712122109) both editors pass, 20 and 19
+      live updates in the composer, posted text exact; ARM, canary and
+      drops pass
 
 - [x] `scripts/ci-local.sh`: offline part passes (tests, release build, CLI,
       header as C99 and C++, C test builds shared + static)

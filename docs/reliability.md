@@ -27,6 +27,14 @@ once. (All four runs: `evidence/librispeech-lost-sessions.jsonl`; the
 word error rate was 5.66 % at full speed and at recording speed alike,
 with the same 276 substitutions, 31 deletions and 17 insertions.)
 
+**Cause: the development machine's proxy, not Google.** The same 300
+clips, eight at a time at full speed, from a GitHub runner with a direct
+connection (`.github/workflows/drops.yml`, run 47711650043): retries off,
+0 of 300 lost; retries on, 0 of 300 lost and none retried; retries off
+again, 0 of 300 lost. The first partial came after 0.18 s (median; 90th
+percentile 0.23 to 0.24 s). The retry stays on by default: proxies of this
+kind sit in front of many machines this runs on.
+
 ## No connection at all
 
 A name lookup that fails, a refused connection, an unreachable network or
