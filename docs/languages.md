@@ -163,9 +163,10 @@ top of the first table about as well as English.
   for English.
 - Automatic punctuation is built in for English and comes as a model
   file for Spanish, German, French, Italian, Portuguese, Dutch, Polish,
-  Russian, Indonesian, Turkish, Ukrainian, Vietnamese and Korean
+  Russian, Indonesian, Turkish, Ukrainian, Vietnamese, Korean, Hindi and
+  Hebrew
   (`models/punct-es.bin`, `-de`, `-fr`, `-it`, `-pt`, `-nl`, `-pl`, `-ru`,
-  `-id`, `-tr`, `-uk`, `-vi`, `-ko`): `--punctuation-model` in the CLI and
+  `-id`, `-tr`, `-uk`, `-vi`, `-ko`, `-hi`, `-he`): `--punctuation-model` in the CLI and
   on the relay, `Language::from_model` in Rust, `gts_live_new_with_model`
   in C, `new LivePunctuation(model, locale)` in Java and .NET. Spanish questions
   get their opening mark, French ones outside Canada the no-break space

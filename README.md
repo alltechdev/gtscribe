@@ -176,9 +176,9 @@ has `confidence`. C, Java and .NET return the same as one JSON object:
 
 Punctuation is built in for English and comes as a model file for
 Spanish, German, French, Italian, Portuguese, Dutch, Polish, Russian,
-Indonesian, Turkish, Ukrainian, Vietnamese and Korean
+Indonesian, Turkish, Ukrainian, Vietnamese, Korean, Hindi and Hebrew
 (`models/punct-es.bin`, `-de`, `-fr`, `-it`, `-pt`, `-nl`, `-pl`, `-ru`,
-`-id`, `-tr`, `-uk`, `-vi`, `-ko`, 0.6 to 1.3 MB each;
+`-id`, `-tr`, `-uk`, `-vi`, `-ko`, `-hi`, `-he`, 0.6 to 1.3 MB each;
 see below); grammar fixes are English only. Format mode 2
 (punctuation) or 3 (and grammar) in C and Java, `--text-mode auto
 [--grammar]` in the CLI, `--punctuate [--grammar]` on the relay. Partial results get punctuation that
@@ -205,7 +205,8 @@ space before the "?". On every FLEURS dev recording of each language
 recognized live, sentence end F1 is 90.6 % (Spanish), 93.5 % (German),
 87.1 % (French), 85.7 % (Italian), 91.8 % (Portuguese), 86.5 % (Dutch),
 91.1 % (Polish), 88.7 % (Russian), 82.6 % (Indonesian), 88.9 %
-(Turkish), 91.7 % (Ukrainian), 84.1 % (Vietnamese) and 87.1 % (Korean),
+(Turkish), 91.7 % (Ukrainian), 84.1 % (Vietnamese), 87.1 % (Korean),
+91.0 % (Hindi, written with its danda: "।") and 89.7 % (Hebrew),
 and 72 to
 90 % in long dictations of six recordings in a row. The files also undo
 the capitals the recognizer puts inside sentences ("po czym Rzucając"):

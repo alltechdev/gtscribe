@@ -908,11 +908,11 @@ May" came out as "in may"). The library grew by 0.09 MB.
 ## Other languages
 
 The trainer never looked at English in particular, so another language
-is its text and a training run. Thirteen are in `models/` (0.61 MB each,
+is its text and a training run. Fifteen are in `models/` (0.61 MB each,
 the size and shape of the English one, and 0.2 to 0.7 MB of words for
 capitals, below): Spanish, German, French,
 Italian, Portuguese, Dutch, Polish, Russian, Indonesian, Turkish,
-Ukrainian, Vietnamese and Korean.
+Ukrainian, Vietnamese, Korean, Hindi and Hebrew.
 `scripts/prepare-text-other-language.sh` fetches and cleans the text
 (Tatoeba sentences, the Wikipedia sentences collected for Common Voice,
 and web pages from C4; inverted marks, guillemets and the French space
@@ -945,6 +945,8 @@ right; sentence end F1; comma precision / recall):
 | Ukrainian | 26.1 % | 73.2 % | 65 % / 59 % |
 | Vietnamese | 14.4 % | 63.0 % | 66 % / 6 % |
 | Korean | 23.4 % | 72.8 % | 70 % / 11 % |
+| Hindi | 32.7 % | 81.0 % | 72 % / 15 % |
+| Hebrew | 21.4 % | 69.6 % | 69 % / 8 % |
 
 German commas follow the grammar, and the model finds two thirds of
 them from the words; Spanish and French commas are more a matter of
@@ -986,6 +988,10 @@ fed a word at a time with the pauses):
 | Vietnamese, 57 long | | 71.5 % | 77 % / 8 % | 33.2 %, 59 % / 8 % |
 | Korean, 226 recordings | 45.1 % | 87.1 % | 43 % / 4 % | 46.9 %, 89.4 %, 20 % / 1 % |
 | Korean, 37 long | | 89.7 % | 31 % / 4 % | 91.5 %, 36 % / 4 % |
+| Hindi, 236 recordings | 36.0 % | 91.0 % | 79 % / 9 % | 38.1 %, 91.7 %, 83 % / 11 % |
+| Hindi, 21 long | | 82.3 % | 77 % / 18 % | 74.1 %, 66 % / 19 % |
+| Hebrew, 326 recordings | 33.1 % | 89.7 % | 47 % / 5 % | 33.4 %, 89.8 %, 80 % / 3 % |
+| Hebrew, 24 long | | 70.1 % | 25 % / 8 % | 45.4 %, 57 % / 4 % |
 
 **Capitals.** The recognizer writes a capital inside a sentence now and
 then in these languages too ("po czym Rzucając się"): on 1.3 to 1.7 % of
@@ -1048,7 +1054,25 @@ ten sentence ends even in long dictations, pauses add nothing, and there
 are next to no commas (its file has no words for capitals; the script
 has none). A Swahili model was trained too and is not in `models/`:
 with 25,000 sentences of text its sentence end F1 in long dictations is
-58 % (54 % precision). In the other eleven languages the long
+58 % (54 % precision).
+
+Hindi, Arabic and Hebrew write with marks or letters of their own, which
+the preparation and the output take care of: the Hindi danda and the
+Arabic comma, semicolon and question mark are read as the plain marks,
+and written again as the last step ("आप कहाँ रहते हैं? मैं दिल्ली में
+रहता हूँ।"); vowel signs of the Indic scripts count as part of the word,
+Arabic vowel marks and Hebrew points are taken out; and spellings that
+writers and the recognizer mix are one word to the model (Arabic alef
+with or without hamza, "ة" and "ه", "ى" and "ي", the Hindi nukta). Web
+text was scarce for the three in C4's held-out part, so eight files of
+its training part were added. Hindi sentences end with the verb, as
+Turkish and Korean ones do, and get the German weights. Hebrew finds
+nine in ten sentence ends of single recordings and next to no commas.
+Its long recordings say little: the Hebrew recognizer leaves out half
+the words when one speaker follows another (docs/languages.md), so the
+text that is punctuated there is not the text that was read.
+
+In the other eleven languages the long
 dictations gain most: a sentence end F1 of 56 to 75 % from the words
 alone (33 % in Vietnamese) becomes 72 to 77 % (Dutch, Indonesian,
 Vietnamese, Ukrainian) and 82 to 89 %.
