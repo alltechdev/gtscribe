@@ -262,6 +262,11 @@ pub struct PauseWeights {
     pub end_below: f32,
     pub comma_per_second: f32,
     pub comma_below: f32,
+    /// The sentence end's share starts at a pause this long instead of
+    /// `min` and grows up to `end_cap`: `end_per_second × (min(p, end_cap)
+    /// − end_from)`.
+    pub end_from: f32,
+    pub end_cap: f32,
 }
 
 impl Default for PauseWeights {
@@ -279,6 +284,8 @@ impl Default for PauseWeights {
             end_below: -4.0,
             comma_per_second: 5.0,
             comma_below: -0.5,
+            end_from: 0.15,
+            end_cap: 1.0,
         }
     }
 }
@@ -289,7 +296,8 @@ impl PauseWeights {
     pub fn logits(&self, p: f32) -> (f32, f32) {
         if p >= self.min {
             let x = p.min(self.cap) - self.min;
-            (self.end_per_second * x, self.comma_per_second * x)
+            let end = (p.min(self.end_cap) - self.end_from).max(0.0);
+            (self.end_per_second * end, self.comma_per_second * x)
         } else {
             (self.end_below, self.comma_below)
         }

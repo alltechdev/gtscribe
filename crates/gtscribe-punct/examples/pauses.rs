@@ -1,6 +1,6 @@
 //! Measure pauses in live speech as a punctuation signal.
 //!
-//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below] [--model FILE] [--other-language]
+//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below [end_from end_cap]] [--model FILE] [--other-language]
 //!
 //! Each line: id, the recognizer's words, the silence in seconds after each
 //! word, and the reference mark after each word (`_` none, `,` `.` `?`),
@@ -123,30 +123,38 @@ fn main() {
         );
     }
 
-    let weights = if args.len() == 6 {
+    let weights = if args.len() == 6 || args.len() == 8 {
         let v: Vec<f32> = args[1..]
             .iter()
             .map(|a| a.parse().expect("number"))
             .collect();
+        let default = PauseWeights::default();
         PauseWeights {
             min: v[0],
             end_per_second: v[1],
             end_below: v[2],
             comma_per_second: v[3],
             comma_below: v[4],
-            ..PauseWeights::default()
+            // Optional: the range of pause lengths over which the sentence
+            // end's share grows.
+            end_from: v.get(5).copied().unwrap_or(v[0]),
+            end_cap: v.get(6).copied().unwrap_or(default.cap),
+            ..default
         }
     } else {
         // Coordinate search on the fitting half.
         let mut best = PauseWeights::default();
         model.options.pause = best;
         let mut best_score = objective(&run(&model, &fit, true));
-        let grids: [&[f32]; 5] = [
+        let grids: [&[f32]; 8] = [
             &[0.1, 0.15, 0.2, 0.25, 0.3, 0.4],
             &[0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0],
             &[0.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0],
             &[0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0],
             &[0.0, -0.5, -1.0, -2.0, -3.0],
+            &[0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8],
+            &[0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0],
+            &[0.5, 0.75, 1.0, 1.5],
         ];
         for _round in 0..3 {
             for (k, grid) in grids.iter().enumerate() {
@@ -157,7 +165,10 @@ fn main() {
                         1 => w.end_per_second = v,
                         2 => w.end_below = v,
                         3 => w.comma_per_second = v,
-                        _ => w.comma_below = v,
+                        4 => w.comma_below = v,
+                        5 => w.end_from = v,
+                        6 => w.end_cap = v,
+                        _ => w.cap = v,
                     }
                     model.options.pause = w;
                     let s = objective(&run(&model, &fit, true));

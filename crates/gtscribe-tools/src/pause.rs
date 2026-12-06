@@ -278,14 +278,22 @@ fn bare_words(text: &str) -> Vec<String> {
 /// before the pause ended plus `lag` (default 0), which is what a live
 /// client knows at that moment.
 pub fn clips(args: &[String]) -> Result<(), String> {
-    let usage = "usage: gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds] [reach]";
+    let usage = "usage: gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds] [reach | reach-within SECONDS]";
     // With "reach", a pause goes to the words of the last partial whose
     // audio reach (as the service reports it) is not past the pause's end,
     // instead of the last partial that had arrived by then: independent of
     // how fast the audio was sent and of delays on the way.
-    let (args, by_reach) = match args.split_last() {
-        Some((last, rest)) if last == "reach" => (rest, true),
-        _ => (args, false),
+    // With "reach-within S", a partial that reaches into the pause itself,
+    // at least S seconds after it began, is preferred: it cannot hold a
+    // word spoken after the pause.
+    let (args, by_reach, within) = match args {
+        [rest @ .., last] if last == "reach" => (rest, true, None),
+        [rest @ .., flag, seconds] if flag == "reach-within" => (
+            rest,
+            true,
+            Some(seconds.parse::<f64>().map_err(|_| usage.to_string())?),
+        ),
+        _ => (args, false, None),
     };
     let (results, manifest, level_path, lag) = match args {
         [r, m, l] => (r, m, l, 0.0),
@@ -354,9 +362,10 @@ pub fn clips(args: &[String]) -> Result<(), String> {
             .collect();
         let mut after = vec![0.0_f64; recognized.len()];
         for (s, e) in pauses(levels) {
-            let Some(words) = partials
-                .iter()
-                .rfind(|(t, _)| *t <= e + lag)
+            let inside = within
+                .and_then(|margin| partials.iter().rfind(|(t, _)| *t >= s + margin && *t <= e));
+            let Some(words) = inside
+                .or_else(|| partials.iter().rfind(|(t, _)| *t <= e + lag))
                 .map(|(_, w)| w)
                 .filter(|w| !w.is_empty())
             else {
