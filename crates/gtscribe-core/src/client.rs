@@ -333,6 +333,12 @@ pub struct Options {
     /// pauses. Partial results and the final text cover the whole session.
     /// `None` turns this off. Default: 240 seconds.
     pub continue_after: Option<Duration>,
+    /// Keep the speech at one level before it is sent
+    /// ([`crate::Leveler`]). The service follows the loudest speech of a
+    /// session and leaves out most of what is said 12 dB or more below
+    /// it, as when the speaker leans back from the microphone
+    /// (docs/reliability.md has the measurements). Default: off.
+    pub steady_level: bool,
     /// When set, the raw exchange is recorded here (see [`Capture`]).
     pub capture: Option<std::sync::Arc<std::sync::Mutex<Capture>>>,
     /// Configuration values and request paths (locale, client metadata...).
@@ -364,6 +370,7 @@ impl Default for Options {
             settled_words: None,
             audio_micros: None,
             continue_after: Some(Duration::from_secs(240)),
+            steady_level: false,
             capture: None,
             profile: wire::Profile::default(),
             fallback_profiles: Vec::new(),
@@ -404,7 +411,7 @@ trait PcmSource {
     fn next_chunk(&mut self, control: &Control) -> Result<Option<Vec<u8>>>;
 }
 
-struct ReaderSource<R>(R);
+struct ReaderSource<R>(R, Option<crate::Leveler>);
 
 fn read_some<R: Read>(r: &mut R, buf: &mut [u8]) -> Result<usize> {
     loop {
@@ -437,6 +444,9 @@ impl<R: Read> PcmSource for ReaderSource<R> {
             n += 1;
         }
         buf.truncate(n);
+        if let Some(leveler) = &mut self.1 {
+            buf = leveler.process(&buf);
+        }
         control.check()?;
         Ok(Some(buf))
     }
@@ -537,7 +547,7 @@ impl PcmSource for ReplaySource<'_, '_> {
 /// Build the complete `/up` body for `source` (offline; for inspection/tests).
 pub fn build_request<R: Read>(source: R, request_id: &str) -> Result<Vec<u8>> {
     let control = Control::new(CancelToken::new(), None);
-    let mut src = ReaderSource(source);
+    let mut src = ReaderSource(source, None);
     let mut out = wire::upload_prefix(request_id);
     while let Some(pcm) = src.next_chunk(&control)? {
         out.extend_from_slice(&wire::audio_frame(&pcm)?);
@@ -1127,7 +1137,7 @@ pub fn recognize<R: Read>(
     on_partial: impl FnMut(&str) + Send,
 ) -> Result<Transcript> {
     run(
-        &mut ReaderSource(source),
+        &mut ReaderSource(source, options.steady_level.then(crate::Leveler::new)),
         paced,
         options,
         Box::new(on_partial),
@@ -1146,6 +1156,8 @@ pub struct StreamingSession {
     deadline: Option<Instant>,
     silence: Option<crate::vad::SilenceDetector>,
     speech_ended: bool,
+    /// [`Options::steady_level`]: what is written passes through it first.
+    leveler: Option<crate::Leveler>,
     /// What a continuation ([`Options::continue_after`]) needs.
     options: Options,
     shared: std::sync::Arc<Whole>,
@@ -1295,6 +1307,7 @@ impl StreamingSession {
             deadline,
             silence: None,
             speech_ended: false,
+            leveler: options.steady_level.then(crate::Leveler::new),
             options,
             shared,
             part_started: Instant::now(),
@@ -1814,6 +1827,16 @@ impl StreamingSession {
     /// Queue PCM (any length; s16le 16 kHz mono). Blocks while the queue is
     /// full, so a stalled network applies back-pressure instead of losing audio.
     pub fn write(&mut self, pcm: &[u8]) -> Result<()> {
+        match &mut self.leveler {
+            Some(leveler) => {
+                let levelled = leveler.process(pcm);
+                self.write_as_it_is(&levelled)
+            }
+            None => self.write_as_it_is(pcm),
+        }
+    }
+
+    fn write_as_it_is(&mut self, pcm: &[u8]) -> Result<()> {
         if pcm.is_empty() {
             return Ok(());
         }
@@ -1857,6 +1880,28 @@ impl StreamingSession {
         }
         if self.tx.is_none() {
             return Err(Error::protocol("session already ended"));
+        }
+        // A piece that is not taken is offered again: the leveller must
+        // then be where it was before it.
+        let before_piece = self.leveler.clone();
+        let taken = self.try_write_levelled(pcm);
+        if !matches!(taken, Ok(true)) {
+            self.leveler = before_piece;
+        }
+        taken
+    }
+
+    fn try_write_levelled(&mut self, pcm: &[u8]) -> Result<bool> {
+        let levelled;
+        let pcm = match &mut self.leveler {
+            Some(leveler) => {
+                levelled = leveler.process(pcm);
+                &levelled[..]
+            }
+            None => pcm,
+        };
+        if pcm.is_empty() {
+            return Ok(true);
         }
         // Looked at only once per piece of audio, also when the queue is
         // full and the caller offers it again.
@@ -1912,6 +1957,11 @@ impl StreamingSession {
 
     /// Normal stop: send the end marker and wait for the final transcript.
     pub fn finish(mut self) -> Result<Transcript> {
+        // Half a sample at the end goes on as it came: an error for the
+        // session, as without the leveller.
+        if let Some(half) = self.leveler.as_mut().and_then(crate::Leveler::rest) {
+            self.write_as_it_is(&[half])?;
+        }
         // Stalled already: do not wait for it.
         self.replace_if_stalled(&[]);
         let last = loop {
