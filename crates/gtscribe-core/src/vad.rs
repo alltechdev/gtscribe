@@ -207,8 +207,8 @@ pub struct Pause {
 }
 
 /// What the voice did around a pause, besides how long it was: whether it
-/// sounds like the end of a sentence (positive) or like a comma (negative),
-/// in logits. Speakers end a sentence more quietly than they speak, and
+/// sounds like the end of a sentence (positive) or not (negative), in
+/// logits. Speakers end a sentence more quietly than they speak, and
 /// begin the next one higher than they stopped; inside a sentence they
 /// do so less. Ready a third of a second after the speech came back.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -232,7 +232,7 @@ const CUE_PER_DB: f32 = -0.090;
 const CUE_DB_AVERAGE: f32 = 2.35;
 const CUE_PER_SEMITONE: f32 = 0.080;
 const CUE_SEMITONES_AVERAGE: f32 = 3.67;
-const CUE_SCALE: f32 = 2.0;
+const CUE_SCALE: f32 = 1.5;
 
 /// A pause long enough for a cue, waiting for the speech after it.
 #[derive(Debug, Clone)]
@@ -695,10 +695,10 @@ mod tests {
         // measurement script gives them (docs/text-quality.md).
         let audio = speech();
         let expected = [
-            (3.28, 0.042),
-            (4.02, -0.530),
-            (5.42, -1.323),
-            (8.20, -1.016),
+            (3.28, 0.031),
+            (4.02, -0.398),
+            (5.42, -0.992),
+            (8.20, -0.762),
         ];
         for piece in [3200, 1000, 641] {
             let mut d = PauseDetector::new();

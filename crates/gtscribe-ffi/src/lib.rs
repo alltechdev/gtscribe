@@ -597,18 +597,21 @@ pub unsafe extern "C" fn gts_live_audio(live: *mut GtsLive, pcm: *const u8, len:
     let _ = catch_unwind(AssertUnwindSafe(|| {
         #[cfg(feature = "punctuation")]
         {
-            let pauses = live
-                .detector
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .push(data);
-            if !pauses.is_empty() {
+            let (pauses, cues) = {
+                let mut detector = live.detector.lock().unwrap_or_else(|p| p.into_inner());
+                let pauses = detector.push(data);
+                (pauses, detector.take_cues())
+            };
+            if !pauses.is_empty() || !cues.is_empty() {
                 let mut p = live.inner.lock().unwrap_or_else(|p| p.into_inner());
                 for pause in pauses {
                     p.pause_at(
                         pause.length.as_secs_f32(),
                         (pause.start + pause.length).as_secs_f64(),
                     );
+                }
+                for c in cues {
+                    p.cue_at(c.end.as_secs_f64(), c.value);
                 }
             }
         }

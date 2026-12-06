@@ -239,6 +239,9 @@ pub struct Options {
     pub english_rules: bool,
     /// The capital of "i" at a sentence start is "İ" (Turkish).
     pub dotted_capital: bool,
+    /// How much the voice cues at pauses count ([`Model::predict_cued_from`];
+    /// 1 as fitted on English speech, 0 to leave them out).
+    pub cue_weight: f32,
 }
 
 impl Default for Options {
@@ -249,6 +252,7 @@ impl Default for Options {
             pause: PauseWeights::default(),
             english_rules: true,
             dotted_capital: false,
+            cue_weight: 1.0,
         }
     }
 }
@@ -525,7 +529,7 @@ impl Model {
 
     /// As [`Model::predict_from`], with what the voice says at the pause
     /// after each word besides its length (`cues`, in logits): positive
-    /// speaks for a sentence end there rather than a comma. Only the
+    /// speaks for a sentence end there, negative against one. Only the
     /// recurrent models look at them.
     pub fn predict_cued_from(
         &self,
@@ -668,13 +672,19 @@ impl Model {
     /// As [`Model::punctuate`], with the silence in seconds after each
     /// whitespace-separated word, as for [`Model::predict_timed`].
     pub fn punctuate_timed(&self, text: &str, pauses: Option<&[f32]>) -> String {
+        self.punctuate_cued(text, pauses, &[])
+    }
+
+    /// As [`Model::punctuate_timed`], with the voice cues at the pauses, as
+    /// for [`Model::predict_cued_from`].
+    pub fn punctuate_cued(&self, text: &str, pauses: Option<&[f32]>, cues: &[f32]) -> String {
         let original: Vec<&str> = text.split_whitespace().collect();
         if original.is_empty() {
             return String::new();
         }
         let lower: Vec<String> = original.iter().map(|w| w.to_lowercase()).collect();
         let refs: Vec<&str> = lower.iter().map(String::as_str).collect();
-        let marks = self.predict_timed(&refs, pauses);
+        let marks = self.predict_cued_from(&refs, pauses, cues, 0);
         let mut out = String::with_capacity(text.len() + original.len() / 4 + 2);
         let mut sentence_start = true;
         for (word, mark) in original.iter().zip(marks) {

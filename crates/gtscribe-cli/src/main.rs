@@ -232,11 +232,14 @@ struct PauseReader {
 impl Read for PauseReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
-        for p in self.detector.push(&buf[..n]) {
-            self.live
-                .lock()
-                .unwrap()
-                .pause_at(p.length.as_secs_f32(), (p.start + p.length).as_secs_f64());
+        let pauses = self.detector.push(&buf[..n]);
+        let cues = self.detector.take_cues();
+        let mut live = self.live.lock().unwrap();
+        for p in pauses {
+            live.pause_at(p.length.as_secs_f32(), (p.start + p.length).as_secs_f64());
+        }
+        for c in cues {
+            live.cue_at(c.end.as_secs_f64(), c.value);
         }
         Ok(n)
     }
@@ -563,11 +566,17 @@ fn transcribe(args: &[String]) -> ExitCode {
                             break Err(e);
                         }
                         if pauses {
-                            for p in detector.push(&buf[..n]) {
-                                feeder_live.lock().unwrap().pause_at(
+                            let found = detector.push(&buf[..n]);
+                            let cues = detector.take_cues();
+                            let mut live = feeder_live.lock().unwrap();
+                            for p in found {
+                                live.pause_at(
                                     p.length.as_secs_f32(),
                                     (p.start + p.length).as_secs_f64(),
                                 );
+                            }
+                            for c in cues {
+                                live.cue_at(c.end.as_secs_f64(), c.value);
                             }
                         }
                         // The speaker stopped: finish without waiting for

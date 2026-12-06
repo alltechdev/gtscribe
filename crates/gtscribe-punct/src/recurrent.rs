@@ -439,8 +439,10 @@ impl Recurrent {
 
     /// As [`Self::predict`], with what the voice says at the pause after
     /// each word besides its length (`cues`, in logits; missing or 0 for
-    /// none): positive speaks for a sentence end there rather than a
-    /// comma, negative for a comma. Half of it goes to each side.
+    /// none): positive speaks for a sentence end there, negative against
+    /// one. It moves the sentence end only, so it never makes a comma by
+    /// itself (measured both ways: the same sentence ends, more precise
+    /// commas).
     pub fn predict_cued(
         &self,
         words: &[&str],
@@ -505,9 +507,9 @@ impl Recurrent {
                 Some(_) => (0.0, 0.0),
                 None => (0.0, 0.0),
             };
-            let cue = cues.get(i).copied().unwrap_or(0.0) / 2.0;
+            let cue = cues.get(i).copied().unwrap_or(0.0) * options.cue_weight;
             let end = logit(p[2] + p[3]) + options.end_bias + pause_end + cue;
-            let comma = logit(p[1]) + comma_bias + pause_comma - cue;
+            let comma = logit(p[1]) + comma_bias + pause_comma;
             marks[i] = if end > 0.0 && end >= comma {
                 end_mark
             } else if comma > 0.0 {

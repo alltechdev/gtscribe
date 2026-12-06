@@ -443,11 +443,17 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
                     break Err(e.to_string());
                 }
                 if punctuate {
-                    for pause in detector.push(&pcm) {
-                        live.lock().unwrap_or_else(|p| p.into_inner()).pause_at(
+                    let pauses = detector.push(&pcm);
+                    let cues = detector.take_cues();
+                    let mut live = live.lock().unwrap_or_else(|p| p.into_inner());
+                    for pause in pauses {
+                        live.pause_at(
                             pause.length.as_secs_f32(),
                             (pause.start + pause.length).as_secs_f64(),
                         );
+                    }
+                    for c in cues {
+                        live.cue_at(c.end.as_secs_f64(), c.value);
                     }
                 }
                 // The speaker stopped: deliver the final result unasked.
@@ -515,11 +521,17 @@ impl<R: Read> Read for Paused<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.inner.read(buf)?;
         if let Some(live) = &self.live {
-            for pause in self.detector.push(&buf[..n]) {
-                live.lock().unwrap_or_else(|p| p.into_inner()).pause_at(
+            let pauses = self.detector.push(&buf[..n]);
+            let cues = self.detector.take_cues();
+            let mut live = live.lock().unwrap_or_else(|p| p.into_inner());
+            for pause in pauses {
+                live.pause_at(
                     pause.length.as_secs_f32(),
                     (pause.start + pause.length).as_secs_f64(),
                 );
+            }
+            for c in cues {
+                live.cue_at(c.end.as_secs_f64(), c.value);
             }
         }
         Ok(n)

@@ -153,6 +153,8 @@ impl Language {
         let language = parts.next().unwrap_or("").to_lowercase();
         let region = parts.next().unwrap_or("").to_uppercase();
         model.options.dotted_capital = language == "tr" || language == "az";
+        // The voice cues are fitted on English speech; untried elsewhere.
+        model.options.cue_weight = 0.0;
         if matches!(
             language.as_str(),
             "de" | "ru" | "uk" | "tr" | "vi" | "ko" | "hi"
@@ -349,16 +351,22 @@ fn opening_marks(text: &str, continues: bool) -> String {
 
 /// [`auto_format_timed`] in a language other than English.
 pub fn auto_format_in(raw: &str, pauses: &[f32], language: &Language) -> String {
-    language.spaced(format_part(raw, pauses, language, false))
+    language.spaced(format_part(raw, pauses, &[], language, false))
 }
 
 /// `continues`: `raw` goes on in the middle of a sentence begun before it.
-fn format_part(raw: &str, pauses: &[f32], language: &Language, continues: bool) -> String {
+fn format_part(
+    raw: &str,
+    pauses: &[f32],
+    cues: &[f32],
+    language: &Language,
+    continues: bool,
+) -> String {
     let plain = language.sentences(raw);
     if left_alone(raw) {
         return plain;
     }
-    let punctuated = language.model.punctuate_timed(raw, Some(pauses));
+    let punctuated = language.model.punctuate_cued(raw, Some(pauses), cues);
     let formatted = language.finish(&punctuated, continues);
     if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
         formatted
@@ -628,10 +636,15 @@ pub struct LivePunctuator {
     marks: Vec<gtscribe_punct::Mark>,
     /// Silence in seconds after each of `words`.
     pauses: Vec<f32>,
+    /// The voice cue at each of those pauses ([`Self::cue_at`]; 0: none).
+    cues: Vec<f32>,
+    /// Where in the audio each of those pauses ended, in seconds, when
+    /// that is known (NaN otherwise): how a cue finds its word.
+    ends: Vec<f64>,
     /// Pauses reported with their place in the audio ([`Self::pause_at`])
     /// that the partial results have not reached yet: where each ends, in
-    /// seconds of audio, and how long it is.
-    ahead: std::collections::VecDeque<(f64, f32)>,
+    /// seconds of audio, how long it is, and its cue if that came already.
+    ahead: std::collections::VecDeque<(f64, f32, f32)>,
     hold: usize,
     /// The beginning of a long dictation, up to a sentence end well behind
     /// the newest words, is not gone through again for every partial
@@ -641,6 +654,8 @@ pub struct LivePunctuator {
     frozen_raw: String,
     frozen_text: String,
     frozen_pauses: Vec<f32>,
+    frozen_cues: Vec<f32>,
+    frozen_ends: Vec<f64>,
     /// `None`: English.
     language: Option<std::sync::Arc<Language>>,
 }
@@ -671,11 +686,15 @@ impl LivePunctuator {
             words: Vec::new(),
             marks: Vec::new(),
             pauses: Vec::new(),
+            cues: Vec::new(),
+            ends: Vec::new(),
             ahead: std::collections::VecDeque::new(),
             hold: hold.max(1),
             frozen_raw: String::new(),
             frozen_text: String::new(),
             frozen_pauses: Vec::new(),
+            frozen_cues: Vec::new(),
+            frozen_ends: Vec::new(),
             language: None,
         }
     }
@@ -715,7 +734,23 @@ impl LivePunctuator {
     /// uploaded in a tenth of its length gets the same commas as live
     /// speech. Report pauses in the order they occur.
     pub fn pause_at(&mut self, seconds: f32, end_seconds: f64) {
-        self.ahead.push_back((end_seconds, seconds));
+        self.ahead.push_back((end_seconds, seconds, 0.0));
+    }
+
+    /// The voice cue for the pause that ended `end_seconds` into the audio
+    /// (`gtscribe_core::PauseDetector::take_cues`), reported with
+    /// [`Self::pause_at`] before: positive speaks for a sentence end
+    /// there, negative for a comma. It comes a third of a second after its
+    /// pause; a mark already shown stays as it is, the final text uses it.
+    pub fn cue_at(&mut self, end_seconds: f64, cue: f32) {
+        let same = |e: f64| (e - end_seconds).abs() < 1e-6;
+        if let Some(waiting) = self.ahead.iter_mut().find(|a| same(a.0)) {
+            waiting.2 = cue;
+        } else if let Some(i) = self.ends.iter().rposition(|&e| same(e)) {
+            self.cues[i] = cue;
+        } else if let Some(i) = self.frozen_ends.iter().rposition(|&e| same(e)) {
+            self.frozen_cues[i] = cue;
+        }
     }
 
     /// As [`Self::partial`], for a partial result that reaches
@@ -730,12 +765,23 @@ impl LivePunctuator {
 
     /// Pauses that ended before `reach` belong after the last word shown.
     fn settle_pauses(&mut self, reach: f64) {
-        while let Some(&(end, seconds)) = self.ahead.front() {
+        while let Some(&(end, seconds, cue)) = self.ahead.front() {
             if end + PAUSE_REACH_SLACK >= reach {
                 break;
             }
             self.ahead.pop_front();
-            self.pause(seconds);
+            self.pause_ended(seconds, end, cue);
+        }
+    }
+
+    /// A pause after the last word shown, with where it ended and its cue.
+    fn pause_ended(&mut self, seconds: f32, end: f64, cue: f32) {
+        if let Some(last) = self.pauses.last_mut() {
+            if seconds >= *last {
+                *last = seconds;
+                *self.ends.last_mut().expect("as long as pauses") = end;
+                *self.cues.last_mut().expect("as long as pauses") = cue;
+            }
         }
     }
 
@@ -775,6 +821,12 @@ impl LivePunctuator {
         let mut pauses = std::mem::take(&mut self.frozen_pauses);
         pauses.append(&mut self.pauses);
         self.pauses = pauses;
+        let mut cues = std::mem::take(&mut self.frozen_cues);
+        cues.append(&mut self.cues);
+        self.cues = cues;
+        let mut ends = std::mem::take(&mut self.frozen_ends);
+        ends.append(&mut self.ends);
+        self.ends = ends;
         // Decided again from the start.
         self.marks.clear();
         self.frozen_raw.clear();
@@ -831,6 +883,8 @@ impl LivePunctuator {
                 }
                 self.frozen_text.push_str(&shown[..=j].join(" "));
                 self.frozen_pauses.extend(self.pauses.drain(..=j));
+                self.frozen_cues.extend(self.cues.drain(..=j));
+                self.frozen_ends.extend(self.ends.drain(..=j));
                 self.words.drain(..=j);
                 self.marks.drain(..=j);
             }
@@ -856,6 +910,8 @@ impl LivePunctuator {
             self.words.clear();
             self.marks.clear();
             self.pauses.clear();
+            self.cues.clear();
+            self.ends.clear();
             return plain();
         }
         let words: Vec<String> = raw.split_whitespace().map(str::to_lowercase).collect();
@@ -871,14 +927,20 @@ impl LivePunctuator {
         // A pause stays with its word while the words up to it are kept.
         self.pauses.truncate(same);
         self.pauses.resize(words.len(), 0.0);
+        self.cues.truncate(same);
+        self.cues.resize(words.len(), 0.0);
+        self.ends.truncate(same);
+        self.ends.resize(words.len(), f64::NAN);
         let settled = words.len().saturating_sub(self.hold);
         if settled > self.marks.len() {
             let refs: Vec<&str> = words.iter().map(String::as_str).collect();
             // Only the marks not yet shown are worked out.
-            let predicted =
-                self.language()
-                    .model
-                    .predict_from(&refs, Some(&self.pauses), self.marks.len());
+            let predicted = self.language().model.predict_cued_from(
+                &refs,
+                Some(&self.pauses),
+                &self.cues,
+                self.marks.len(),
+            );
             self.marks
                 .extend_from_slice(&predicted[self.marks.len()..settled]);
         }
@@ -942,8 +1004,8 @@ impl LivePunctuator {
         // same as the last partial's.
         // The final text covers all the audio: a pause still waiting was
         // after the last words shown.
-        if let Some(&(_, seconds)) = self.ahead.front() {
-            self.pause(seconds);
+        if let Some(&(end, seconds, cue)) = self.ahead.front() {
+            self.pause_ended(seconds, end, cue);
         }
         self.ahead.clear();
         // The beginning of a long dictation that was settled while it was
@@ -961,15 +1023,20 @@ impl LivePunctuator {
                     .take_while(|(a, b)| **a == b.to_lowercase())
                     .count();
                 let pauses: Vec<f32> = self.pauses[..same.min(self.pauses.len())].to_vec();
-                let text = format_part(&open, &pauses, self.language(), self.mid_sentence());
+                let cues: Vec<f32> = self.cues[..same.min(self.cues.len())].to_vec();
+                let text = format_part(&open, &pauses, &cues, self.language(), self.mid_sentence());
                 let text = self.continued(text, &open);
                 let all = self.after_frozen(&text);
                 self.words.clear();
                 self.marks.clear();
                 self.pauses.clear();
+                self.cues.clear();
+                self.ends.clear();
                 self.frozen_raw.clear();
                 self.frozen_text.clear();
                 self.frozen_pauses.clear();
+                self.frozen_cues.clear();
+                self.frozen_ends.clear();
                 return self.language().spaced(all);
             }
         }
@@ -981,10 +1048,14 @@ impl LivePunctuator {
             .take_while(|(a, b)| **a == b.to_lowercase())
             .count();
         let pauses: Vec<f32> = self.pauses[..same].to_vec();
+        let cues: Vec<f32> = self.cues[..same].to_vec();
         self.words.clear();
         self.marks.clear();
         self.pauses.clear();
-        auto_format_in(raw, &pauses, self.language())
+        self.cues.clear();
+        self.ends.clear();
+        let language = self.language();
+        language.spaced(format_part(raw, &pauses, &cues, language, false))
     }
 }
 
@@ -1272,6 +1343,58 @@ mod tests {
                 "{raw}"
             );
         }
+    }
+
+    #[test]
+    fn a_voice_cue_finds_the_word_of_its_pause() {
+        let raw = "and so my fellow americans ask not what your country can do for you ask what you can do for your country";
+        // The pause after "americans" ends 3.28 s into the audio; its cue
+        // comes a third of a second later, before or after the partial
+        // that puts the pause in its place.
+        let run = |cue: f32, cue_first: bool| {
+            let mut live = LivePunctuator::new();
+            live.partial_at("and so my fellow americans", 2.9);
+            live.pause_at(1.16, 3.28);
+            if cue_first {
+                live.cue_at(3.28, cue);
+            }
+            live.partial_at("and so my fellow americans ask", 3.7);
+            if !cue_first {
+                live.cue_at(3.28, cue);
+            }
+            assert_eq!(live.pauses[4], 1.16);
+            assert_eq!(live.cues[4], cue);
+            // A cue for no pause known is ignored.
+            live.cue_at(1.0, 9.0);
+            assert_eq!(
+                live.cues.iter().filter(|&&c| c != 0.0).count(),
+                usize::from(cue != 0.0)
+            );
+            live.finish(raw)
+        };
+        assert!(run(0.0, true).contains("Americans, ask not"));
+        for first in [true, false] {
+            assert!(
+                run(6.0, first).contains("Americans. Ask not"),
+                "{}",
+                run(6.0, first)
+            );
+            assert!(run(-6.0, first).contains("Americans, ask not"));
+        }
+        // Other languages leave the cues out (fitted on English speech).
+        let bytes = include_bytes!("../../gtscribe-punct/model/en.bin");
+        let other = std::sync::Arc::new(super::Language::from_model(bytes, "de_DE").unwrap());
+        let mut live = LivePunctuator::new().in_language(other);
+        live.partial_at("and so my fellow americans", 2.9);
+        live.pause_at(1.16, 3.28);
+        live.cue_at(3.28, 6.0);
+        live.partial_at("and so my fellow americans ask", 3.7);
+        let plain = super::auto_format_in(
+            raw,
+            &[0.0, 0.0, 0.0, 0.0, 1.16],
+            &super::Language::from_model(bytes, "de_DE").unwrap(),
+        );
+        assert_eq!(live.finish(raw), plain);
     }
 
     #[test]
