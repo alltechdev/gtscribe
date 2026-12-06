@@ -920,7 +920,11 @@ Must run on low-end phones and old desktops, so it is tiered:
       December): 836 stretches of 16 earnings calls (Earnings-22, 11.2
       hours, real pauses from the calls' own audio) and 1,646 VoxPopuli
       parliament segments (4.6 hours), being recognized live at speaking
-      speed (docs/measuring.md). First 92 stretches: a pause of 0.8 s or
+      speed (docs/measuring.md). All 832 call stretches (word error rate
+      31.3 %, nearly all of it fillers and repeats left out): sentence end
+      F1 51.6 % from the words alone, 53.9 % with the pause weights as
+      they are, 55.3 % with the end gaining 6/s from 0.4 s (precision the
+      same, recall 43.9 → 45.8 %), 56.0 % from 0.3 s. First 92: a pause of 0.8 s or
       more comes before a sentence end 38 % of the time, a comma 31 %,
       nothing 31 % (read books: 56 / 19 / 25 %); sentence end F1 52.0 %
       from the words alone, 56.3 % with the pause weights as they are,
