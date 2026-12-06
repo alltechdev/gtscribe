@@ -14,7 +14,20 @@ const MAGIC: &[u8; 8] = b"GTSPUNR1";
 /// table, found by two hashes: words that share one row still differ in
 /// the other, at no cost in size.
 const MAGIC_TWO_ROWS: &[u8; 8] = b"GTSPUNR2";
+/// As `MAGIC`, with a table of vectors for the pause after a word: the
+/// model has learnt what a pause of each length says where, instead of
+/// having the same amount added for it everywhere.
+const MAGIC_PAUSES: &[u8; 8] = b"GTSPUNR3";
 const HEAD: usize = 8 + 4 * 4 + 4 + 5 * 4;
+/// Classes of pause a model with pause vectors knows: 0 for a word whose
+/// pause is not known, then seven lengths ([`pause_bin`]).
+pub const PAUSE_BINS: usize = 8;
+
+/// The class of a pause of this many seconds after a word that was timed.
+pub fn pause_bin(seconds: f32) -> u8 {
+    const UP_TO: [f32; 6] = [0.15, 0.3, 0.5, 0.75, 1.0, 1.5];
+    1 + UP_TO.iter().filter(|&&limit| seconds >= limit).count() as u8
+}
 
 /// Words before the first one asked for that are read to bring the
 /// forward layer's state close to what the whole text would give.
@@ -75,6 +88,9 @@ pub struct Floats<'a> {
     pub comma_at: f32,
     /// Every word's vector is the sum of two rows of `words`.
     pub two_rows: bool,
+    /// [`PAUSE_BINS`] vectors of `dim`, added to a word's vector by the
+    /// pause after it (not together with `two_rows`).
+    pub pauses: Option<&'a [f32]>,
 }
 
 /// Write a model file: every matrix as bytes with its own scale.
@@ -84,7 +100,11 @@ pub fn quantize(f: &Floats) -> Vec<u8> {
     assert_eq!(f.suffixes.len(), f.dim << f.suffix_bits);
     assert!(f.forward.len() == layer && f.backward.len() == layer);
     assert_eq!(f.out.len(), 4 * (2 * f.hidden + 1));
-    let mut out = if f.two_rows {
+    assert!(!(f.two_rows && f.pauses.is_some()));
+    let mut out = if let Some(pauses) = f.pauses {
+        assert_eq!(pauses.len(), PAUSE_BINS * f.dim);
+        MAGIC_PAUSES.to_vec()
+    } else if f.two_rows {
         MAGIC_TWO_ROWS.to_vec()
     } else {
         MAGIC.to_vec()
@@ -93,7 +113,8 @@ pub fn quantize(f: &Floats) -> Vec<u8> {
         out.extend_from_slice(&n.to_le_bytes());
     }
     out.extend_from_slice(&f.comma_at.to_le_bytes());
-    let parts = [f.words, f.suffixes, f.forward, f.backward, f.out];
+    let mut parts = vec![f.words, f.suffixes, f.forward, f.backward, f.out];
+    parts.extend(f.pauses);
     let mut body = Vec::new();
     for part in parts {
         // A few extreme weights are cut off rather than costing every
@@ -194,17 +215,31 @@ pub struct Recurrent {
     forward: Layer,
     backward: Layer,
     out: Vec<f32>,
+    /// [`PAUSE_BINS`] vectors of `dim`, if the model has them.
+    pauses: Option<Vec<f32>>,
 }
 
 impl Recurrent {
     pub fn is(data: &[u8]) -> bool {
-        data.len() >= 8 && (&data[..8] == MAGIC || &data[..8] == MAGIC_TWO_ROWS)
+        data.len() >= 8
+            && (&data[..8] == MAGIC || &data[..8] == MAGIC_TWO_ROWS || &data[..8] == MAGIC_PAUSES)
+    }
+
+    /// Whether the model reads the pauses itself.
+    pub fn knows_pauses(&self) -> bool {
+        self.pauses.is_some()
     }
 
     pub fn from_bytes(data: &[u8]) -> Result<Recurrent, &'static str> {
         const BAD: &str = "punctuation model is truncated or corrupt";
         if data.len() < HEAD || !Self::is(data) {
             return Err("not a gtscribe punctuation model");
+        }
+        // One more scale in the head and one more table at the end.
+        let with_pauses = &data[..8] == MAGIC_PAUSES;
+        let head = HEAD + if with_pauses { 4 } else { 0 };
+        if data.len() < head {
+            return Err(BAD);
         }
         let int =
             |at: usize| u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
@@ -226,11 +261,12 @@ impl Recurrent {
             layer,
             layer,
             4 * (2 * hidden + 1),
+            if with_pauses { PAUSE_BINS * dim } else { 0 },
         ];
-        if data.len() != HEAD + sizes.iter().sum::<usize>() {
+        if data.len() != head + sizes.iter().sum::<usize>() {
             return Err(BAD);
         }
-        let mut at = HEAD;
+        let mut at = head;
         let mut part = |k: usize| -> (&[u8], f32) {
             let bytes = &data[at..at + sizes[k]];
             at += sizes[k];
@@ -247,6 +283,15 @@ impl Recurrent {
         {
             return Err(BAD);
         }
+        let pauses = if with_pauses {
+            let p = part(5);
+            if !p.1.is_finite() {
+                return Err(BAD);
+            }
+            Some(floats(p))
+        } else {
+            None
+        };
         Ok(Recurrent {
             dim,
             hidden,
@@ -261,10 +306,11 @@ impl Recurrent {
             forward: Layer::new(&bytes(f), f.1, dim, hidden),
             backward: Layer::new(&bytes(b), b.1, dim, hidden),
             out: floats(o),
+            pauses,
         })
     }
 
-    fn input(&self, word: &str, x: &mut [f32]) {
+    fn input(&self, word: &str, bin: u8, x: &mut [f32]) {
         let d = self.dim;
         let (w, s) = ids(word, self.vocab_bits, self.suffix_bits);
         let (w, s) = (
@@ -280,11 +326,25 @@ impl Recurrent {
                 *x += f32::from(w) * self.words_unit;
             }
         }
+        if let (Some(pauses), 1..) = (&self.pauses, bin) {
+            let row = usize::from(bin).min(PAUSE_BINS - 1);
+            for (x, &p) in x.iter_mut().zip(&pauses[row * d..(row + 1) * d]) {
+                *x += p;
+            }
+        }
     }
 
     /// Probabilities of nothing, comma, full stop and question mark after
     /// each word from `from` on.
     pub fn probabilities(&self, words: &[&str], from: usize) -> Vec<[f32; 4]> {
+        self.probabilities_timed(words, &[], from)
+    }
+
+    /// The same with the class of the pause after each word
+    /// ([`pause_bin`]; 0 or nothing where it is not known). Only a model
+    /// with pause vectors looks at them.
+    pub fn probabilities_timed(&self, words: &[&str], bins: &[u8], from: usize) -> Vec<[f32; 4]> {
+        let bin = |i: usize| bins.get(i).copied().unwrap_or(0);
         let (d, h, n) = (self.dim, self.hidden, words.len());
         if from >= n {
             return Vec::new();
@@ -300,7 +360,7 @@ impl Recurrent {
             state: vec![0.0; 3 * h],
         };
         for (i, word) in words.iter().enumerate().skip(from.saturating_sub(LEAD_IN)) {
-            self.input(word, &mut x);
+            self.input(word, bin(i), &mut x);
             self.forward.step(h, &x, &state, &mut sums, &mut next);
             std::mem::swap(&mut state, &mut next);
             if i >= from {
@@ -330,7 +390,7 @@ impl Recurrent {
             let sum: f32 = p.iter().sum();
             p.iter_mut().for_each(|v| *v /= sum);
             out[i - from] = p;
-            self.input(words[i], &mut x);
+            self.input(words[i], bin(i), &mut x);
             self.backward.step(h, &x, &state, &mut sums, &mut next);
             std::mem::swap(&mut state, &mut next);
         }
@@ -368,7 +428,24 @@ impl Recurrent {
                 near_pause[j.saturating_sub(PAUSE_REACH)..=to].fill(true);
             }
         }
-        for (k, p) in self.probabilities(words, from).into_iter().enumerate() {
+        // A model with pause vectors is told the pauses and decides by
+        // itself; nothing is added for them afterwards. The pause after
+        // the last word is not known yet.
+        let bins: Vec<u8> = match pauses {
+            Some(p) if self.pauses.is_some() => (0..n)
+                .map(|i| match p.get(i) {
+                    Some(&pause) if near_pause[i] && i + 1 < n => pause_bin(pause),
+                    _ => 0,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let pauses = if self.pauses.is_some() { None } else { pauses };
+        for (k, p) in self
+            .probabilities_timed(words, &bins, from)
+            .into_iter()
+            .enumerate()
+        {
             let i = from + k;
             let question = p[3] > p[2];
             let end_mark = if question {
@@ -409,6 +486,10 @@ mod tests {
     }
 
     fn sample_with(two_rows: bool) -> Vec<u8> {
+        sample_of(two_rows, false)
+    }
+
+    fn sample_of(two_rows: bool, with_pauses: bool) -> Vec<u8> {
         let (dim, hidden, vocab_bits, suffix_bits) = (6usize, 5usize, 6u32, 5u32);
         let mut seed = 0x2545_f491_4f6c_dd1du64;
         let mut values = |n: usize| -> Vec<f32> {
@@ -424,6 +505,7 @@ mod tests {
         let layer = 3 * hidden * (dim + hidden + 1);
         let (words, suffixes) = (values(dim << vocab_bits), values(dim << suffix_bits));
         let (forward, backward, out) = (values(layer), values(layer), values(4 * (2 * hidden + 1)));
+        let pauses = values(PAUSE_BINS * dim);
         quantize(&Floats {
             dim,
             hidden,
@@ -436,7 +518,73 @@ mod tests {
             out: &out,
             comma_at: 0.4,
             two_rows,
+            pauses: with_pauses.then_some(&pauses[..]),
         })
+    }
+
+    #[test]
+    fn a_model_with_pause_vectors_reads_the_pauses_itself() {
+        let (plain, timed) = (sample_of(false, false), sample_of(false, true));
+        assert!(Recurrent::is(&timed));
+        assert_eq!(timed.len(), plain.len() + 4 + PAUSE_BINS * 6);
+        let words: Vec<&str> = "so what do you think we should do about it then"
+            .split(' ')
+            .collect();
+        let plain = Recurrent::from_bytes(&plain).unwrap();
+        let model = Recurrent::from_bytes(&timed).unwrap();
+        assert!(model.knows_pauses() && !plain.knows_pauses());
+        // Without pauses it is the model without the vectors.
+        assert_eq!(
+            model.probabilities(&words, 0),
+            plain.probabilities(&words, 0)
+        );
+        assert_eq!(
+            model.probabilities_timed(&words, &[0; 11], 0),
+            model.probabilities(&words, 0)
+        );
+        // A pause changes the answer, a longer one differently; the
+        // model without the vectors does not look.
+        let mut bins = [1u8; 11];
+        let short = model.probabilities_timed(&words, &bins, 0);
+        bins[4] = 7;
+        let long = model.probabilities_timed(&words, &bins, 0);
+        assert_ne!(short, model.probabilities(&words, 0));
+        assert_ne!(short, long);
+        assert_eq!(
+            plain.probabilities_timed(&words, &bins, 0),
+            plain.probabilities(&words, 0)
+        );
+        // From a later word on: the same numbers as for the whole.
+        let tail = model.probabilities_timed(&words, &bins, 6);
+        for (a, b) in tail.iter().zip(&long[6..]) {
+            for k in 0..4 {
+                assert!((a[k] - b[k]).abs() < 1e-5);
+            }
+        }
+        // The pause weights are not added on top: with pauses given, the
+        // marks are what the probabilities alone say.
+        let options = Options::default();
+        let pauses = [0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let marks = model.predict(&words, Some(&pauses), &options, 0);
+        let mut weightless = options;
+        weightless.pause.end_per_second = 50.0;
+        weightless.pause.comma_per_second = 50.0;
+        assert_eq!(marks, model.predict(&words, Some(&pauses), &weightless, 0));
+        // Cut off or with a byte too many: refused.
+        assert!(Recurrent::from_bytes(&timed[..timed.len() - 1]).is_err());
+        let mut longer = timed.clone();
+        longer.push(0);
+        assert!(Recurrent::from_bytes(&longer).is_err());
+        assert!(Recurrent::from_bytes(&timed[..HEAD + 2]).is_err());
+    }
+
+    #[test]
+    fn pauses_fall_into_seven_classes() {
+        let classes: Vec<u8> = [0.0, 0.14, 0.15, 0.3, 0.5, 0.75, 1.0, 1.5, 9.0]
+            .iter()
+            .map(|&s| pause_bin(s))
+            .collect();
+        assert_eq!(classes, [1, 1, 2, 3, 4, 5, 6, 7, 7]);
     }
 
     #[test]

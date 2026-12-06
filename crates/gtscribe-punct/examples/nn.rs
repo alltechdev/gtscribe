@@ -48,6 +48,48 @@ fn two_rows() -> bool {
     *TWO_ROWS.get().unwrap_or(&false)
 }
 
+/// `--pauses`: half of the utterances are trained with a pause after every
+/// word, drawn by what follows the word (the lengths measured in long
+/// dictation recognized live), so that the model learns what a pause says
+/// where.
+static PAUSES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+const PAUSE_BINS: usize = gtscribe_punct::recurrent::PAUSE_BINS;
+
+/// How many of 35,000 words in 299 long LibriSpeech recordings had a pause
+/// of each class (under 0.15 s, to 0.3, 0.5, 0.75, 1, 1.5, longer) by what
+/// the reference has after them: nothing, a comma, a sentence end.
+const PAUSE_COUNTS: [[u32; 7]; 3] = [
+    [27713, 1372, 714, 399, 192, 130, 96],
+    [1158, 234, 575, 398, 147, 93, 71],
+    [87, 29, 205, 368, 341, 368, 188],
+];
+
+/// Pause classes for an utterance, drawn from `seed`; the last word's
+/// pause is not known when the text is punctuated.
+fn draw_bins(marks: &[Mark], seed: u64, bins: &mut Vec<u8>) {
+    bins.clear();
+    let mut rng = Rng(seed | 1);
+    rng.next();
+    rng.next();
+    for (i, mark) in marks.iter().enumerate() {
+        if i + 1 == marks.len() {
+            bins.push(0);
+            break;
+        }
+        let row = &PAUSE_COUNTS[(*mark as usize).min(2)];
+        let mut at = rng.next() % u64::from(row.iter().sum::<u32>());
+        let mut bin = 1u8;
+        for &count in row {
+            if at < u64::from(count) {
+                break;
+            }
+            at -= u64::from(count);
+            bin += 1;
+        }
+        bins.push(bin);
+    }
+}
+
 /// Rows for a word: in the word table, in the suffix table, and the second
 /// row in the word table when there are two.
 fn ids(word: &str) -> (usize, usize, Option<usize>) {
@@ -231,12 +273,18 @@ struct Net {
     /// Four rows of `2 * hidden + 1`.
     out: Vec<f32>,
     out_g2: Vec<f32>,
+    /// `PAUSE_BINS` rows of `dim`, added to a word's vector by the pause
+    /// after it (row 0, for a pause not known, is never used).
+    pauses: Vec<f32>,
+    pauses_g2: Vec<f32>,
 }
 
 /// What one pass over an utterance leaves behind for the gradient.
 #[derive(Default)]
 struct Trace {
     ids: Vec<(usize, usize, Option<usize>)>,
+    /// The class of the pause after each word; empty: none known.
+    bins: Vec<u8>,
     inputs: Vec<Vec<f32>>,
     fwd: Vec<Step>,
     bwd: Vec<Step>,
@@ -272,11 +320,13 @@ impl Net {
             backward: layer(),
             out: Vec::new(),
             out_g2: Vec::new(),
+            pauses: Vec::new(),
+            pauses_g2: Vec::new(),
         }
     }
 
     /// Every weight and every running squared gradient, for checkpoints.
-    fn parts_mut(&mut self) -> [&mut Vec<f32>; 10] {
+    fn parts_mut(&mut self) -> [&mut Vec<f32>; 12] {
         [
             &mut self.words,
             &mut self.suffixes,
@@ -288,6 +338,8 @@ impl Net {
             &mut self.forward.g2,
             &mut self.backward.g2,
             &mut self.out_g2,
+            &mut self.pauses,
+            &mut self.pauses_g2,
         ]
     }
 
@@ -311,6 +363,8 @@ impl Net {
             forward: Gru::new(dim, hidden, rng),
             backward: Gru::new(dim, hidden, rng),
             out,
+            pauses: vec![0.0; PAUSE_BINS * dim],
+            pauses_g2: vec![1e-8; PAUSE_BINS * dim],
         }
     }
 
@@ -329,6 +383,14 @@ impl Net {
             );
             if let Some(w) = second {
                 for (x, v) in x.iter_mut().zip(&self.words[w * d..(w + 1) * d]) {
+                    *x += v;
+                }
+            }
+        }
+        for (x, &bin) in t.inputs.iter_mut().zip(&t.bins) {
+            if bin > 0 {
+                let row = usize::from(bin) * d;
+                for (x, v) in x.iter_mut().zip(&self.pauses[row..row + d]) {
                     *x += v;
                 }
             }
@@ -417,6 +479,15 @@ fn train_one(
             &scratch.dinput[i],
             lr,
         );
+        if let Some(&bin @ 1..) = t.bins.get(i) {
+            let row = usize::from(bin) * d;
+            adagrad(
+                &mut net.pauses[row..row + d],
+                &mut net.pauses_g2[row..row + d],
+                &scratch.dinput[i],
+                lr,
+            );
+        }
     }
     loss / utterance.0.len().max(1) as f32
 }
@@ -565,11 +636,21 @@ fn decode(probs: &[[f32; 4]], comma_at: f32) -> Vec<Mark> {
 }
 
 fn evaluate(net: &Net, test: &[Utterance], comma_at: f32) -> Stats {
+    evaluate_with(net, test, comma_at, false)
+}
+
+/// `timed`: with a pause drawn after every word, as in training.
+fn evaluate_with(net: &Net, test: &[Utterance], comma_at: f32, timed: bool) -> Stats {
     let mut t = Trace::default();
     let started = std::time::Instant::now();
     let predicted: Vec<Vec<Mark>> = test
         .iter()
-        .map(|(words, _)| {
+        .enumerate()
+        .map(|(i, (words, marks))| {
+            t.bins.clear();
+            if timed {
+                draw_bins(marks, 0x51ed_270b + i as u64 * 7919, &mut t.bins);
+            }
             net.run(words, &mut t);
             decode(&t.probs, comma_at)
         })
@@ -678,6 +759,7 @@ fn check_gradients() {
         out: &net.out,
         comma_at: 0.5,
         two_rows: two_rows(),
+        pauses: None,
     });
     let shipped = gtscribe_punct::recurrent::Recurrent::from_bytes(&bytes).expect("model");
     let refs: Vec<&str> = utterance.0.iter().map(String::as_str).collect();
@@ -714,6 +796,8 @@ fn main() {
     TWO_ROWS
         .set(args.iter().any(|a| a == "--two-rows"))
         .unwrap();
+    PAUSES.set(args.iter().any(|a| a == "--pauses")).unwrap();
+    let with_pauses = *PAUSES.get().unwrap();
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let mut train: Vec<Utterance> = Vec::new();
     for source in args[0].split(',') {
@@ -799,9 +883,15 @@ fn main() {
         let mut floats = bytes[16..]
             .chunks_exact(4)
             .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-        for part in net.parts_mut() {
+        // A checkpoint from before there were pause vectors ends ten
+        // parts in: the vectors then start at zero.
+        'parts: for (k, part) in net.parts_mut().into_iter().enumerate() {
             for v in part.iter_mut() {
-                *v = floats.next().expect("a checkpoint of this shape");
+                match floats.next() {
+                    Some(f) => *v = f,
+                    None if k >= 10 => break 'parts,
+                    None => panic!("a checkpoint of another shape"),
+                }
             }
         }
         assert!(floats.next().is_none(), "a checkpoint of another shape");
@@ -854,11 +944,19 @@ fn main() {
             let draw = fnv(epoch as u64 + 77, &i.to_string());
             let cut_here =
                 cut > 0.0 && utterance.0.len() > 3 && (draw % 1000) as f64 / 1000.0 < cut;
+            let timed = with_pauses && (draw >> 40) % 2 == 0;
+            trace.bins.clear();
             if cut_here {
                 let keep = 2 + (draw >> 20) as usize % (utterance.0.len() - 2);
                 let shortened = (utterance.0[..keep].to_vec(), utterance.1[..keep].to_vec());
+                if timed {
+                    draw_bins(&shortened.1, draw, &mut trace.bins);
+                }
                 train_one(net, &shortened, trace, rate, scratch, true)
             } else {
+                if timed {
+                    draw_bins(&utterance.1, draw, &mut trace.bins);
+                }
                 train_one(net, utterance, trace, rate, scratch, false)
             }
         };
@@ -949,6 +1047,13 @@ fn main() {
                 epoch + 1
             ));
         }
+        if with_pauses {
+            let mut whole = Stats::default();
+            for (_, test) in &tests {
+                whole.add(&evaluate_with(&net, test, 0.5, true));
+            }
+            whole.print("the same at 0.5 with a pause drawn after every word");
+        }
         if let Some(path) = args
             .iter()
             .position(|a| a == "--save")
@@ -1004,6 +1109,7 @@ fn main() {
             out: &net.out,
             comma_at,
             two_rows: two_rows(),
+            pauses: with_pauses.then_some(&net.pauses[..]),
         })
     };
     // The lowest of thirteen thresholds that reaches the precision asked
