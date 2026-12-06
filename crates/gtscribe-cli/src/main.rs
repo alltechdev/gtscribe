@@ -152,8 +152,9 @@ fn text_fields(
     mode: TextMode,
     identifier: bool,
     grammar: bool,
-    english: bool,
+    capitals: gtscribe_text::Capitals,
 ) -> String {
+    let english = capitals == gtscribe_text::Capitals::English;
     // Punctuation and grammar are for English (another language's
     // punctuation goes through its model, not through here), and so is
     // the capital of the pronoun "I".
@@ -161,13 +162,7 @@ fn text_fields(
         TextMode::Auto if !english => (TextMode::Sentences, false),
         mode => (mode, grammar && english),
     };
-    let sentences = |options| {
-        if english {
-            gtscribe_text::format(raw, options)
-        } else {
-            gtscribe_text::format_other_language(raw, options)
-        }
-    };
+    let sentences = |options| gtscribe_text::format_as(raw, options, capitals);
     if grammar && mode != TextMode::Raw && !identifier {
         let text = if mode == TextMode::Auto {
             gtscribe_auto::auto_format_corrected(raw)
@@ -277,7 +272,16 @@ fn decode(path: &str) -> ExitCode {
     let r = wire::read_results(&mut file, &mut |t| {
         eprintln!(
             "{}",
-            partial_line(&text_fields(t, TextMode::Raw, false, false, true), None)
+            partial_line(
+                &text_fields(
+                    t,
+                    TextMode::Raw,
+                    false,
+                    false,
+                    gtscribe_text::Capitals::English,
+                ),
+                None
+            )
         );
         Ok(())
     });
@@ -434,7 +438,8 @@ fn transcribe(args: &[String]) -> ExitCode {
         profiles.iter_mut().for_each(|p| p.locale = l.clone());
     }
     let profile = profiles.remove(0);
-    let english = profile.locale.to_lowercase().starts_with("en");
+    let capitals = gtscribe_text::Capitals::of_locale(&profile.locale);
+    let english = capitals == gtscribe_text::Capitals::English;
     let mut options = Options {
         timeout,
         cancel: cancel.clone(),
@@ -496,7 +501,7 @@ fn transcribe(args: &[String]) -> ExitCode {
                     json_str(text),
                     json_str(shown)
                 ),
-                None => text_fields(text, mode, identifier, false, english),
+                None => text_fields(text, mode, identifier, false, capitals),
             };
             let fields = format!(
                 "{fields}, \"settled_words\": {}",
@@ -655,7 +660,7 @@ fn transcribe(args: &[String]) -> ExitCode {
                     json_str(&text)
                 )
             } else {
-                text_fields(&t.text, mode, identifier, grammar, english)
+                text_fields(&t.text, mode, identifier, grammar, capitals)
             };
             let confidence = t
                 .confidence()

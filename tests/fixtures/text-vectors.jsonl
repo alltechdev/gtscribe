@@ -1862,7 +1862,7 @@
 {"input": "İstanbul. i", "commands": false, "sentence_start": false, "expected": "İstanbul. I"}
 {"input": "İstanbul. i", "commands": true, "sentence_start": true, "expected": "İstanbul. I"}
 {"input": "İstanbul. i", "commands": true, "sentence_start": false, "expected": "İstanbul. I"}
-{"input": "İstanbul. i", "signature": ["i̇stanbul", "i"]}
+{"input": "İstanbul. i", "signature": ["istanbul", "i"]}
 {"input": "ǆemal. ok", "commands": false, "sentence_start": true, "expected": "ǅemal. Ok"}
 {"input": "ǆemal. ok", "commands": false, "sentence_start": false, "expected": "ǆemal. Ok"}
 {"input": "ǆemal. ok", "commands": true, "sentence_start": true, "expected": "ǅemal. Ok"}

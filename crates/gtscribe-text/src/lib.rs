@@ -168,7 +168,11 @@ fn is_initialism(prior: &[char]) -> bool {
         })
 }
 
-fn push_title(out: &mut String, c: char) {
+fn push_title(out: &mut String, c: char, dotted: bool) {
+    if dotted && c == 'i' {
+        out.push('İ');
+        return;
+    }
     // Titlecase: the digraph letters have their own form.
     let special = match c {
         'ǆ' | 'Ǆ' | 'ǅ' => Some('ǅ'),
@@ -202,7 +206,7 @@ fn fix_pronoun(piece: &[char], out: &mut String) {
     }
 }
 
-fn capitalize(text: &[char], mut sentence_start: bool, pronoun: bool) -> String {
+fn capitalize(text: &[char], mut sentence_start: bool, capitals: Capitals) -> String {
     let spans = protected_spans(text);
     let mut span = spans.iter().peekable();
     let mut first = String::with_capacity(text.len() + 8);
@@ -220,7 +224,7 @@ fn capitalize(text: &[char], mut sentence_start: bool, pronoun: bool) -> String 
         let c = text[i];
         if c.is_alphabetic() {
             if sentence_start {
-                push_title(&mut first, c);
+                push_title(&mut first, c, capitals == Capitals::Dotted);
             } else {
                 first.push(c);
             }
@@ -251,7 +255,7 @@ fn capitalize(text: &[char], mut sentence_start: bool, pronoun: bool) -> String 
         }
         i += 1;
     }
-    if !pronoun {
+    if capitals != Capitals::English {
         return first;
     }
     // Capitalizing can change lengths, so find the protected spans again.
@@ -416,17 +420,42 @@ fn tidy_after_commands(text: &str) -> String {
 
 /// Format recognized text. Safe to call on every partial hypothesis.
 pub fn format(text: &str, options: Format) -> String {
-    format_with(text, options, true)
+    format_as(text, options, Capitals::English)
+}
+
+/// What capitals a language has beyond the first letter of a sentence.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Capitals {
+    /// The pronoun "I" is written with a capital.
+    English,
+    /// The capital of "i" is "İ" (Turkish, Azerbaijani); a word "i" is
+    /// left as it is.
+    Dotted,
+    /// Sentence starts only; a word "i" is left as it is.
+    Plain,
+}
+
+impl Capitals {
+    /// For a recognition locale such as "en_US", "tr-TR" or "pl".
+    pub fn of_locale(locale: &str) -> Capitals {
+        let language = locale.split(['_', '-']).next().unwrap_or("");
+        match language.to_ascii_lowercase().as_str() {
+            "en" | "" => Capitals::English,
+            "tr" | "az" => Capitals::Dotted,
+            _ => Capitals::Plain,
+        }
+    }
 }
 
 /// [`format`] for text in another language than English: a word "i" is
 /// left as it is. It is "and" in Polish and "the" in Italian, and only in
 /// English the pronoun that is written with a capital.
 pub fn format_other_language(text: &str, options: Format) -> String {
-    format_with(text, options, false)
+    format_as(text, options, Capitals::Plain)
 }
 
-fn format_with(text: &str, options: Format, pronoun: bool) -> String {
+/// [`format`] with the capitals of the language that was spoken.
+pub fn format_as(text: &str, options: Format, capitals: Capitals) -> String {
     if options.identifier || text.is_empty() {
         return text.to_owned();
     }
@@ -443,7 +472,7 @@ fn format_with(text: &str, options: Format, pronoun: bool) -> String {
         substitute_commands(&chars[start..], &mut replaced);
         chars = tidy_after_commands(&replaced).chars().collect();
     }
-    capitalize(&chars, options.sentence_start, pronoun)
+    capitalize(&chars, options.sentence_start, capitals)
 }
 
 /// The recognized words, lower-cased, ignoring punctuation and spacing.

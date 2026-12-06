@@ -1,5 +1,7 @@
 //! Every vector in `tests/fixtures/text-vectors.jsonl` must match exactly.
-//! The expected values were produced by the reference formatter.
+//! The expected values were produced by the reference formatter, but for
+//! one: the signature of "İstanbul" is "istanbul", so that a Turkish
+//! capital is not taken for a changed word (6 December).
 
 use gtscribe_text::{format, word_signature, Format};
 
@@ -164,4 +166,22 @@ fn turkish_capitals_are_the_same_words() {
         word_signature("istanbul ılık")
     );
     assert_ne!(word_signature("istanbul"), word_signature("istanbol"));
+}
+
+#[test]
+fn capitals_by_locale() {
+    use gtscribe_text::{format_as, Capitals};
+    let plain = Format::default();
+    assert_eq!(Capitals::of_locale("en_US"), Capitals::English);
+    assert_eq!(Capitals::of_locale("tr-TR"), Capitals::Dotted);
+    assert_eq!(Capitals::of_locale("it_IT"), Capitals::Plain);
+    assert_eq!(
+        format_as("istanbul güzel. ılık bir gün. i", plain, Capitals::Dotted),
+        "İstanbul güzel. Ilık bir gün. İ"
+    );
+    assert_eq!(
+        format_as("i think. i do", plain, Capitals::English),
+        "I think. I do"
+    );
+    assert_eq!(format_as("i bambini", plain, Capitals::Plain), "I bambini");
 }

@@ -102,22 +102,23 @@ fn json_str(s: &str) -> String {
 }
 
 /// The text a partial record shows without `punctuate`: capitalized only.
-fn partial_text(raw: &str, format: bool, grammar: bool, english: bool) -> String {
+fn partial_text(
+    raw: &str,
+    format: bool,
+    grammar: bool,
+    capitals: gtscribe_text::Capitals,
+) -> String {
     if format || grammar {
-        sentences(raw, english)
+        sentences(raw, capitals)
     } else {
         raw.to_owned()
     }
 }
 
-/// Capitals at sentence starts; the pronoun "I" in English only.
-fn sentences(raw: &str, english: bool) -> String {
-    let options = gtscribe_text::Format::default();
-    if english {
-        gtscribe_text::format(raw, options)
-    } else {
-        gtscribe_text::format_other_language(raw, options)
-    }
+/// Capitals at sentence starts; the pronoun "I" in English only, the
+/// dotted capital in Turkish.
+fn sentences(raw: &str, capitals: gtscribe_text::Capitals) -> String {
+    gtscribe_text::format_as(raw, gtscribe_text::Format::default(), capitals)
 }
 
 fn error_record(message: &str, partial: Option<&str>) -> String {
@@ -137,11 +138,12 @@ fn record(
     format: bool,
     punctuate: bool,
     grammar: bool,
-    english: bool,
+    capitals: gtscribe_text::Capitals,
 ) -> String {
+    let english = capitals == gtscribe_text::Capitals::English;
     if format || punctuate || grammar {
         let text = if kind != "final" || !(punctuate || grammar) || !english {
-            sentences(raw, english)
+            sentences(raw, capitals)
         } else if !grammar {
             gtscribe_auto::auto_format(raw)
         } else if punctuate {
@@ -346,11 +348,8 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     }
     // Punctuation and grammar are English only: any other language gets
     // capitals (sentence starts) instead.
-    let english = upstream
-        .profile
-        .locale
-        .to_ascii_lowercase()
-        .starts_with("en");
+    let capitals = gtscribe_text::Capitals::of_locale(&upstream.profile.locale);
+    let english = capitals == gtscribe_text::Capitals::English;
     // Another language is punctuated if a model for it was given.
     let language = (!english)
         .then(|| {
@@ -397,7 +396,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
                     .unwrap_or_else(|p| p.into_inner())
                     .partial_at(raw, at as f64 / 1e6)
             } else {
-                partial_text(raw, format, grammar, english)
+                partial_text(raw, format, grammar, capitals)
             };
             let record = if format || punctuate || grammar {
                 format!("{{\"type\":\"partial\",\"raw_text\":{},\"text\":{},\"settled_words\":{settled}{position}}}", json_str(raw), json_str(&text))
@@ -493,7 +492,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
             send(with_confidence(record, &t))
         }
         Ok(t) => send(with_confidence(
-            record("final", &t.text, format, punctuate, grammar, english),
+            record("final", &t.text, format, punctuate, grammar, capitals),
             &t,
         )),
         Err(message) => {
@@ -625,11 +624,8 @@ fn transcribe_post(
             .iter_mut()
             .for_each(|p| p.locale = l.clone());
     }
-    let english = upstream
-        .profile
-        .locale
-        .to_ascii_lowercase()
-        .starts_with("en");
+    let capitals = gtscribe_text::Capitals::of_locale(&upstream.profile.locale);
+    let english = capitals == gtscribe_text::Capitals::English;
     // Another language is punctuated if a model for it was given.
     let language = (!english)
         .then(|| {
@@ -704,7 +700,7 @@ fn transcribe_post(
                     json_str(&text)
                 )
             } else {
-                record("final", &t.text, format, punctuate, grammar, english)
+                record("final", &t.text, format, punctuate, grammar, capitals)
             };
             if let Some(c) = t.confidence() {
                 body.pop();
@@ -745,7 +741,14 @@ mod tests {
     #[test]
     fn plain_records_carry_only_the_text() {
         assert_eq!(
-            record("final", RAW, false, false, false, true),
+            record(
+                "final",
+                RAW,
+                false,
+                false,
+                false,
+                gtscribe_text::Capitals::English
+            ),
             format!("{{\"type\":\"final\",\"text\":\"{RAW}\"}}")
         );
     }
@@ -753,25 +756,49 @@ mod tests {
     #[test]
     fn partials_without_punctuate_are_only_capitalized() {
         assert_eq!(
-            partial_text(RAW, true, true, true),
+            partial_text(RAW, true, true, gtscribe_text::Capitals::English),
             "They was late and I have went home"
         );
-        assert_eq!(partial_text(RAW, false, false, true), RAW);
+        assert_eq!(
+            partial_text(RAW, false, false, gtscribe_text::Capitals::English),
+            RAW
+        );
     }
 
     #[test]
     fn final_text_follows_the_options() {
-        let punctuated = record("final", RAW, false, true, false, true);
+        let punctuated = record(
+            "final",
+            RAW,
+            false,
+            true,
+            false,
+            gtscribe_text::Capitals::English,
+        );
         assert!(
             punctuated.contains("\"text\":\"They was late and I have went home.\""),
             "{punctuated}"
         );
-        let corrected = record("final", RAW, false, true, true, true);
+        let corrected = record(
+            "final",
+            RAW,
+            false,
+            true,
+            true,
+            gtscribe_text::Capitals::English,
+        );
         assert!(
             corrected.contains("\"text\":\"They were late and I have gone home.\""),
             "{corrected}"
         );
-        let grammar_only = record("final", RAW, false, false, true, true);
+        let grammar_only = record(
+            "final",
+            RAW,
+            false,
+            false,
+            true,
+            gtscribe_text::Capitals::English,
+        );
         assert!(
             grammar_only.contains("\"text\":\"They were late and I have gone home\""),
             "{grammar_only}"
