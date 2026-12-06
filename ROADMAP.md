@@ -442,7 +442,7 @@ reference transcripts, with every transcript retained as evidence.
       language all but never capitalizes there (`case-words lower-any`,
       `language-file`; format `GTSLANG1`, model first), and such capitals
       are undone: 508 → 245 on the FLEURS results of those five, 57 → 49
-      in Spanish and French, 19 more of the reference's own capitals lost
+      in Spanish and French, 20 more of the reference's own capitals lost
       in all. Not for German (nothing gained, nouns lost). Tests: a
       Polish sentence the recognizer produced, names kept, German nouns
       kept, damaged files refused, the model alone still read
