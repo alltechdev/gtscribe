@@ -4,8 +4,11 @@ The endpoint returns words without punctuation. `crates/gtscribe-punct` adds
 sentence ends, question marks and commas with a small built-in English
 model (0.61 MB, no runtime dependencies). Since 5 December 2026 that is
 the recurrent model described under "A recurrent model" below, which reads
-the whole utterance; its scores against the model before it are in the
-table there. The model before it (0.79 MB, three hashed linear
+the whole utterance: 38.8 % of 43,741 held-out utterances exactly right
+where the model before it had 35.4 %, sentence end F1 86.0 % against
+81.2 %, and on speech recognized live 32.3 % against 20.6 % (FLEURS) and
+29.8 % against 24.5 % (LibriSpeech). The full comparison is in the table
+there. The model before it (0.79 MB, three hashed linear
 classifiers) is kept as `crates/gtscribe-punct/model/en-linear.bin`, and
 "the built-in model" in the sections up to that one means it: they are the
 record of how it was measured and improved.
@@ -305,15 +308,47 @@ back. Marks shown that the final text contradicts, for four in a row:
 12.7 % built-in, 10.3 % and 14.5 % for the snapshots; final marks already
 on screen before the end: 75.4 %, 86.5 % and 77.8 %.
 
-The second snapshot is now the built-in model: it is ahead on the
-category set, on held-out text as a whole and on live clips, at the
-price of 42 microseconds per word instead of 2.3. Every offline test of
-the workspace passes with it (`scripts/ci-local.sh`, all checks).
+The second snapshot became the built-in model on 5 December: it was
+ahead on the category set, on held-out text as a whole and on live clips,
+at the price of 42 microseconds per word instead of 2.3. The finished run
+(one pass over 1.37 million utterances) replaced it the same day:
 
-A second set of live clips, made after the change: the 647 FLEURS
+| | Linear model | At 350,000 | Finished (built in) |
+|---|---|---|---|
+| Category set: exactly right | 79 % | 87 % | 86 % |
+| Category set: comma precision / recall | 82 % / 73 % | 92 % / 76 % | 94 % / 76 % |
+| Category set: question mark precision / recall | 91 % / 88 % | 100 % / 88 % | 100 % / 90 % |
+| Held-out: exactly right | 35.4 % | 36.7 % | **38.8 %** |
+| Held-out: sentence end F1 | 81.2 % | 84.6 % | **86.0 %** |
+| Held-out: question mark F1 | 73.7 % | 79.5 % | **81.7 %** |
+| Held-out: comma precision / recall | 62.1 % / 28.1 % | 60.8 % / 33.6 % | **62.6 % / 35.1 %** |
+| Schema-Guided Dialogue: exactly right | 53.0 % | 51.1 % | **54.4 %** |
+| Taskmaster | 38.6 % | 39.6 % | **41.1 %** |
+| Casual chat | 26.7 % | 26.4 % | **28.1 %** |
+| Read sentences | 29.4 % | 33.6 % | **35.9 %** |
+| Novels | 12.8 % | 14.6 % | **15.3 %** |
+| 400 LibriSpeech live clips with pauses: exactly right | 24.5 % | 29.0 % | **29.8 %** |
+| the same: sentence end F1 | 84.2 % | 90.4 % | **91.5 %** |
+| the same: comma precision / recall | 38.6 % / 37.3 % | 49.3 % / 23.7 % | **53.7 % / 26.7 %** |
+| 647 FLEURS live clips with pauses: exactly right | 20.6 % | 30.0 % | **32.3 %** |
+| the same: sentence end F1 | 76.3 % | 84.0 % | **85.6 %** |
+| the same: comma precision / recall | 40.8 % / 28.3 % | 52.4 % / 32.1 % | **56.1 % / 32.2 %** |
+| Partial results, four in a row: shown marks the final text contradicts | 12.7 % | 14.5 % | **12.5 %** |
+| the same, single utterances | 10.9 % | 0.0 % | 5.1 % |
+
+(Live clips: the recurrent models with the pause weights that are the
+default now, the linear model with weights fitted for it. No model takes
+a mark back in partial results.) The finished model also writes the JFK
+sentence right from the text alone ("...can do for you. Ask what you can
+do for your country."). Every offline test of the workspace passes with
+it (`scripts/ci-local.sh` with the second snapshot, `cargo test
+--workspace` with the finished one).
+
+A second set of live clips, made while the second snapshot was built in: the 647 FLEURS
 en_us recordings (read sentences from Wikipedia, with the references'
 own punctuation), recognized live at full speed. From the text alone the
-new model gets 31.1 % of them exactly right, sentence end F1 82.2 %,
+second snapshot gets 31.1 % of them exactly right (the finished model
+32.9 %), sentence end F1 82.2 %,
 comma precision 62.6 % and recall 24.0 %; the linear model 20.7 %, 72.5 %,
 56.5 % and 16.0 %. (`gtscribe-tools pause-levels` makes the level file
 for a manifest of one's own.)
@@ -321,8 +356,8 @@ for a manifest of one's own.)
 Those clips also showed that the weight a pause gives a comma, fitted
 for the linear model on LibriSpeech alone (16 per second of pause), was
 too much for a model that already places commas from the text: readers
-pause where no comma is written. The new model on both sets, for several
-weights:
+pause where no comma is written. The second snapshot on both sets, for
+several weights:
 
 | Comma weight per second of pause | LibriSpeech: exactly right | comma precision / recall | sentence end F1 | FLEURS: exactly right | comma precision / recall | sentence end F1 |
 |---|---|---|---|---|---|---|

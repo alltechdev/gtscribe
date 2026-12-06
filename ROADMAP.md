@@ -399,8 +399,8 @@ Must run on low-end phones and old desktops, so it is tiered:
       web text that it never trained on): 31.1 % exact, sentence end F1
       77.2 %, comma F1 32.4 %; web text and older novels are the hardest.
       Details and the variants tried in [docs/text-quality.md](docs/text-quality.md)
-- [~] Commas: with the recurrent model 92 % precision and 76 % recall on
-      the category set, 60.8 % and 33.6 % on held-out text (the linear
+- [~] Commas: with the recurrent model 94 % precision and 76 % recall on
+      the category set, 62.6 % and 35.1 % on held-out text (the linear
       model: 82 % / 73 % and 62.1 % / 28.1 %): still few on running text
 - [x] The weight a pause gives a comma measured again with the recurrent
       model on two kinds of live clips (400 LibriSpeech, 647 FLEURS
@@ -551,24 +551,23 @@ Must run on low-end phones and old desktops, so it is tiered:
       68% exactly right, sentence ends 94% precision / 91% recall, question
       marks 93 / 83, commas 60 / 27. Weak on commas, lists, long dictation
       and slang
-- [~] A model that reads the whole utterance (`gtscribe_punct::recurrent`:
+- [x] A model that reads the whole utterance (`gtscribe_punct::recurrent`:
       two recurrent layers over hashed word and suffix vectors, a byte per
-      weight, read by `Model::from_bytes` next to the present format;
-      trained in Rust by `examples/nn.rs` with checkpoints). Verified: the
+      weight, 0.61 MB; trained in Rust by `examples/nn.rs` with
+      checkpoints) is the built-in model since 5 December. Verified: the
       gradients against loss differences, the written model against the
       trainer, loading, damaged files, prediction from a word on, pauses
-      (unit tests, `nn --check`); a two-thread run stopped at 3,000 of
-      6,000 utterances and taken up again wrote the same model file, byte
-      for byte, as one that ran through. A snapshot at 350,000 of 1.27 million
-      training utterances against the built-in model: category set 87 %
-      exactly right against 79 %, held-out 36.7 % against 35.4 %, sentence
-      end F1 84.6 % against 81.2 %, comma 60.8 % / 33.6 % against 62.1 % /
-      28.1 %; on 400 live clips with pauses sentence end F1 93.8 % against
-      84.2 %; no mark taken back in partial results; 42 microseconds per
-      word against 2.3 (docs/text-quality.md). That snapshot is the
-      built-in model since 5 December (every offline test of the workspace
-      passes with it; the linear model is kept as `model/en-linear.bin`).
-      Not yet: the finished training run
+      (unit tests, `nn --check`); a stopped and resumed two-thread run
+      writes the same model file. One pass over 1.37 million utterances
+      against the linear model it replaced: held-out exactly right 38.8 %
+      against 35.4 %, sentence end F1 86.0 % against 81.2 %, comma 62.6 % /
+      35.1 % against 62.1 % / 28.1 %, ahead on each of the five sources;
+      category set 86 % against 79 %; live clips with pauses 29.8 % against
+      24.5 % exactly right (LibriSpeech) and 32.3 % against 20.6 %
+      (FLEURS); no mark taken back in partial results; 42 microseconds per
+      word against 2.3; library 0.15 MB smaller (docs/text-quality.md).
+      The linear model is kept as `model/en-linear.bin`
+- [ ] The recurrent model timed on ARM and on a phone
 - [ ] Punctuation good enough to call finished (commas and long dictation)
 
 ## 5. Speed
