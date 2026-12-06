@@ -372,7 +372,11 @@ as it was shown, and reads only the rest again as a whole. The marks it
 changes at the end went from 2.2 to 2.5 % of the words on screen to 1.0
 to 1.3 %. A single utterance is short enough to be read again whole, as
 before (sentence end F1 76.3 % and 76.4 % on 600 novel utterances). If the
-final text does not begin with what was settled, it is read in one piece. The finished model also writes the JFK
+final text does not begin with what was settled, it is read in one piece. On
+the fifth of the LibriSpeech transcripts used above, the marks shown that
+the final text contradicts went from 16.0 % to 9.1 % for four in a row
+(single utterances 9.9 %), and 82.3 % of the final marks are on screen
+before the end. The finished model also writes the JFK
 sentence right from the text alone ("...can do for you. Ask what you can
 do for your country."). Every offline test of the workspace passes with
 it (`scripts/ci-local.sh`, all checks), and so do the relay's nine live
