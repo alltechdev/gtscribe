@@ -231,6 +231,17 @@ gained words, 11 lost some). The silence in front of later sessions rests
 on the JFK recording alone; on this material it does neither good nor harm.
 (Results of both measurements: `docs/evidence/librispeech-silence-in-front.jsonl`.)
 
+**A new session that answers before it is on the books.** The new
+upstream session was started a moment before the session noted that the
+old one's text now belongs to an earlier part. A result of the new one
+arriving in that moment was taken for the old part's text and shown in
+its place, until the final result put both right. The real service takes
+a tenth of a second or more to say anything, so this needs a stalled
+machine; it showed as a test failing now and then on a loaded machine
+(the fake service answers at once): 13 and 7 of 150 runs of that test
+under load, none of 200 since the notes are made under the same lock that
+every result takes, before the new session exists.
+
 ## A connection lost in the middle of a live session
 
 Before results have begun, a lost session is started again with all its

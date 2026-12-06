@@ -1435,6 +1435,10 @@ impl StreamingSession {
         if age < after || !(paused || age >= after + CONTINUE_WITHOUT_PAUSE) || self.tx.is_none() {
             return;
         }
+        // The books are kept under the lock that every result takes, from
+        // before the new part exists (as in `take_over`).
+        let shared = self.shared.clone();
+        let mut state = shared.state.lock().unwrap_or_else(|p| p.into_inner());
         // If the new part cannot be started, the old one simply goes on.
         let Ok((tx, done, reach)) = Self::part(
             &self.options,
@@ -1447,7 +1451,6 @@ impl StreamingSession {
             return;
         };
         let offset = {
-            let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
             let offset = state.micros_before as f64 / 1e6;
             // Until the old part's final result is in, its last partial
             // stands for it.
@@ -1456,6 +1459,7 @@ impl StreamingSession {
             state.micros_before = self.written * 1_000_000 / 32_000;
             offset
         };
+        drop(state);
         // Dropping the old sender ends that part's audio: it finishes by
         // itself and its result is collected later.
         self.tx = Some(tx);
@@ -1545,6 +1549,14 @@ impl StreamingSession {
             .chunks(3200)
             .map(<[u8]>::to_vec)
             .collect();
+        // The books are kept under the lock that every result takes, from
+        // before the new part exists: a result of its own that came at
+        // once would otherwise be taken for the old part's text (seen with
+        // a test service that answers immediately, on a loaded machine:
+        // the caller was shown the new words in place of the old ones
+        // until the final result).
+        let shared = self.shared.clone();
+        let mut state = shared.state.lock().unwrap_or_else(|p| p.into_inner());
         let Ok((tx, done, reach)) = Self::part(
             &self.options,
             &self.shared,
@@ -1556,7 +1568,6 @@ impl StreamingSession {
             return false;
         };
         let offset = {
-            let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
             let offset = state.micros_before as f64 / 1e6;
             // Text of a part whose results gave no position cannot be
             // placed in the audio; all its audio goes to the next part, and
@@ -1567,6 +1578,7 @@ impl StreamingSession {
             state.micros_before = (self.written - self.unreached.len() as u64) * 1_000_000 / 32_000;
             offset
         };
+        drop(state);
         self.earlier.push(Earlier {
             worker: None,
             result: None,

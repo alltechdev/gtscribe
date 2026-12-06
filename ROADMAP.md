@@ -567,6 +567,13 @@ Must run on low-end phones and old desktops, so it is tiered:
       (FLEURS); no mark taken back in partial results; 35 microseconds per
       word against 2.3; library 0.15 MB smaller (docs/text-quality.md).
       The linear model is kept as `model/en-linear.bin`
+- [x] Found and fixed: a continued live session could show the new
+      upstream session's first words in place of the old one's until the
+      final result, when that result came before the session had noted the
+      change (two edge tests failed now and then on a loaded machine: 20 of
+      300 runs before, 0 of 200 after; live: 66 s in four upstream
+      sessions, 132 of 132 words, no partial result shorter than the one
+      before; docs/reliability.md)
 - [ ] The recurrent model timed on ARM and on a phone
 - [x] A second training pass tried: a third of the way through it is not
       ahead of the one-pass model on the category set or on live clips

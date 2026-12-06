@@ -1633,7 +1633,7 @@ fn continued_session_counts_from_its_beginning() {
     let (_, at) = positions
         .iter()
         .find(|(t, _)| t == "hello hello")
-        .expect("a result of the second part");
+        .unwrap_or_else(|| panic!("no result of the second part: {positions:?}"));
     assert!(*at >= 1_000_000, "{positions:?}");
 }
 
