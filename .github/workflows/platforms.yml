@@ -1,11 +1,18 @@
-# Live verification on Linux, Windows and Android. It never runs on ordinary pushes, to keep Actions minutes under
-# control. Start it with the "Run workflow" button, or by committing a
-# change to .github/run-platforms (any change to that file triggers a run).
+# Live verification on Linux (with Firefox), Windows, macOS and Android, on
+# every push to main and every pull request that changes code (documentation
+# alone does not start it), and from the "Run workflow" button, where each
+# job can be left out.
 name: platforms
 on:
   push:
-    paths:
-      - .github/run-platforms
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - docs/**
+  pull_request:
+    paths-ignore:
+      - "**.md"
+      - docs/**
   workflow_dispatch:
     inputs:
       linux:
@@ -16,6 +23,10 @@ on:
         description: Run the Windows job
         type: boolean
         default: true
+      macos:
+        description: Run the macOS job
+        type: boolean
+        default: true
       android:
         description: Run the Android emulator job
         type: boolean
@@ -23,7 +34,7 @@ on:
 
 jobs:
   linux:
-    if: ${{ github.event_name == 'push' || inputs.linux }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.linux }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -44,7 +55,7 @@ jobs:
         run: ls -la target/release/gtscribe target/release/libgtscribe.so
 
   windows:
-    if: ${{ github.event_name == 'push' || inputs.windows }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.windows }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -89,8 +100,66 @@ jobs:
         shell: bash
         run: ls -la target/release/*.exe target/release/*.dll
 
+  macos:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.macos }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Machine
+        run: sw_vers; uname -m; sysctl -n machdep.cpu.brand_string
+      - name: Offline tests
+        run: cargo test --workspace
+      - name: Build release
+        run: cargo build --release --workspace
+      - name: Header as C99 and C++
+        run: |
+          cc -std=c99 -Wall -Wextra -Werror -pedantic -fsyntax-only -x c crates/gtscribe-ffi/include/gtscribe.h
+          c++ -std=c++11 -Wall -Wextra -Werror -fsyntax-only -x c++ crates/gtscribe-ffi/include/gtscribe.h
+      - name: Live - core (direct connection)
+        run: cargo test -p gtscribe-core --test live -- --nocapture --test-threads=1
+        env:
+          GTSCRIBE_LIVE: "1"
+      - name: Live - relay
+        run: cargo test -p gtscribe-server --test relay -- --test-threads=1
+        env:
+          GTSCRIBE_LIVE: "1"
+      - name: Live - Chrome
+        run: cargo test -p gtscribe-server --test browser -- --nocapture --test-threads=1
+        env:
+          GTSCRIBE_LIVE: "1"
+          GTSCRIBE_CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+      - name: Live - CLI file and stdin
+        run: |
+          target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --times | tee out.json
+          grep -q 'ask what you can do for your country' out.json
+          target/release/gtscribe transcribe - --no-partials < tests/fixtures/public-jfk.pcm | grep -q 'for your country'
+          target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --paced --text-mode auto --no-partials | tee auto.json
+          grep -q 'Americans' auto.json
+      - name: Live - C API (dynamic and static)
+        run: |
+          cc -O2 -Wall -Wextra -Werror -Icrates/gtscribe-ffi/include bindings/c/live_test.c \
+            -Ltarget/release -lgtscribe -Wl,-rpath,"$PWD/target/release" -o c_live
+          ./c_live tests/fixtures/public-jfk.pcm models/punct-es.bin
+          cc -O2 -Icrates/gtscribe-ffi/include bindings/c/live_test.c target/release/libgtscribe.a \
+            -framework Security -framework CoreFoundation -o c_live_static
+          ./c_live_static tests/fixtures/public-jfk.pcm | tail -1
+      - name: Live - Java binding (JNI)
+        run: |
+          mkdir classes
+          javac -d classes bindings/java/dev/alltech/gtscribe/*.java bindings/java/LiveTest.java
+          java -Xcheck:jni -Djava.library.path=target/release -cp classes LiveTest tests/fixtures/public-jfk.pcm models/punct-es.bin
+      - name: Live - .NET binding
+        run: |
+          dotnet build bindings/dotnet/LiveTest -c Release -o dotnet-out
+          cp target/release/libgtscribe.dylib dotnet-out/
+          dotnet dotnet-out/LiveTest.dll tests/fixtures/public-jfk.pcm
+      - name: Footprint
+        run: ls -la target/release/gtscribe target/release/gtscribe-server target/release/libgtscribe.dylib target/release/libgtscribe.a
+
   android:
-    if: ${{ github.event_name == 'push' || inputs.android }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.android }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
