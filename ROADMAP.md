@@ -369,6 +369,10 @@ reference transcripts, with every transcript retained as evidence.
       written); by characters Thai 5.3 %, Japanese 6.1 %, Cantonese 10.6 %,
       Mandarin 18.0 %; table and caveats in
       [docs/languages.md](docs/languages.md)
+- [x] Hebrew (`he_IL`) measured the same way, 120 FLEURS dev clips at
+      full speed: WER 30.8 %, character error rate 17.0 %, 9.2 % of the
+      sentences exactly right: the weakest of the 21 by characters (all
+      328 clips at recording speed: 28.5 %, 16.0 %)
 - [x] Scoring for other scripts: marks that belong to a word stay inside it
       (the Hindi joining sign cut words in two); `score --plain` reads
       nothing as English ("2" was scored as "two" in every language);

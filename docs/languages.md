@@ -74,6 +74,7 @@ converts the audio, `gtscribe bench --locale` runs it.
 | Hindi | hi_IN | 120 | 2,693 | 20.2 % | 19.0 % | 10.6 % | 10.8 % |
 | Swahili | sw_KE | 120 | 2,374 | 21.6 % | 21.6 % | 11.6 % | 15.0 % |
 | Dutch | nl_NL | 120 | 2,599 | 23.4 % | 23.4 % | 8.4 % | 5.8 % |
+| Hebrew | he_IL | 120 | 2,053 | 30.8 % | 30.8 % | 17.0 % | 9.2 % |
 | Arabic (Egypt) | ar_EG | 120 | 2,228 | 40.1 % | 10.3 % | 4.5 % | 0.0 % |
 
 Languages written without spaces between words, by characters only:
@@ -85,9 +86,19 @@ Languages written without spaces between words, by characters only:
 | Cantonese | yue_HK | 120 | 4,345 | 10.6 % |
 | Mandarin (simplified) | cmn_Hans_CN | 120 | 4,439 | 18.0 % |
 
+Hebrew was added on 6 December and is the least accurate of them by
+characters: one character in six is wrong or missing. Part of that is
+not hearing: Hebrew spells many words with or without a vowel letter
+("המילים", "המלים"), and eight of the 328 dev recordings are cut off
+before their sentence ends. But words and half sentences are also left
+out where the other languages lose none, and the Hebrew model says
+nothing for 8 to 15 s at a time in a long recording (docs/reliability.md,
+"Nothing said for longer than the read timeout"). There is no Yiddish
+(above).
+
 English on the same kind of material (FLEURS en_us test, 647 clips) is
 9.9 % by words. One Italian clip failed (119 of 120); none in the other
-nineteen languages.
+languages.
 
 The error columns all come from the same results
 (`gtscribe score --plain`, with `--fold`, with `--fold --chars`):
