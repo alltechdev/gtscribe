@@ -492,12 +492,15 @@ reference transcripts, with every transcript retained as evidence.
       recognizer's Egyptian spelling ("الساعه الان" for "الساعة الآن") is
       the same word to the model (`recurrent::spelled`; the Hindi nukta
       likewise). FLEURS dev live (294 recordings, 24 long): sentence end
-      F1 84.5 % and 78.7 % with the Dutch pause weights (89.6 % and
-      43.8 % from the words alone: its readers stop inside sentences,
-      and the words say little in a long dictation; 80.3 % and 79.3 %
-      with the English ones), commas 68 % / 10 %. (First given as 82.5 %
-      and 77.0 %, from evaluation files with the pauses placed 0.4 s
-      late.)
+      F1 85.3 % and 79.0 % with the Dutch pause weights (90.9 % and
+      48.5 % from the words alone: its readers stop inside sentences,
+      and the words say little in a long dictation; 81.3 % and 79.7 %
+      with the English ones), commas 64 % / 13 %. (First given as 82.5 %
+      and 77.0 %, then 84.5 % and 78.7 %: from evaluation files with the
+      pauses placed 0.4 s late, then from an evaluation program built
+      before the spelling fold that the model was trained with.) A word
+      table four times the size, as for Hebrew: 84.3 % and 77.4 %, not
+      taken
       Live through the CLI: a long recording of six sentences, every
       sentence end found and one too many, the comma written "،"
 - [x] Arabic, Hindi and Hebrew through the relay, live: `POST

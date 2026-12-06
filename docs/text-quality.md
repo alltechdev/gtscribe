@@ -1041,8 +1041,8 @@ fed a word at a time with the pauses):
 | Hindi, 21 long | | 80.2 % | 77 % / 18 % | 73.1 %, 77 % / 18 % |
 | Hebrew, 326 recordings | 32.2 % | 88.5 % | 54 % / 10 % | |
 | Hebrew, 24 long | | 77.6 % | 40 % / 11 % | |
-| Arabic, 294 recordings | 36.1 % | 84.5 % | 68 % / 10 % | 38.8 %, 89.6 %, 86 % / 8 % |
-| Arabic, 24 long | | 78.7 % | 53 % / 10 % | 43.8 %, 54 % / 7 % |
+| Arabic, 294 recordings | 39.5 % | 85.3 % | 64 % / 13 % | 41.8 %, 90.9 %, 80 % / 10 % |
+| Arabic, 24 long | | 79.0 % | 59 % / 17 % | 48.5 %, 59 % / 10 % |
 
 **Capitals.** The recognizer writes a capital inside a sentence now and
 then in these languages too ("po czym Rzucając się"): on 1.3 to 1.7 % of

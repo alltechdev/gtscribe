@@ -207,7 +207,7 @@ recognized live, sentence end F1 is 90.6 % (Spanish), 93.5 % (German),
 91.1 % (Polish), 88.7 % (Russian), 82.6 % (Indonesian), 88.9 %
 (Turkish), 91.7 % (Ukrainian), 84.1 % (Vietnamese), 87.1 % (Korean),
 91.1 % (Hindi, written with its danda: "।"), 88.5 % (Hebrew) and
-84.5 % (Arabic, with its own comma and question mark),
+85.3 % (Arabic, with its own comma and question mark),
 and 72 to
 90 % in long dictations of six recordings in a row. The files also undo
 the capitals the recognizer puts inside sentences ("po czym Rzucając"):
