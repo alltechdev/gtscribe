@@ -411,6 +411,14 @@ Five keeps the sentence ends of six and gets more right overall (31.8 %
 of all 3,064 clips against 31.4 %; four: 31.9 %, with sentence ends a
 little worse).
 
+The other pause weights were each moved to either side of their value on
+the 2,017 clips and on FLEURS, and none did better anywhere else: the
+shortest silence that counts as a pause (0.15 s; 0.10, 0.20, 0.25),
+a pause making a sentence end more likely (no; 2 and 4 per second lose
+one and three points of sentence end F1), the weight against a sentence
+end without a pause (-4; -6 and -8 change nothing), and against a comma
+without one (-0.5; 0 and -1).
+
 From the text alone the built-in model gets 29.2 % of them exactly right
 and sentence end F1 86.1 %, the linear model 23.0 % and 72.9 %. On the
 same recordings the formatter leaves 481 stray capitals inside sentences
