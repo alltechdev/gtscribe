@@ -4,7 +4,7 @@
 # collection (CC0) and web text from C4 (ODC-BY), cleaned and split into
 # training, tuning and held-out files as prepare-text-corpus.sh does.
 #
-#   scripts/prepare-text-other-language.sh <language> <Tatoeba code> <Common Voice file> <work dir> <corpus dir> [C4 shards]
+#   scripts/prepare-text-other-language.sh <language> <Tatoeba code> <Common Voice file> <work dir> <corpus dir> [C4 shards] [more C4 files] [of]
 #   scripts/prepare-text-other-language.sh es spa wiki.es.txt work corpus-ml
 #   scripts/prepare-text-other-language.sh de deu wiki.de.txt work corpus-ml
 #   scripts/prepare-text-other-language.sh fr fra wiki-1.fr.txt work corpus-ml
@@ -12,13 +12,14 @@
 #   scripts/prepare-text-other-language.sh pt por sentence-collector.txt work corpus-ml 4
 #   scripts/prepare-text-other-language.sh nl nld sentence-collector.txt work corpus-ml 4
 #   scripts/prepare-text-other-language.sh uk ukr sentence-collector.txt work corpus-ml 2
-#   scripts/prepare-text-other-language.sh hi hin sentence-collector.txt work corpus-ml 2
-#   scripts/prepare-text-other-language.sh ar ara sentence-collector.txt work corpus-ml 4
-#   scripts/prepare-text-other-language.sh he heb sentence-collector.txt work corpus-ml 1
+#   scripts/prepare-text-other-language.sh hi hin sentence-collector.txt work corpus-ml 2 8
+#   scripts/prepare-text-other-language.sh ar ara sentence-collector.txt work corpus-ml 4 8
+#   scripts/prepare-text-other-language.sh he heb sentence-collector.txt work corpus-ml 1 8
 #
 # The Common Voice file is one of those under server/data/<language>/ in
 # its repository; C4 has its held-out web text of a language in 16 files
-# or fewer (the last argument; the first three are used).
+# or fewer (the sixth argument; the first three are used), and far more
+# in its training part (the seventh argument takes that many files of it).
 #
 # Then train (two passes take a quarter of an hour):
 #
@@ -54,7 +55,12 @@ case $lang in
   he) own() { LC_ALL=C.UTF-8 grep -aP '\p{Hebrew}' | LC_ALL=C.UTF-8 grep -avP '[\p{Hangul}\p{Han}\p{Cyrillic}\p{Arabic}]'; } ;;
   *) own() { cat; } ;;
 esac
-zcat "$work"/c4-"$lang"-[012].json.gz | jq -r '.text' | own | "$prepare" > "$out/$lang-c4.all.txt"
+# More web text where a language has little: the first files of C4's
+# training part (1024 files for most languages).
+for k in $(seq 0 $(( ${7:-0} - 1 ))); do
+  dl "https://huggingface.co/datasets/allenai/c4/resolve/main/multilingual/c4-$c4.tfrecord-$(printf '%05d' "$k")-of-${8:-01024}.json.gz" "c4-$lang-more-$k.json.gz"
+done
+zcat "$work"/c4-"$lang"-[012].json.gz $(ls "$work"/c4-"$lang"-more-*.json.gz 2>/dev/null | head -n "${7:-0}") | jq -r '.text' | own | "$prepare" > "$out/$lang-c4.all.txt"
 
 for source in tatoeba wiki c4; do
   f=$out/$lang-$source
