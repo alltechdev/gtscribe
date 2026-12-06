@@ -45,8 +45,8 @@ pub struct Config {
     /// limit. A session is cut to what is left of it.
     pub seconds_per_visitor_per_hour: u64,
     /// Take the visitor's address from the last `X-Forwarded-For` entry
-    /// when the connection comes from this machine (a reverse proxy here
-    /// in front of the relay). Off, every visitor behind such a proxy would
+    /// when the connection comes from this machine or a private address (a
+    /// reverse proxy here, or in a container, in front of the relay). Off, every visitor behind such a proxy would
     /// share the proxy's address.
     pub behind_proxy: bool,
     /// Longest session, in seconds.
@@ -297,7 +297,13 @@ fn visitor_address(
 ) -> std::net::IpAddr {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
     let mut address = peer.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-    if behind_proxy && address.is_loopback() {
+    // The proxy is on this machine: the loopback address, or a private one
+    // (a proxy in a container reaches the relay over a Docker bridge).
+    let nearby = match address {
+        IpAddr::V4(a) => a.is_loopback() || a.is_private(),
+        IpAddr::V6(a) => a.is_loopback() || (a.segments()[0] & 0xfe00) == 0xfc00,
+    };
+    if behind_proxy && nearby {
         if let Some(a) = forwarded
             .and_then(|f| f.rsplit(',').next())
             .and_then(|a| a.trim().parse::<IpAddr>().ok())

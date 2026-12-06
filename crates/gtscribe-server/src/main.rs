@@ -22,9 +22,11 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
   --minutes-per-visitor-per-hour N
                        minutes of sessions one address may use in any hour;
                        a session is cut to what is left. Default no limit
-  --behind-proxy       a reverse proxy on this machine forwards the visitors:
-                       count each by the last X-Forwarded-For address of
-                       connections from this machine, not as one visitor
+  --behind-proxy       a reverse proxy on this machine forwards the visitors
+                       (nginx, Caddy, a Cloudflare tunnel in Docker): count
+                       each by the last X-Forwarded-For address of
+                       connections from this machine or a private address,
+                       not as one visitor
   --format             capitalize sentences in results
   --punctuate          also add punctuation: in full to the final result, and
                        to partials once settled (never taken back)
