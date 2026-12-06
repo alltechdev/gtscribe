@@ -49,9 +49,15 @@ docker run -d --network host --name "$name" \
   -v "$src/data/postgres:/shared/postgres_data" -v "$src:/src" \
   -e UNICORN_BIND_ALL=true "${proxy[@]}" "${extra[@]}" \
   "$image" /sbin/boot >/dev/null
-docker exec "$name" bash -c 'chown -R postgres:postgres /shared/postgres_data; sv restart postgres >/dev/null'
+# Its services come up a few seconds after the container starts.
 for _ in $(seq 120); do
+  docker exec "$name" sv status postgres >/dev/null 2>&1 && break
+  sleep 1
+done
+docker exec "$name" bash -c 'chown -R postgres:postgres /shared/postgres_data && sv restart postgres'
+for i in $(seq 120); do
   docker exec -u postgres "$name" psql -Atqc 'select 1' >/dev/null 2>&1 && break
+  if [ "$i" = 120 ]; then docker logs "$name" | tail -30; echo "Postgres did not start" >&2; exit 1; fi
   sleep 1
 done
 
