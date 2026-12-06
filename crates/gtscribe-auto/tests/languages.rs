@@ -1,0 +1,74 @@
+//! The model files in `models/` with the steps around them: what a
+//! speaker of each language gets for everyday sentences, in one piece and
+//! through the live punctuator.
+
+use gtscribe_auto::{auto_format_in, Language, LivePunctuator};
+use std::sync::Arc;
+
+fn language(file: &str, locale: &str) -> Language {
+    let path = format!("{}/../../models/{file}", env!("CARGO_MANIFEST_DIR"));
+    Language::from_model(&std::fs::read(path).unwrap(), locale).unwrap()
+}
+
+fn both_ways(file: &str, locale: &str, raw: &str, expected: &str) {
+    let language = language(file, locale);
+    assert_eq!(auto_format_in(raw, &[], &language), expected, "{locale}");
+    let mut live = LivePunctuator::new().in_language(Arc::new(language));
+    let mut said = String::new();
+    for word in raw.split(' ') {
+        if !said.is_empty() {
+            said.push(' ');
+        }
+        said.push_str(word);
+        let shown = live.partial(&said);
+        assert_eq!(
+            gtscribe_text::word_signature(&shown),
+            gtscribe_text::word_signature(&said),
+            "{locale}: a partial result changed the words"
+        );
+    }
+    assert_eq!(live.finish(raw), expected, "{locale}, live");
+}
+
+#[test]
+fn spanish() {
+    both_ways(
+        "punct-es.bin",
+        "es_ES",
+        "dónde está la estación de tren no lo sé creo que está cerca del centro",
+        "\u{bf}Dónde está la estación de tren? No lo sé. Creo que está cerca del centro.",
+    );
+}
+
+#[test]
+fn german() {
+    both_ways(
+        "punct-de.bin",
+        "de_DE",
+        "wie spät ist es ich glaube dass wir jetzt gehen sollten weil es schon dunkel wird",
+        "Wie spät ist es? Ich glaube, dass wir jetzt gehen sollten, weil es schon dunkel wird.",
+    );
+    both_ways(
+        "punct-de.bin",
+        "de_DE",
+        "ich weiß nicht ob er kommt aber wir warten noch ein bisschen",
+        "Ich weiß nicht, ob er kommt, aber wir warten noch ein bisschen.",
+    );
+}
+
+#[test]
+fn french() {
+    let raw = "est-ce que tu viens ce soir oui je viens après le travail";
+    both_ways(
+        "punct-fr.bin",
+        "fr_FR",
+        raw,
+        "Est-ce que tu viens ce soir\u{a0}? Oui, je viens après le travail.",
+    );
+    both_ways(
+        "punct-fr.bin",
+        "fr_CA",
+        raw,
+        "Est-ce que tu viens ce soir? Oui, je viens après le travail.",
+    );
+}
