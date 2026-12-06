@@ -1133,6 +1133,18 @@ mod tests {
     #[test]
     fn pauses_survive_the_part_left_alone() {
         let words = long_dictation();
+        // The speaker pauses half a second after every sentence (they are
+        // 4, 6, 10, 7, 10 and 8 words long, over and over), and two
+        // seconds after the second.
+        let mut ends = Vec::new();
+        let mut at = 0;
+        for length in [4, 6, 10, 7, 10, 8].iter().cycle() {
+            at += length;
+            if at > 150 {
+                break;
+            }
+            ends.push(at - 1);
+        }
         let mut live = LivePunctuator::new();
         let mut raw = String::new();
         for (i, word) in words[..150].iter().enumerate() {
@@ -1141,13 +1153,21 @@ mod tests {
             }
             raw.push_str(word);
             live.partial(&raw);
-            // A long pause after the tenth word.
             if i == 9 {
                 live.pause(2.0);
+            } else if ends.contains(&i) {
+                live.pause(0.5);
             }
         }
         assert!(live.frozen_pauses.len() > 10);
         assert_eq!(live.frozen_pauses[9], 2.0);
-        assert_eq!(live.frozen_pauses.iter().filter(|p| **p > 0.0).count(), 1);
+        for (i, pause) in live.frozen_pauses.iter().enumerate() {
+            let expected = match i {
+                9 => 2.0,
+                i if ends.contains(&i) => 0.5,
+                _ => 0.0,
+            };
+            assert_eq!(*pause, expected, "after word {i}");
+        }
     }
 }

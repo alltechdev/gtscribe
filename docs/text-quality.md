@@ -347,8 +347,37 @@ held-out text 39.2 % exactly right against 38.8 % (with the threshold the
 trainer picked for it, 0.40), but 85 % against 86 % on the category set,
 28.5 % against 29.8 % on the LibriSpeech live clips and 32.6 % against
 32.3 % on the FLEURS ones. Nothing in that says more passes over this
-text help; it was stopped and the one-pass model stays. More and other
-text is what is left to try.
+text help; it was stopped. More and other text did:
+
+**A wider mix.** The model went on training, from where the one pass
+ended, on 722,000 utterances of which 300,000 were of kinds it had not
+seen: web text (C4, 168,000), novels (Project Gutenberg, 55,000) and
+children's stories (TinyStories, 78,000), with less of the five dialogue
+and sentence sources (422,000 together). That is the built-in model now.
+
+| | One pass, five sources | After the wider mix (built in) |
+|---|---|---|
+| Category set: exactly right | 86 % | **87 %** |
+| Category set: comma precision / recall | 94 % / 76 % | 97 % / 73 % |
+| 400 LibriSpeech live clips with pauses: exactly right | 29.8 % | **31.2 %** |
+| the same: sentence end F1 | 91.5 % | **93.0 %** |
+| the same: comma precision / recall | 53.7 % / 26.7 % | **55.4 % / 36.5 %** |
+| 647 FLEURS live clips with pauses: exactly right | 32.3 % | **33.1 %** |
+| the same: sentence end F1 | 85.6 % | **87.8 %** |
+| the same: comma precision / recall | 56.1 % / 32.2 % | 54.2 % / 35.6 % |
+| Web text, held out (13,669 utterances): exactly right | 16.1 % | **17.5 %** |
+| Stories, held out (14,041): exactly right | 35.6 % | **54.2 %** |
+| The five earlier held-out sets (43,741): exactly right | **38.8 %** | 37.6 % |
+| the same: sentence end F1 | **86.0 %** | 85.8 % |
+| the same: comma precision / recall | 62.6 % / 35.1 % | 61.0 % / 37.0 % |
+| Schema-Guided Dialogue / Taskmaster: exactly right | **54.4 % / 41.1 %** | 52.2 % / 38.6 % |
+| Read sentences / novels | 35.9 % / 15.3 % | 35.5 % / **16.0 %** |
+
+It gives up two points on task-oriented dialogue text, which it now sees
+less of, and gains on everything that was recognized from speech and on
+both kinds of text it had never been scored on; over all seven held-out
+sets 37.0 % against 33.8 % exactly right. Speech is what this is for, so
+the wider model is built in.
 
 On all 2,620 transcripts the picture for long dictation is less good
 than that sample says: with the finished model the final text contradicts

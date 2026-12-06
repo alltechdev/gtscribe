@@ -575,6 +575,12 @@ Must run on low-end phones and old desktops, so it is tiered:
       sessions, 132 of 132 words, no partial result shorter than the one
       before; docs/reliability.md)
 - [ ] The recurrent model timed on ARM and on a phone
+- [x] Trained on with a wider mix (web text, novels and stories added,
+      722,000 utterances) and built in: live clips with pauses 31.2 %
+      exactly right (29.8 %) on LibriSpeech and 33.1 % (32.3 %) on FLEURS,
+      sentence end F1 93.0 % and 87.8 % (91.5 %, 85.6 %); held-out stories
+      54.2 % (35.6 %), web text 17.5 % (16.1 %); task dialogue two points
+      lower (docs/text-quality.md)
 - [x] A second training pass tried: a third of the way through it is not
       ahead of the one-pass model on the category set or on live clips
       (docs/text-quality.md); stopped
