@@ -397,9 +397,13 @@ an ordinary utterance, in the median), and their word error rate stays at
 
 It is **off unless asked for**: what it raises is whatever speech is far
 below the loudest, and in a noisy place that is other people talking
-while the speaker is silent, which the service rightly leaves out. (That
-is how it is built; it has not been measured with real background
-talk.) Switch it on for one microphone and several speakers, or a
+while the speaker is silent, which the service leaves out in part. Measured with another reader's
+utterance, 25 dB down, put between three utterances of a speaker (30
+recordings): the service writes 59 % of the other voice's words as it
+is, and 76 % through the leveller; the speaker's own words stay (98.6
+and 97.6 %). (A voice between utterances, not one talking over the
+speaker, which the leveller does not raise: the level it follows is then
+the speaker's.) Switch it on for one microphone and several speakers, or a
 speaker who moves: `Options::steady_level`, `steady_level = on` in a
 profile (which reaches C, Java and .NET), `--steady-level` in the CLI
 and on the relay. Checked live through the CLI on a recording with the
