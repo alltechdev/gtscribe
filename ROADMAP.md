@@ -488,6 +488,10 @@ reference transcripts, with every transcript retained as evidence.
       and the words say little in a long dictation), commas 71 % / 13 %.
       Live through the CLI: a long recording of six sentences, every
       sentence end found and one too many, the comma written "،"
+- [x] Arabic, Hindi and Hebrew through the relay, live: `POST
+      /transcribe?locale=ar_EG` (and `hi_IN`, `he_IL`) with
+      `--punctuation-model ar=... hi=... he=...` returns the text with
+      the marks of each script
 - [x] Swahili trained and left out: 25,000 sentences of text are too
       few (sentence end F1 58 % in long dictations)
 - [x] Tried and not adopted: a model that takes the pause after each word
