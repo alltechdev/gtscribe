@@ -461,6 +461,14 @@ the built-in model stays. (Building the punctuation crate for speed also
 made the trainer three times as fast: a pass like this takes 20 minutes
 on the development machine where the first took a day of sittings.)
 
+**A larger model.** 192 units in each layer and vectors of 32 numbers
+instead of 128 and 24 (about twice the arithmetic per word), trained the
+same way: after 800,000 utterances its training loss was 0.1391 where
+the smaller model's was 0.1396, and it had 54.5 % of the first 2,000
+Schema-Guided Dialogue utterances exactly right where the smaller had
+54.7 %. The run was stopped there: size is not what holds this back
+either.
+
 A third stage (889,000 utterances, the same eight sources with more
 dialogue again) was better on text and not on speech: 38.4 % against
 37.6 % exactly right on the five earlier held-out sets, 17.8 % against

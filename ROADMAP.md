@@ -630,6 +630,9 @@ Must run on low-end phones and old desktops, so it is tiered:
       model trained the same way: 38.6 % against 38.3 % on held-out text,
       no consistent difference on the three sets of live clips; the
       library reads both, the built-in model stays
+- [x] A larger model tried (192 units, twice the arithmetic): the same
+      training loss and score as the 128-unit one after 800,000 utterances
+      (0.1391 against 0.1396; 54.5 % against 54.7 %); stopped
 - [x] A third training stage tried (889,000 utterances, more dialogue
       again): better on held-out text (38.4 % against 37.6 %), not on the
       live clips (30.2 % against 31.2 %, 31.8 % against 33.2 %); not built in
