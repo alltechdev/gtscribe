@@ -674,7 +674,9 @@ auto`) by the build just before the cue and by the one with it, the
 final texts scored against the punctuated references (`gtscribe-tools
 score-formatting`, the same 7,167 words): sentence ends 58.1 / 51.0 /
 54.3 → 63.3 / 56.9 / 60.0 (precision / recall / F1), commas 44.3 →
-45.0, sentence starts left small 124 → 112.
+45.0, sentence starts left small 124 → 112. Its cost: 70 s of speech as live
+input with punctuation took 620–710 ms of CPU before and 670–730 ms with
+it, memory the same; it is worked out only at pauses of 0.3 s or more.
 
 Fitted on the whole set, as shipped: −0.090 logits
 per dB louder, +0.080 per semitone higher, ×1.5. Measured offline first

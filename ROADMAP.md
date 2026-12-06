@@ -522,7 +522,10 @@ reference transcripts, with every transcript retained as evidence.
       piece sizes); the test recording's text is unchanged, live. End to
       end, live through the CLI at speaking speed, 60 long recordings of
       the readers not fitted on, the build before against the build with
-      it: sentence end F1 54.3 → 60.0 %, commas 44.3 → 45.0 %
+      it: sentence end F1 54.3 → 60.0 %, commas 44.3 → 45.0 %. Cost: a
+      70 s recording as live input with punctuation took 620–710 ms of
+      CPU before and 670–730 ms with it (two runs each), peak memory the
+      same (10.7 MB). Full `ci-local.sh --live` passed with it (`c8ff54b`)
 - [x] Tried and not adopted (6 December): each pause measured against
       the speaker's own median pause in the recording, since readers
       differ in how long they stop. Sentence end F1 on the 299 long
