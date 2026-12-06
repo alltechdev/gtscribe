@@ -573,6 +573,12 @@ Must run on low-end phones and old desktops, so it is tiered:
       the linear one) but 18.3 % in long dictation (14.8 %), on all 2,620
       LibriSpeech transcripts; none is taken back while speaking. Holding
       back six or eight words instead of four does not lower it (measured)
+- [x] The final text of a long dictation keeps the beginning that partial
+      results had settled and reads only the rest again
+      (`LivePunctuator::finish`): sentence end F1 against references 66.0 %
+      (63.0 % read in one piece) on novels, 76.1 % (71.9 %) on chat, 78.9 %
+      (80.3 %) on read sentences, and half as many marks changed at the
+      end (`live_accuracy` example; unit test)
 - [ ] Punctuation good enough to call finished (commas and long dictation)
 
 ## 5. Speed

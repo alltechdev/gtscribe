@@ -352,7 +352,27 @@ linear one did. Waiting for more words does not change that: on a
 fifth of the transcripts, holding back six or eight words instead of four
 gave 18.1 % and 17.3 % against 16.0 % for four in a row and 10.6 % and
 10.0 % against 10.1 % for single utterances, and showed marks later. The
-hold stays at four. The finished model also writes the JFK
+hold stays at four.
+
+What did help is the final text itself. `LivePunctuator::finish` used to
+punctuate the whole dictation again in one piece. Against the references
+(`live_accuracy`: held-out utterances four in a row, fed a word at a
+time, 300 sequences from each source) that is not better for a long
+dictation, and it rewrites sentences the speaker saw settle long before:
+
+| Sentence end F1, four in a row | In one piece | Marks shown kept, last words decided at the end | Settled beginning kept, the rest read again (now) |
+|---|---|---|---|
+| Novels | 63.0 % | 64.6 % | **66.0 %** |
+| Read sentences | **80.3 %** | 74.3 % | 78.9 % |
+| Casual chat | 71.9 % | **76.5 %** | 76.1 % |
+
+So the final text now keeps the beginning that partial results had
+settled (everything before a sentence end at least 48 words back) exactly
+as it was shown, and reads only the rest again as a whole. The marks it
+changes at the end went from 2.2 to 2.5 % of the words on screen to 1.0
+to 1.3 %. A single utterance is short enough to be read again whole, as
+before (sentence end F1 76.3 % and 76.4 % on 600 novel utterances). If the
+final text does not begin with what was settled, it is read in one piece. The finished model also writes the JFK
 sentence right from the text alone ("...can do for you. Ask what you can
 do for your country."). Every offline test of the workspace passes with
 it (`scripts/ci-local.sh`, all checks), and so do the relay's nine live

@@ -532,6 +532,31 @@ impl LivePunctuator {
             self.pause(seconds);
         }
         self.ahead.clear();
+        // The beginning of a long dictation that was settled while it was
+        // spoken stays as it was shown: only the part still open is read
+        // again as a whole. (Measured on long dictation from three kinds
+        // of text: sentence ends closer to the references on two, a little
+        // further on one, and half as many marks changed at the end;
+        // docs/text-quality.md.)
+        if !self.frozen_raw.is_empty() {
+            if let Some(open) = self.open_part(raw).map(str::to_owned) {
+                let same = self
+                    .words
+                    .iter()
+                    .zip(open.split_whitespace())
+                    .take_while(|(a, b)| **a == b.to_lowercase())
+                    .count();
+                let pauses: Vec<f32> = self.pauses[..same.min(self.pauses.len())].to_vec();
+                let all = self.after_frozen(&auto_format_timed(&open, &pauses));
+                self.words.clear();
+                self.marks.clear();
+                self.pauses.clear();
+                self.frozen_raw.clear();
+                self.frozen_text.clear();
+                self.frozen_pauses.clear();
+                return all;
+            }
+        }
         self.thaw();
         let same = self
             .words
@@ -1048,6 +1073,38 @@ mod tests {
         assert_eq!(word_signature(&last), word_signature(&raw));
         assert!(last.ends_with('.') || last.ends_with('?'));
         assert!(live.frozen_raw.is_empty() && live.words.is_empty());
+    }
+
+    #[test]
+    fn the_final_text_keeps_the_settled_beginning_as_it_was_shown() {
+        let words = long_dictation();
+        let raw = words.join(" ");
+        let mut live = LivePunctuator::new();
+        for n in 1..=words.len() {
+            live.partial(&words[..n].join(" "));
+        }
+        let settled = live.frozen_text.clone();
+        assert!(settled.split_whitespace().count() > 100);
+        let last = live.finish(&raw);
+        // What the speaker saw settle is not written again.
+        assert!(last.starts_with(&settled), "{last}");
+        assert_eq!(word_signature(&last), word_signature(&raw));
+        assert!(last.ends_with('.') || last.ends_with('?'));
+        // Ready for the next utterance.
+        assert!(live.frozen_raw.is_empty() && live.frozen_text.is_empty());
+        assert!(live.frozen_pauses.is_empty() && live.words.is_empty());
+        assert_eq!(live.partial("what time is it"), "What time is it");
+
+        // A final text whose beginning is not what was settled is read as
+        // a whole.
+        let mut live = LivePunctuator::new();
+        for n in 1..=words.len() {
+            live.partial(&words[..n].join(" "));
+        }
+        let changed = format!("well {raw}");
+        let last = live.finish(&changed);
+        assert_eq!(word_signature(&last), word_signature(&changed));
+        assert_eq!(last, auto_format(&changed));
     }
 
     #[test]
