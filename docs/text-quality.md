@@ -1047,8 +1047,8 @@ Turkish, ends its sentences with the verb: the words alone find nine in
 ten sentence ends even in long dictations, pauses add nothing, and there
 are next to no commas (its file has no words for capitals; the script
 has none). A Swahili model was trained too and is not in `models/`:
-with 25,000 sentences of text it finds 58 % of the sentence ends of long
-dictations at 54 % precision. In the other eleven languages the long
+with 25,000 sentences of text its sentence end F1 in long dictations is
+58 % (54 % precision). In the other eleven languages the long
 dictations gain most: a sentence end F1 of 56 to 75 % from the words
 alone (33 % in Vietnamese) becomes 72 to 77 % (Dutch, Indonesian,
 Vietnamese, Ukrainian) and 82 to 89 %.
