@@ -1,10 +1,28 @@
 # gtscribe dictation for Discourse
 
-A theme component that adds a microphone button to the composer. Speech is
-streamed to your own `gtscribe-server` and the text appears at the cursor as
-you speak.
+A theme component that adds a dictation button to the composer: speak, and
+the text appears at the cursor as you speak, punctuated, in each member's
+own language.
 
-## Install
+## On JTech Forums
+
+Made for [JTech Forums](https://forums.jtechforums.org), and ready to use
+there with nothing to set up: it talks to the public gtscribe relay
+(`wss://gtscribe.alltech.dev/ws`), which accepts jtechforums.org and gives
+every session everything it has: punctuation in 17 languages, grammar fixes
+in English, capitals. Each member is understood in their own interface
+language (Hebrew, English, Spanish and the rest; the **locale** setting
+fixes one language for everyone instead).
+
+Install: Admin → Customize → Themes → Components → Install → From a git
+repository → `https://github.com/alltechdev/discourse-gtscribe`, then add
+the component to the JTech theme (or whichever theme the forum uses). To
+update later: the component's **Check for updates**, then **Update**.
+
+## On another forum
+
+The public relay only accepts JTech Forums. Run a relay of your own and put
+its address in **relay url**:
 
 1. Run `gtscribe-server` somewhere your forum's users can reach over HTTPS,
    allowing your forum's origin:
@@ -13,10 +31,11 @@ you speak.
    gtscribe-server --listen 127.0.0.1:8787 --allow-origin https://forum.example --punctuate --grammar
    ```
 
-   `--punctuate` adds punctuation and capitals (English), `--grammar` fixes
-   certain grammar slips in the final text, and `--auto-stop 2` ends a
-   dictation by itself after two seconds of quiet. Leave them out for
-   other languages and use `--format` (capitals only).
+   `--punctuate` adds punctuation and capitals (English; add
+   `--punctuation-model he=models/punct-he.bin` and the like for each other
+   language your members speak), `--grammar` fixes certain grammar slips in
+   English, and `--auto-stop 2` ends a dictation by itself after two seconds
+   of quiet.
 
    and put it behind your reverse proxy, for example with nginx:
 
@@ -39,9 +58,8 @@ you speak.
    `alltechdev/gtscribe` keep getting the same updates there.)
 3. In the component's settings, set **relay url** to
    `wss://forum.example/gtscribe/ws` and add the component to your theme.
-   Set **locale** if your forum is not in English (for example `es_ES`).
-   The default relay url is the public preview
-   (`wss://gtscribe.alltech.dev/ws`), which accepts jtechforums.org only.
+   Members are understood in their own interface language; set **locale**
+   to fix one for everyone (for example `es_ES`).
 
 The button's icon is `microphone-lines` (setting **button icon**), not the
 plain microphone, so it is told apart from a voice-message button such as

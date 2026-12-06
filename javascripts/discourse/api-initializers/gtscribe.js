@@ -1,5 +1,5 @@
 import { apiInitializer } from "discourse/lib/api";
-import { i18n } from "discourse-i18n";
+import I18n, { i18n } from "discourse-i18n";
 import { MicrophoneError, RelayError, startDictation } from "../lib/gtscribe-client";
 
 // Characters that Markdown would read as formatting, escaped so that dictated
@@ -9,6 +9,30 @@ function escapeMarkdown(text) {
     .replace(/[\\`*_[\]<>#|~&]/g, "\\$&")
     .replace(/^(\d+)([.)])/, "$1\\$2")
     .replace(/^([-+=])/, "\\$1");
+}
+
+// The speech locale for a Discourse interface language: the language with
+// the region its speakers most often have, or the interface's own region.
+const SPEECH_LOCALES = {
+  ar: "ar_EG", bg: "bg_BG", ca: "ca_ES", cs: "cs_CZ", da: "da_DK", de: "de_DE",
+  el: "el_GR", en: "en_US", en_GB: "en_GB", es: "es_ES", et: "et_EE", fa_IR: "fa_IR",
+  fi: "fi_FI", fr: "fr_FR", gl: "gl_ES", he: "he_IL", hr: "hr_HR", hu: "hu_HU",
+  hy: "hy_AM", id: "id_ID", it: "it_IT", ja: "ja_JP", ko: "ko_KR", lt: "lt_LT",
+  lv: "lv_LV", nb_NO: "nb_NO", nl: "nl_NL", pl_PL: "pl_PL", pt: "pt_PT",
+  pt_BR: "pt_BR", ro: "ro_RO", ru: "ru_RU", sk: "sk_SK", sl: "sl_SI", sr: "sr_RS",
+  sv: "sv_SE", sw: "sw_KE", te: "te_IN", th: "th_TH", tr_TR: "tr_TR", uk: "uk_UA",
+  ur: "ur_PK", vi: "vi_VN", zh_CN: "cmn_Hans_CN", zh_TW: "cmn_Hant_TW",
+};
+
+// The language to recognize: the component's locale setting when set,
+// otherwise the reader's own interface language.
+function speechLocale() {
+  const fixed = settings.locale?.trim();
+  if (fixed) {
+    return fixed;
+  }
+  const ui = I18n.currentLocale?.() || "";
+  return SPEECH_LOCALES[ui] || SPEECH_LOCALES[ui.split(/[_-]/)[0]] || undefined;
 }
 
 // Adds a dictation button to the composer toolbar. While listening, the
@@ -115,7 +139,7 @@ export default apiInitializer((api) => {
         }
 
         try {
-          const dictation = await startDictation({ url, onPartial: replace, locale: settings.locale?.trim() || undefined });
+          const dictation = await startDictation({ url, onPartial: replace, locale: speechLocale() });
           session = { dictation, commit: replace };
           setListening(true);
         } catch (error) {
