@@ -104,6 +104,28 @@ this number says more about how conversation is transcribed than about
 accents: US English speakers score no better than the others here. A group
 with few clips is one or two speakers.
 
+### The speaker's own English locale
+
+The table above sent everything as `en_US`. The service also has English
+models of its own for other countries (docs/languages.md). The same
+segments again, 6 December 2026, under the US locale and under the
+speaker's own ([raw results](evidence/accent-locales/)):
+
+| Speakers | Segments | Words | `en_US` | Their own locale |
+|---|---|---|---|---|
+| Scottish English | 47 | 672 | 35.4 % | 33.0 % (`en_GB`) |
+| Mainstream US English | 85 | 1,080 | 35.5 % | 33.7 % (`en_GB`) |
+| Indian English | 148 | 2,159 | 22.6 % | **68.2 %** (`en_IN`) |
+
+`en_GB` hears more words right (Scottish: 58 words heard wrong instead of
+84; "no one play Scrabble with me anymore" where `en_US` wrote "no one
+place grab it"), for US speakers in conversation as well, by about two
+points, which is near the variation between runs. `en_IN` is a trap: it
+returns nothing at all for half the segments of Indian speakers (74 of
+150, against 24 under `en_US`), and on the test recording it writes "and
+so my cell America as not what you are country can do for you". Use
+`en_US` (or `en_GB`) for Indian English speakers, not `en_IN`.
+
 ## Speech Commands (single words)
 
 One-second recordings of one word, by thousands of people on their own

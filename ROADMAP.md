@@ -357,6 +357,11 @@ reference transcripts, with every transcript retained as evidence.
       exact; `en_GB` and `en_AU` differ by one word; `en_IN` drops several;
       `es_ES` returns Spanish words; `fr_FR` returns nothing; an unknown
       locale (`xx_XX`) behaves like `en_US`
+- [x] Accents under their own locale, live, EdAcc conversation: Scottish
+      English 35.4 % → 33.0 % with `en_GB`, US English 35.5 % → 33.7 %
+      with `en_GB`, Indian English 22.6 % → 68.2 % with `en_IN` (half the
+      segments come back empty): `en_IN` is not to be used for Indian
+      speakers of English ([docs/accuracy.md](docs/accuracy.md))
 - [x] Which locales the service accepts, probed live with 112 codes: 103
       select their own language model, about 75 languages
       ([docs/languages.md](docs/languages.md))
