@@ -1,0 +1,58 @@
+# Is the occasional dropped session (the upload closed within 0.3 s, before
+# any response) caused by the development machine's outbound proxy, or by
+# Google? The same measurement as there, on a runner's direct connection:
+# 300 LibriSpeech clips sent as fast as possible, eight at a time, with
+# retries off, then on (ROADMAP, section 2, "dropped at startup").
+# Start it with "Run workflow", or by committing a change to .github/run-drops.
+name: drops
+on:
+  push:
+    paths:
+      - .github/run-drops
+  workflow_dispatch:
+
+jobs:
+  drops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p gtscribe-cli -p gtscribe-tools
+      - uses: actions/cache@v4
+        with:
+          path: |
+            data/test-clean.tar.gz
+            data/pc.tar.gz
+          key: librispeech-test-clean-pc-v1
+      - name: 300 clips
+        run: |
+          command -v ffmpeg || { sudo apt-get update -q && sudo apt-get install -yq ffmpeg; }
+          mkdir -p data && cd data
+          [ -f test-clean.tar.gz ] || curl -sSfL --retry 3 -o test-clean.tar.gz https://www.openslr.org/resources/12/test-clean.tar.gz
+          [ -f pc.tar.gz ] || curl -sSfL --retry 3 -o pc.tar.gz https://www.openslr.org/resources/145/manifests.tar.gz
+          tar xzf test-clean.tar.gz
+          mkdir pc && tar xzf pc.tar.gz -C pc
+          ../target/release/gtscribe-tools pause-data pc LibriSpeech/test-clean ../clips 300
+      - name: Retries off, then on, then off again (direct connection)
+        run: |
+          for pass in off-1:0 on:2 off-2:0; do
+            name=${pass%%:*}; retries=${pass##*:}
+            target/release/gtscribe bench clips/manifest.tsv "$name.jsonl" --jobs 8 --retries "$retries"
+            scripts/bench-summary.sh "$name.jsonl" "retries $name" | tee -a summary.txt
+          done
+          # How quickly each failed session ended, and what it said.
+          jq -c 'select(.error) | {class, error, elapsed_s, attempts}' off-*.jsonl on.jsonl | head -40 | tee -a summary.txt
+      - name: Summary
+        if: always()
+        run: |
+          { echo '```'; cat summary.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat summary.txt 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drops
+          path: |
+            *.jsonl
+            summary.txt
