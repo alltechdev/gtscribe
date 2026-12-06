@@ -149,12 +149,14 @@ impl Language {
         let language = parts.next().unwrap_or("").to_lowercase();
         let region = parts.next().unwrap_or("").to_uppercase();
         model.options.dotted_capital = language == "tr" || language == "az";
-        if language == "de" || language == "ru" {
+        if language == "de" || language == "ru" || language == "tr" {
             // German commas follow the grammar, and the model finds most
             // of them in the words; pauses count for less than in English
             // (fitted on 363 German recordings and 59 long ones recognized
             // live, docs/text-quality.md). Russian ones do too, and its
-            // recordings score best with the same weights.
+            // recordings score best with the same weights; so do the
+            // Turkish ones, where the verb at the end of a sentence says
+            // more than any pause.
             model.options.pause = gtscribe_punct::PauseWeights {
                 min: 0.15,
                 cap: 0.5,

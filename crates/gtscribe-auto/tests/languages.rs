@@ -166,6 +166,23 @@ fn indonesian() {
 }
 
 #[test]
+fn turkish() {
+    both_ways(
+        "punct-tr.bin",
+        "tr_TR",
+        "bana yardım edebilir misin teşekkür ederim yarın sabah döneceğim",
+        "Bana yardım edebilir misin? Teşekkür ederim. Yarın sabah döneceğim.",
+    );
+    // "i" and "ı" each get their own capital.
+    both_ways(
+        "punct-tr.bin",
+        "tr_TR",
+        "ılık bir gündü ve herkes dışarıdaydı istanbul çok kalabalıktı",
+        "Ilık bir gündü ve herkes dışarıdaydı. İstanbul çok kalabalıktı.",
+    );
+}
+
+#[test]
 fn stray_capitals_are_undone_with_the_words_of_the_language() {
     // The recognizer writes capitals inside Polish sentences now and
     // then; the file brings the words that are all but never capitalized.

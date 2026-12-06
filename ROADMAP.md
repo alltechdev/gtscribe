@@ -421,6 +421,14 @@ reference transcripts, with every transcript retained as evidence.
       of the nine). FLEURS dev live (350 recordings, 58 long): exactly
       right 34.9 %, sentence end F1 82.6 %, long 74.4 %; stray capitals
       106 → 52
+- [x] Turkish (`-tr`; held-out exactly right 49.3 %). FLEURS dev live
+      (335 recordings, 53 long): exactly right 34.0 %, sentence end F1
+      88.9 %, long 86.4 %; almost no commas. Sentence starts get the
+      dotted capital ("İstanbul", "Ilık"), and the check that formatting
+      changed no word treats the Turkish i letters as one (unit tests);
+      stray capitals 193 → 79, the most of any language. Open: without a
+      model (plain sentence capitals in the CLI and the relay) a Turkish
+      "i" still gets the undotted capital
 - [x] Tried and not adopted: a model that takes the pause after each word
       as an input (format `GTSPUNR3`, `nn --pauses [--hesitation K]`,
       pauses drawn from the lengths measured in long dictation). Long
