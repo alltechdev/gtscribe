@@ -403,6 +403,10 @@ reference transcripts, with every transcript retained as evidence.
       German (French without a model comes back capitalized only), the C
       test program (8 new checks, model refused when cut off or not a
       model) and the Java one under `-Xcheck:jni` (4 new checks)
+- [x] Live, another language across the service's session limit: a
+      Spanish dictation of 275 s at speaking speed with its model, two
+      upstream sessions: 545 words for the reference's 543, 23 sentence
+      ends for its 29, 2.9 s of processor time, 8.3 MB
 - [x] Italian, Portuguese and Dutch the same way (`models/punct-it.bin`,
       `-pt`, `-nl`; held-out text exactly right 30.7 / 25.2 / 36.1 %).
       FLEURS dev recognized live (391 / 386 / 171 recordings, 63 / 64 /
