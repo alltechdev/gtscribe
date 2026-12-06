@@ -419,6 +419,12 @@ Five keeps the sentence ends of six and gets more right overall (31.8 %
 of all 3,064 clips against 31.4 %; four: 31.9 %, with sentence ends a
 little worse).
 
+The model's own comma threshold (0.45) was moved as well: at 0.35, 0.40,
+0.50 and 0.55 the 2,017 clips give 30.8, 31.1, 30.8 % (0.45: 31.2 %)
+exactly right, held-out text 37.6, 37.7, 37.3 % (37.6 %); lower finds
+more commas and gets fewer of them right (38 % found and 55 % right at
+0.35, 28 % and 59 % at 0.50). It stays.
+
 The other pause weights were each moved to either side of their value on
 the 2,017 clips and on FLEURS, and none did better anywhere else: the
 shortest silence that counts as a pause (0.15 s; 0.10, 0.20, 0.25),
