@@ -531,6 +531,20 @@ reference transcripts, with every transcript retained as evidence.
       70 s recording as live input with punctuation took 620–710 ms of
       CPU before and 670–730 ms with it (two runs each), peak memory the
       same (10.7 MB). Full `ci-local.sh --live` passed with it (`c8ff54b`)
+- [x] Tried and not adopted (6 December): stronger sentence-end weights
+      together with the voice cue. 6/s from 0.3 to 1.25 s: long dictation
+      of unseen readers 63.4 → 69.7 % and 68.1 → 74.3 %, single sentences
+      88.7 → 87.6 % and 85.8 → 85.7 %; live through the CLI, 60 long
+      recordings 60.0 → 64.2 %, and of 200 single LibriSpeech sentences
+      39 instead of 32 broken by a false sentence end (FLEURS 32 and
+      32). 6/s from 0.4 to 1.35 s: 66.4 % and 71.0 % long, 88.5 % and
+      85.9 % single. Both turn the test recording's pauses of 1.16 s
+      after "Americans" and 1.12 s after "ask not" into sentence ends
+      ("And so my fellow Americans. Ask not. What your country ..."): in
+      read speech a pause of more than a second is nearly always a
+      sentence end, but people dictating stop in the middle of a
+      sentence to think, and there is no punctuated spontaneous
+      dictation here to measure that on. Kept as it was
 - [x] Tried and not adopted (6 December): a second cue for commas at
       pauses of 0.15 to 0.5 s, where the pitch after the pause also tells
       a comma from no mark (AUC 0.68; pause length 0.75). Fitted on half
