@@ -909,7 +909,8 @@ May" came out as "in may"). The library grew by 0.09 MB.
 
 The trainer never looked at English in particular, so another language
 is its text and a training run. Eight are in `models/` (0.61 MB each,
-the size and shape of the English one): Spanish, German, French,
+the size and shape of the English one, and 0.2 to 0.7 MB of words for
+capitals, below): Spanish, German, French,
 Italian, Portuguese, Dutch, Polish and Russian.
 `scripts/prepare-text-other-language.sh` fetches and cleans the text
 (Tatoeba sentences, the Wikipedia sentences collected for Common Voice,
@@ -969,6 +970,31 @@ fed a word at a time with the pauses):
 | Polish, 55 long | | 83.1 % | 76 % / 65 % | 54.4 %, 75 % / 66 % |
 | Russian, 356 recordings | 41.9 % | 88.7 % | 78 % / 62 % | 41.0 %, 87.1 %, 76 % / 60 % |
 | Russian, 56 long | | 82.3 % | 72 % / 64 % | 47.1 %, 66 % / 67 % |
+
+**Capitals.** The recognizer writes a capital inside a sentence now and
+then in these languages too ("po czym Rzucając się"): on 1.3 to 1.7 % of
+the words in Italian, Portuguese, Dutch, Polish and Russian, in a
+quarter of the recordings. The files in `models/` therefore carry, after
+the model, the words their language all but never capitalizes inside a
+sentence (20,000 to 39,000 of them, from the training text:
+`gtscribe-tools case-words lower-any 20 0.90`, then `language-file`),
+and a capital on such a word is undone unless it stands beside another
+capitalized word, as in English:
+
+| Capitals on words the reference writes small | Without the words | With them | Capitals of the reference lost |
+|---|---|---|---|
+| Spanish (10,135 words) | 42 | 36 | 1 more |
+| French (6,564) | 15 | 13 | 1 more |
+| Italian (8,748) | 126 | 63 | 6 more |
+| Portuguese (8,411) | 135 | 82 | 8 more |
+| Dutch (3,792) | 49 | 21 | none |
+| Polish (5,945) | 87 | 33 | 3 more |
+| Russian (6,432) | 111 | 46 | 1 more |
+
+German is left out: there the list undid nothing (14 of 14 remain) and
+took nine capitals from nouns that are also verbs ("zum Essen"). Lists
+twice as long gain little (Polish 26 instead of 33). A file with the
+model alone is read as before.
 
 Pauses are weighted as for English, except in German, where the words
 say more about the commas than the pauses do: with the English weights

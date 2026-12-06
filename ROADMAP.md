@@ -436,6 +436,16 @@ reference transcripts, with every transcript retained as evidence.
       instead. Unit tests in the text and formatter crates, checks in the
       C and Java test programs, live through the CLI and the relay in
       Italian
+- [x] Stray capitals in other languages: the recognizer capitalizes 1.3
+      to 1.7 % of the words inside Italian, Portuguese, Dutch, Polish and
+      Russian sentences. The language files now carry the words their
+      language all but never capitalizes there (`case-words lower-any`,
+      `language-file`; format `GTSLANG1`, model first), and such capitals
+      are undone: 508 → 245 on the FLEURS results of those five, 57 → 49
+      in Spanish and French, 19 more of the reference's own capitals lost
+      in all. Not for German (nothing gained, nouns lost). Tests: a
+      Polish sentence the recognizer produced, names kept, German nouns
+      kept, damaged files refused, the model alone still read
 - [ ] Other-language punctuation in .NET (the binding has no live
       punctuation at all yet), and models for more languages
 
