@@ -918,7 +918,8 @@ May" came out as "in may"). The library grew by 0.09 MB.
 
 The trainer never looked at English in particular, so another language
 is its text and a training run. Sixteen are in `models/` (0.61 MB each,
-the size and shape of the English one, and 0.2 to 0.7 MB of words for
+the size and shape of the English one, Hebrew 1.8 MB with a larger word
+table, and 0.2 to 0.7 MB of words for
 capitals, below): Spanish, German, French,
 Italian, Portuguese, Dutch, Polish, Russian, Indonesian, Turkish,
 Ukrainian, Vietnamese, Korean, Hindi, Hebrew and Arabic.
@@ -955,7 +956,7 @@ right; sentence end F1; comma precision / recall):
 | Vietnamese | 14.4 % | 63.0 % | 66 % / 6 % |
 | Korean | 23.4 % | 72.8 % | 70 % / 11 % |
 | Hindi | 32.7 % | 81.0 % | 72 % / 15 % |
-| Hebrew | 21.4 % | 69.6 % | 69 % / 8 % |
+| Hebrew | 22.6 % | 72.1 % | 68 % / 10 % |
 | Arabic | 19.9 % | 66.7 % | 67 % / 11 % |
 
 German commas follow the grammar, and the model finds two thirds of
@@ -1000,8 +1001,8 @@ fed a word at a time with the pauses):
 | Korean, 37 long | | 89.7 % | 31 % / 4 % | 91.5 %, 36 % / 4 % |
 | Hindi, 236 recordings | 36.0 % | 91.0 % | 79 % / 9 % | 38.1 %, 91.7 %, 83 % / 11 % |
 | Hindi, 21 long | | 82.3 % | 77 % / 18 % | 74.1 %, 66 % / 19 % |
-| Hebrew, 326 recordings | 33.1 % | 89.7 % | 47 % / 5 % | 33.4 %, 89.8 %, 80 % / 3 % |
-| Hebrew, 24 long | | 70.1 % | 25 % / 8 % | 45.4 %, 57 % / 4 % |
+| Hebrew, 326 recordings | 32.2 % | 88.5 % | 54 % / 10 % | |
+| Hebrew, 24 long | | 77.6 % | 40 % / 11 % | |
 | Arabic, 294 recordings | 35.7 % | 82.5 % | 71 % / 13 % | 38.8 %, 89.6 %, 86 % / 8 % |
 | Arabic, 24 long | | 77.0 % | 54 % / 13 % | 43.8 %, 54 % / 7 % |
 

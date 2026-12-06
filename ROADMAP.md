@@ -470,12 +470,14 @@ reference transcripts, with every transcript retained as evidence.
       commas (79 % / 9 %); the German pause weights. Live through the
       CLI: a long recording of six sentences came out with five dandas
 - [x] Hebrew (`-he`; 1.4 million sentences, most of them from eight
-      files of C4's training part; points taken out; held-out exactly
-      right 21.4 %, sentence end F1 69.6 %, comma 69 % / 8 %). FLEURS dev
-      live (326 recordings): exactly right 33.1 %, sentence end F1 89.7 %
-      (89.8 % from the words alone), next to no commas (47 % / 5 %); the
-      English pause weights. Long (24 of six sentences): 70.1 % (45.4 %
-      from the words alone), on text with half its words missing, since
+      files of C4's training part; points taken out; a word table four
+      times the usual size, 1.8 MB, since Hebrew joins its prefixes to
+      the word: held-out exactly right 22.6 %, sentence end F1 72.1 %
+      against 21.4 % and 69.6 % with the usual one, comma 68 % / 10 %).
+      FLEURS dev live (326 recordings): exactly right 32.2 %, sentence
+      end F1 88.5 % (89.2 % with the usual table), next to no commas
+      (54 % / 10 %); the English pause weights. Long (24 of six
+      sentences): 77.6 % (73.0 % with the usual table), on text with half its words missing, since
       the Hebrew recognizer leaves much out when speakers change. Live
       through the CLI under `he-IL` and `iw-IL`
 - [x] Arabic (`-ar`; 1.3 million sentences; vowel marks taken out;
