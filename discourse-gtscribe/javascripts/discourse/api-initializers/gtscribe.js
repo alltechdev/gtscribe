@@ -116,7 +116,9 @@ export default apiInitializer((api) => {
   api.onToolbarCreate((toolbar) => {
     toolbar.addButton({
       id: "gtscribe-dictate",
-      group: "extras",
+      // First in the toolbar, where it is seen.
+      group: "fontStyles",
+      unshift: true,
       icon: settings.button_icon?.trim() || "microphone-lines",
       className: "gtscribe-button",
       title: themePrefix("gtscribe.start"),

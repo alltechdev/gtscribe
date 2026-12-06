@@ -431,6 +431,16 @@ fn dictate_in_discourse(markdown: bool) {
     );
     eprintln!("toolbar: {toolbar}");
     assert_eq!(toolbar["count"], 1, "{toolbar}");
+    // First of the toolbar's buttons, before bold.
+    assert!(
+        page.eval(
+            "(() => { const all = [...document.querySelectorAll('.d-editor-button-bar button')]; \
+               const ours = all.findIndex((b) => b.classList.contains('gtscribe-button')); \
+               const bold = all.findIndex((b) => b.querySelector('use')?.getAttribute('href') === '#bold'); \
+               return ours >= 0 && (bold < 0 || ours < bold); })()"
+        ) == serde_json::Value::Bool(true),
+        "the dictation button is not before bold: {toolbar}"
+    );
     let ours = toolbar["icon"].as_str().unwrap_or("");
     assert!(!ours.is_empty(), "{toolbar}");
     assert!(
