@@ -517,7 +517,10 @@ reference transcripts, with every transcript retained as evidence.
       63.4 % and 66.6 → 68.1 %; single sentences 88.5 → 88.7 % and FLEURS
       85.6 → 85.8 %. The detector's cues equal the measurement script's
       to the third decimal (unit test on the test recording, fed in three
-      piece sizes); the test recording's text is unchanged, live
+      piece sizes); the test recording's text is unchanged, live. End to
+      end, live through the CLI at speaking speed, 60 long recordings of
+      the readers not fitted on, the build before against the build with
+      it: sentence end F1 54.3 → 60.0 %, commas 44.3 → 45.0 %
 - [x] Tried and not adopted (6 December): each pause measured against
       the speaker's own median pause in the recording, since readers
       differ in how long they stop. Sentence end F1 on the 299 long

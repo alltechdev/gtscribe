@@ -668,7 +668,15 @@ and scored on the other half, both ways:
 | LibriSpeech, 2,017 single | 88.5 % | 88.7 % |
 | FLEURS, 647 single (other readers) | 85.6 % | 85.8 % |
 
-(Sentence end F1.) Fitted on the whole set, as shipped: −0.090 logits
+(Sentence end F1.) End to end, live: 60 of the long recordings of readers
+B, each sent through the CLI at speaking speed (`--paced --text-mode
+auto`) by the build just before the cue and by the one with it, the
+final texts scored against the punctuated references (`gtscribe-tools
+score-formatting`, the same 7,167 words): sentence ends 58.1 / 51.0 /
+54.3 → 63.3 / 56.9 / 60.0 (precision / recall / F1), commas 44.3 →
+45.0, sentence starts left small 124 → 112.
+
+Fitted on the whole set, as shipped: −0.090 logits
 per dB louder, +0.080 per semitone higher, ×1.5. Measured offline first
 with the whole recording's level as the reference, the gain was larger
 (60.3 → 67.0 on readers B); what the detector can know while the speech
