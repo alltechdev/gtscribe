@@ -908,11 +908,11 @@ May" came out as "in may"). The library grew by 0.09 MB.
 ## Other languages
 
 The trainer never looked at English in particular, so another language
-is its text and a training run. Twelve are in `models/` (0.61 MB each,
+is its text and a training run. Thirteen are in `models/` (0.61 MB each,
 the size and shape of the English one, and 0.2 to 0.7 MB of words for
 capitals, below): Spanish, German, French,
 Italian, Portuguese, Dutch, Polish, Russian, Indonesian, Turkish,
-Ukrainian and Vietnamese.
+Ukrainian, Vietnamese and Korean.
 `scripts/prepare-text-other-language.sh` fetches and cleans the text
 (Tatoeba sentences, the Wikipedia sentences collected for Common Voice,
 and web pages from C4; inverted marks, guillemets and the French space
@@ -944,6 +944,7 @@ right; sentence end F1; comma precision / recall):
 | Turkish | 49.3 % | 88.9 % | 67 % / 8 % |
 | Ukrainian | 26.1 % | 73.2 % | 65 % / 59 % |
 | Vietnamese | 14.4 % | 63.0 % | 66 % / 6 % |
+| Korean | 23.4 % | 72.8 % | 70 % / 11 % |
 
 German commas follow the grammar, and the model finds two thirds of
 them from the words; Spanish and French commas are more a matter of
@@ -951,7 +952,7 @@ rhythm, as in English, and the models write few of them from the words
 alone (the threshold is set where two in three of those written are
 right).
 
-On speech: every recording of the FLEURS dev sets of the twelve languages
+On speech: every recording of the FLEURS dev sets of the thirteen languages
 (none of it seen in training) was recognized live with partial results,
 alone and six in a row as a long dictation, and scored as the live
 punctuator returns it (`live_accuracy --clips FILE --model M --locale L`,
@@ -983,6 +984,8 @@ fed a word at a time with the pauses):
 | Ukrainian, 53 long | | 77.4 % | 78 % / 68 % | 52.6 %, 72 % / 70 % |
 | Vietnamese, 360 recordings | 35.3 % | 84.1 % | 79 % / 11 % | 35.8 %, 90.2 %, 75 % / 7 % |
 | Vietnamese, 57 long | | 71.5 % | 77 % / 8 % | 33.2 %, 59 % / 8 % |
+| Korean, 226 recordings | 45.1 % | 87.1 % | 43 % / 4 % | 46.9 %, 89.4 %, 20 % / 1 % |
+| Korean, 37 long | | 89.7 % | 31 % / 4 % | 91.5 %, 36 % / 4 % |
 
 **Capitals.** The recognizer writes a capital inside a sentence now and
 then in these languages too ("po czym Rzucając się"): on 1.3 to 1.7 % of
@@ -1039,11 +1042,16 @@ weights. Its sentence starts get the dotted capital ("istanbul" becomes
 Vietnamese is the weakest in text (its speakers stop between syllables
 more than between sentences: the English weights bring the sentence end
 F1 of single recordings from 90 % down to 72 %; the German ones cost
-six points there and still double it in long dictations). In all twelve
-languages the long
+six points there and still double it in long dictations). Korean, like
+Turkish, ends its sentences with the verb: the words alone find nine in
+ten sentence ends even in long dictations, pauses add nothing, and there
+are next to no commas (its file has no words for capitals; the script
+has none). A Swahili model was trained too and is not in `models/`:
+with 25,000 sentences of text it finds 58 % of the sentence ends of long
+dictations at 54 % precision. In the other eleven languages the long
 dictations gain most: a sentence end F1 of 56 to 75 % from the words
-alone (33 % in Vietnamese, 85 % in Turkish) becomes 72 to 77 % (Dutch,
-Indonesian, Vietnamese, Ukrainian) and 82 to 89 %.
+alone (33 % in Vietnamese) becomes 72 to 77 % (Dutch, Indonesian,
+Vietnamese, Ukrainian) and 82 to 89 %.
 
 Use: `gtscribe transcribe --locale es_ES --text-mode auto
 --punctuation-model models/punct-es.bin`; the relay with

@@ -445,6 +445,11 @@ reference transcripts, with every transcript retained as evidence.
       sentence end F1 84.1 % (90.2 % from the words alone: pauses cost
       here), long 71.5 % (33.2 %); the German pause weights; stray
       capitals 139 → 82
+- [x] Korean (`-ko`; held-out exactly right 23.4 %). FLEURS dev live
+      (226 recordings, 37 long): exactly right 45.1 %, sentence end F1
+      87.1 %, long 89.7 %; almost no commas; pauses add nothing
+- [x] Swahili trained and left out: 25,000 sentences of text are too
+      few (sentence end F1 58 % in long dictations)
 - [x] Tried and not adopted: a model that takes the pause after each word
       as an input (format `GTSPUNR3`, `nn --pauses [--hesitation K]`,
       pauses drawn from the lengths measured in long dictation). Long

@@ -203,6 +203,16 @@ fn vietnamese() {
 }
 
 #[test]
+fn korean() {
+    both_ways(
+        "punct-ko.bin",
+        "ko_KR",
+        "저를 도와주실 수 있나요 감사합니다 내일 아침에 다시 올게요",
+        "저를 도와주실 수 있나요? 감사합니다. 내일 아침에 다시 올게요.",
+    );
+}
+
+#[test]
 fn stray_capitals_are_undone_with_the_words_of_the_language() {
     // The recognizer writes capitals inside Polish sentences now and
     // then; the file brings the words that are all but never capitalized.
