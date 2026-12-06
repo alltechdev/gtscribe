@@ -678,6 +678,10 @@ score-formatting`, the same 7,167 words): sentence ends 58.1 / 51.0 /
 input with punctuation took 620–710 ms of CPU before and 670–730 ms with
 it, memory the same; it is worked out only at pauses of 0.3 s or more.
 
+On speech of another kind, 1,645 VoxPopuli parliament segments recognized
+live (docs/measuring.md), the cue fitted on read books lifts sentence ends
+from 89.0 to 89.9 % (precision 84.7 → 86.5 %), commas 45.1 → 45.4 %.
+
 Fitted on the whole set, as shipped: −0.090 logits
 per dB louder, +0.080 per semitone higher, ×1.5. Measured offline first
 with the whole recording's level as the reference, the gain was larger

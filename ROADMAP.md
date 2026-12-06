@@ -934,7 +934,9 @@ Must run on low-end phones and old desktops, so it is tiered:
       45.1 % with pauses. The English model given one more pass with the
       call transcripts in its mix: held-out text 37.1 % exactly right
       (36.8 %), VoxPopuli 88.1 % (89.0 %), long LibriSpeech readers +0.8
-      and +1.5, single sentences −0.7 and −0.3: not better
+      and +1.5, single sentences −0.7 and −0.3: not better. The voice
+      cue, fitted on read books, on VoxPopuli: 89.0 → 89.9 % (precision
+      84.7 → 86.5 %), commas 45.1 → 45.4 %
 - [ ] Punctuation good enough to call finished: in long read speech half
       of the sentence ends are still missed or written as commas (recall
       53 %), and a speaker's long stop in the middle of a sentence can
