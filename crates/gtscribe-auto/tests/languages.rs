@@ -213,6 +213,17 @@ fn korean() {
 }
 
 #[test]
+fn hindi() {
+    // The danda ends a sentence; the question mark is the plain one.
+    both_ways(
+        "punct-hi.bin",
+        "hi_IN",
+        "आप कहाँ रहते हैं मैं दिल्ली में रहता हूँ और कल मुंबई जा रहा हूँ",
+        "आप कहाँ रहते हैं? मैं दिल्ली में रहता हूँ और कल मुंबई जा रहा हूँ\u{964}",
+    );
+}
+
+#[test]
 fn stray_capitals_are_undone_with_the_words_of_the_language() {
     // The recognizer writes capitals inside Polish sentences now and
     // then; the file brings the words that are all but never capitalized.

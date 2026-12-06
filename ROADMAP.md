@@ -452,6 +452,18 @@ reference transcripts, with every transcript retained as evidence.
 - [x] Korean (`-ko`; held-out exactly right 23.4 %). FLEURS dev live
       (226 recordings, 37 long): exactly right 45.1 %, sentence end F1
       87.1 %, long 89.7 %; almost no commas; pauses add nothing
+- [x] Marks of other scripts: the danda (Hindi) and the Arabic comma,
+      semicolon and question mark are read as the plain marks in
+      training text and references, the vowel signs of Indic scripts
+      belong to their word, and `Language` writes the script's marks as
+      the last output step (not in numbers or web addresses). Tests:
+      offline and live punctuator with `hi_IN` and `ar-EG`
+- [x] Hindi (`-hi`; 240,000 sentences of text; held-out exactly right
+      32.7 %, sentence end F1 81.0 %, comma 72 % / 15 %). FLEURS dev live
+      (236 recordings, 21 long): exactly right 36.0 %, sentence end F1
+      91.0 % (91.7 % from the words alone), long 82.3 % (74.1 %); few
+      commas (79 % / 9 %); the German pause weights. Live through the
+      CLI: a long recording of six sentences came out with five dandas
 - [x] Swahili trained and left out: 25,000 sentences of text are too
       few (sentence end F1 58 % in long dictations)
 - [x] Tried and not adopted: a model that takes the pause after each word
