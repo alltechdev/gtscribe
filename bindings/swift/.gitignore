@@ -1,0 +1,5 @@
+# Built by scripts/build-apple.sh.
+GtscribeFFI.xcframework/
+Tests/GtscribeTests/Resources/
+.build/
+.swiftpm/

@@ -1480,8 +1480,13 @@ quickly, capture evidence, and make most fixes shippable as data.
 
 ## 11. Deferred
 
-- [ ] macOS: CLI, C ABI, Swift bindings, live
-- [ ] iOS: XCFramework + Swift package, live in simulator
+- [~] macOS: CLI, C ABI (dynamic and static), Java, .NET, relay and Chrome,
+      live, in the `macos` job of `platforms.yml` (first runs in progress)
+- [~] iOS: XCFramework (`scripts/build-apple.sh`: iPhone, iPhone simulator
+      arm64 + x86_64, macOS arm64 + x86_64) and a Swift package
+      (`bindings/swift`: recordings, live sessions, settling punctuation,
+      formatting), tested live on macOS and in the iPhone simulator by the
+      `ios` job (first runs in progress)
 - [ ] Microphone capture helper (optional `cpal` feature)
 - [x] Minimum Rust version checked: the workspace builds with Rust 1.85
       (`cargo +1.85.0 check --workspace`; 1.75, declared before, fails on a

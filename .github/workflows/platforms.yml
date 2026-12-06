@@ -27,6 +27,10 @@ on:
         description: Run the macOS job
         type: boolean
         default: true
+      ios:
+        description: Run the Swift package on macOS and in the iPhone simulator
+        type: boolean
+        default: true
       android:
         description: Run the Android emulator job
         type: boolean
@@ -162,6 +166,29 @@ jobs:
           dotnet dotnet-out/LiveTest.dll tests/fixtures/public-jfk.pcm
       - name: Footprint
         run: ls -la target/release/gtscribe target/release/gtscribe-server target/release/libgtscribe.dylib target/release/libgtscribe.a
+
+  ios:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.ios }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: XCFramework (iPhone, iPhone simulator, macOS)
+        run: scripts/build-apple.sh
+      - name: Swift package on macOS, live
+        working-directory: bindings/swift
+        run: GTSCRIBE_LIVE=1 swift test
+      - name: Swift package in the iPhone simulator, live
+        working-directory: bindings/swift
+        run: |
+          xcodebuild -list
+          scheme=$(xcodebuild -list -json | jq -r '.workspace.schemes // .project.schemes | map(select(endswith("-Package"))) | .[0] // "Gtscribe"')
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl list devices available | grep "$device"
+          TEST_RUNNER_GTSCRIBE_LIVE=1 xcodebuild test -scheme "$scheme" -destination "id=$device" -quiet
+      - name: Footprint
+        run: du -sh bindings/swift/GtscribeFFI.xcframework/*/
 
   android:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.android }}
