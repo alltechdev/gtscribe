@@ -141,3 +141,17 @@ fn a_question_mark_inside_an_address_starts_no_sentence() {
     assert_eq!(format("really?! yes", plain), "Really?! Yes");
     assert_eq!(format("what? no", plain), "What? No");
 }
+
+#[test]
+fn another_language_keeps_its_word_i() {
+    let plain = Format::default();
+    assert_eq!(
+        gtscribe_text::format_other_language("i bambini e i genitori. i nonni", plain),
+        "I bambini e i genitori. I nonni"
+    );
+    assert_eq!(format("so i said", plain), "So I said");
+    assert_eq!(
+        gtscribe_text::format_other_language("dobrze i wszyscy", plain),
+        "Dobrze i wszyscy"
+    );
+}

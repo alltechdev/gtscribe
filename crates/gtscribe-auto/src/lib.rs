@@ -85,9 +85,10 @@ impl Language {
                 end_cap: 2.0,
             };
         }
-        if language == "nl" {
+        if language == "nl" || language == "pl" {
             // The same for Dutch, where the 171 recordings there are to
-            // measure on stop often in the middle of a sentence.
+            // measure on stop often in the middle of a sentence, and for
+            // Polish, whose commas follow the grammar as German ones do.
             model.options.pause = gtscribe_punct::PauseWeights {
                 min: 0.15,
                 cap: 0.6,
@@ -130,11 +131,22 @@ impl Language {
         out
     }
 
+    /// Capitals at sentence starts; the pronoun "I" in English only (the
+    /// word is "and" in Polish and "the" in Italian).
+    fn sentences(&self, text: &str) -> String {
+        let options = gtscribe_text::Format::default();
+        if self.english {
+            gtscribe_text::format(text, options)
+        } else {
+            gtscribe_text::format_other_language(text, options)
+        }
+    }
+
     /// Capitals and the marks that go with the sentence marks, for text
     /// that has its sentence marks. `continues`: the text goes on in the
     /// middle of a sentence begun before it.
     fn finish(&self, punctuated: &str, continues: bool) -> String {
-        let formatted = gtscribe_text::format(punctuated, gtscribe_text::Format::default());
+        let formatted = self.sentences(punctuated);
         if self.english {
             return fix_capitals(&interjection_commas(&formatted));
         }
@@ -174,7 +186,7 @@ pub fn auto_format_in(raw: &str, pauses: &[f32], language: &Language) -> String 
 
 /// `continues`: `raw` goes on in the middle of a sentence begun before it.
 fn format_part(raw: &str, pauses: &[f32], language: &Language, continues: bool) -> String {
-    let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
+    let plain = language.sentences(raw);
     if left_alone(raw) {
         return plain;
     }
@@ -648,7 +660,15 @@ impl LivePunctuator {
         use gtscribe_punct::Mark;
         // Only capitalized: for text that is left alone, and if the marks
         // should ever disturb the words.
-        let plain = || gtscribe_text::format(raw, gtscribe_text::Format::default());
+        let english = self.language().english;
+        let plain = || {
+            let options = gtscribe_text::Format::default();
+            if english {
+                gtscribe_text::format(raw, options)
+            } else {
+                gtscribe_text::format_other_language(raw, options)
+            }
+        };
         if left_alone(raw) {
             self.words.clear();
             self.marks.clear();

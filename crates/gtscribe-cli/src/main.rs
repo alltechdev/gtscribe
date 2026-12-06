@@ -146,7 +146,27 @@ enum TextMode {
 }
 
 /// The `"text": ...` part of a record; adds `raw_text` when formatting is on.
-fn text_fields(raw: &str, mode: TextMode, identifier: bool, grammar: bool) -> String {
+fn text_fields(
+    raw: &str,
+    mode: TextMode,
+    identifier: bool,
+    grammar: bool,
+    english: bool,
+) -> String {
+    // Punctuation and grammar are for English (another language's
+    // punctuation goes through its model, not through here), and so is
+    // the capital of the pronoun "I".
+    let (mode, grammar) = match mode {
+        TextMode::Auto if !english => (TextMode::Sentences, false),
+        mode => (mode, grammar && english),
+    };
+    let sentences = |options| {
+        if english {
+            gtscribe_text::format(raw, options)
+        } else {
+            gtscribe_text::format_other_language(raw, options)
+        }
+    };
     if grammar && mode != TextMode::Raw && !identifier {
         let text = if mode == TextMode::Auto {
             gtscribe_auto::auto_format_corrected(raw)
@@ -156,7 +176,7 @@ fn text_fields(raw: &str, mode: TextMode, identifier: bool, grammar: bool) -> St
                 identifier,
                 sentence_start: true,
             };
-            gtscribe_grammar::correct(&gtscribe_text::format(raw, options)).0
+            gtscribe_grammar::correct(&sentences(options)).0
         };
         return format!(
             "\"raw_text\": {}, \"text\": {}",
@@ -182,7 +202,7 @@ fn text_fields(raw: &str, mode: TextMode, identifier: bool, grammar: bool) -> St
     format!(
         "\"raw_text\": {}, \"text\": {}",
         json_str(raw),
-        json_str(&gtscribe_text::format(raw, options))
+        json_str(&sentences(options))
     )
 }
 
@@ -256,7 +276,7 @@ fn decode(path: &str) -> ExitCode {
     let r = wire::read_results(&mut file, &mut |t| {
         eprintln!(
             "{}",
-            partial_line(&text_fields(t, TextMode::Raw, false, false), None)
+            partial_line(&text_fields(t, TextMode::Raw, false, false, true), None)
         );
         Ok(())
     });
@@ -413,6 +433,7 @@ fn transcribe(args: &[String]) -> ExitCode {
         profiles.iter_mut().for_each(|p| p.locale = l.clone());
     }
     let profile = profiles.remove(0);
+    let english = profile.locale.to_lowercase().starts_with("en");
     let mut options = Options {
         timeout,
         cancel: cancel.clone(),
@@ -438,7 +459,9 @@ fn transcribe(args: &[String]) -> ExitCode {
     // flickering (gtscribe_auto::LivePunctuator).
     // Pauses in the audio, found as it is sent, help it place commas and
     // sentence ends (gtscribe_core::PauseDetector).
-    let auto = mode == TextMode::Auto && !identifier;
+    // English has its model built in; another language is punctuated
+    // only with a model of its own and otherwise gets sentence capitals.
+    let auto = mode == TextMode::Auto && !identifier && (english || language.is_some());
     let punctuator = match language {
         Some(language) => gtscribe_auto::LivePunctuator::new().in_language(language),
         None => gtscribe_auto::LivePunctuator::new(),
@@ -472,7 +495,7 @@ fn transcribe(args: &[String]) -> ExitCode {
                     json_str(text),
                     json_str(shown)
                 ),
-                None => text_fields(text, mode, identifier, false),
+                None => text_fields(text, mode, identifier, false, english),
             };
             let fields = format!(
                 "{fields}, \"settled_words\": {}",
@@ -631,7 +654,7 @@ fn transcribe(args: &[String]) -> ExitCode {
                     json_str(&text)
                 )
             } else {
-                text_fields(&t.text, mode, identifier, grammar)
+                text_fields(&t.text, mode, identifier, grammar, english)
             };
             let confidence = t
                 .confidence()

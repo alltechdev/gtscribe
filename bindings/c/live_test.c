@@ -417,6 +417,14 @@ int main(int argc, char **argv) {
     gts_live_free(NULL);
   }
 
+  {
+    char *italian = gts_format("i bambini e i genitori", GTS_FORMAT_SENTENCES_OTHER_LANGUAGE, 1);
+    CHECK(italian && strcmp(italian, "I bambini e i genitori") == 0, "sentence capitals for another language leave its word i");
+    gts_string_free(italian);
+    char *english = gts_format("so i said", GTS_FORMAT_SENTENCES, 1);
+    CHECK(english && strcmp(english, "So I said") == 0, "English pronoun");
+    gts_string_free(english);
+  }
   /* Another language from its model file (no network). */
   if (argc == 3) {
     FILE *mf = fopen(argv[2], "rb");

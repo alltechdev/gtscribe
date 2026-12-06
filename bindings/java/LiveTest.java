@@ -258,6 +258,8 @@ public class LiveTest {
             check(codeOf(() -> live.audio(new byte[4], 0, 4)) == GtscribeException.ARGUMENT, "live audio after close");
         }
         check(codeOf(() -> Gtscribe.format("x", 99, true)) == GtscribeException.ARGUMENT, "format bad mode");
+        check(Gtscribe.format("i bambini e i genitori", Gtscribe.FORMAT_SENTENCES_OTHER_LANGUAGE, true).equals("I bambini e i genitori"),
+                "sentence capitals for another language leave its word i");
         // Another language from its model file (no network).
         if (args.length > 1) {
             byte[] model = Files.readAllBytes(Paths.get(args[1]));

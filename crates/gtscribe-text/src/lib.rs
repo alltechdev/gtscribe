@@ -202,7 +202,7 @@ fn fix_pronoun(piece: &[char], out: &mut String) {
     }
 }
 
-fn capitalize(text: &[char], mut sentence_start: bool) -> String {
+fn capitalize(text: &[char], mut sentence_start: bool, pronoun: bool) -> String {
     let spans = protected_spans(text);
     let mut span = spans.iter().peekable();
     let mut first = String::with_capacity(text.len() + 8);
@@ -250,6 +250,9 @@ fn capitalize(text: &[char], mut sentence_start: bool) -> String {
             }
         }
         i += 1;
+    }
+    if !pronoun {
+        return first;
     }
     // Capitalizing can change lengths, so find the protected spans again.
     let chars: Vec<char> = first.chars().collect();
@@ -413,6 +416,17 @@ fn tidy_after_commands(text: &str) -> String {
 
 /// Format recognized text. Safe to call on every partial hypothesis.
 pub fn format(text: &str, options: Format) -> String {
+    format_with(text, options, true)
+}
+
+/// [`format`] for text in another language than English: a word "i" is
+/// left as it is. It is "and" in Polish and "the" in Italian, and only in
+/// English the pronoun that is written with a capital.
+pub fn format_other_language(text: &str, options: Format) -> String {
+    format_with(text, options, false)
+}
+
+fn format_with(text: &str, options: Format, pronoun: bool) -> String {
     if options.identifier || text.is_empty() {
         return text.to_owned();
     }
@@ -429,7 +443,7 @@ pub fn format(text: &str, options: Format) -> String {
         substitute_commands(&chars[start..], &mut replaced);
         chars = tidy_after_commands(&replaced).chars().collect();
     }
-    capitalize(&chars, options.sentence_start)
+    capitalize(&chars, options.sentence_start, pronoun)
 }
 
 /// The recognized words, lower-cased, ignoring punctuation and spacing.

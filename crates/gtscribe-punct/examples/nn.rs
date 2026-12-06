@@ -64,9 +64,16 @@ const PAUSE_COUNTS: [[u32; 7]; 3] = [
     [87, 29, 205, 368, 341, 368, 188],
 ];
 
+/// `--hesitation K`: pauses of 0.75 s and more that end no sentence are
+/// drawn K times as often as readers of books make them. Someone who
+/// dictates stops to think in the middle of a sentence, and a speaker
+/// stops for effect; a reader does neither.
+static HESITATION: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
 /// Pause classes for an utterance, drawn from `seed`; the last word's
 /// pause is not known when the text is punctuated.
 fn draw_bins(marks: &[Mark], seed: u64, bins: &mut Vec<u8>) {
+    let more = *HESITATION.get().unwrap_or(&1);
     bins.clear();
     let mut rng = Rng(seed | 1);
     rng.next();
@@ -76,10 +83,14 @@ fn draw_bins(marks: &[Mark], seed: u64, bins: &mut Vec<u8>) {
             bins.push(0);
             break;
         }
-        let row = &PAUSE_COUNTS[(*mark as usize).min(2)];
+        let class = (*mark as usize).min(2);
+        let mut row = PAUSE_COUNTS[class];
+        if class < 2 {
+            row[4..].iter_mut().for_each(|count| *count *= more);
+        }
         let mut at = rng.next() % u64::from(row.iter().sum::<u32>());
         let mut bin = 1u8;
-        for &count in row {
+        for count in row {
             if at < u64::from(count) {
                 break;
             }
@@ -797,6 +808,9 @@ fn main() {
         .set(args.iter().any(|a| a == "--two-rows"))
         .unwrap();
     PAUSES.set(args.iter().any(|a| a == "--pauses")).unwrap();
+    HESITATION
+        .set((flag("--hesitation", 1.0) as u32).max(1))
+        .unwrap();
     let with_pauses = *PAUSES.get().unwrap();
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let mut train: Vec<Utterance> = Vec::new();

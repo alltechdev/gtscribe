@@ -41,6 +41,8 @@ public final class Gtscribe {
     public static final int FORMAT_AUTO = 2;
     /** FORMAT_AUTO, then certain grammar fixes ("they was" becomes "they were"). Can change words. */
     public static final int FORMAT_AUTO_GRAMMAR = 3;
+    /** Capitalize sentence starts only: for text that is not English, where a word "i" is not the pronoun. */
+    public static final int FORMAT_SENTENCES_OTHER_LANGUAGE = 4;
 
     /**
      * Format recognized text. Only FORMAT_AUTO_GRAMMAR changes which words were recognized.

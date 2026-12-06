@@ -102,11 +102,21 @@ fn json_str(s: &str) -> String {
 }
 
 /// The text a partial record shows without `punctuate`: capitalized only.
-fn partial_text(raw: &str, format: bool, grammar: bool) -> String {
+fn partial_text(raw: &str, format: bool, grammar: bool, english: bool) -> String {
     if format || grammar {
-        gtscribe_text::format(raw, gtscribe_text::Format::default())
+        sentences(raw, english)
     } else {
         raw.to_owned()
+    }
+}
+
+/// Capitals at sentence starts; the pronoun "I" in English only.
+fn sentences(raw: &str, english: bool) -> String {
+    let options = gtscribe_text::Format::default();
+    if english {
+        gtscribe_text::format(raw, options)
+    } else {
+        gtscribe_text::format_other_language(raw, options)
     }
 }
 
@@ -121,10 +131,17 @@ fn error_record(message: &str, partial: Option<&str>) -> String {
     }
 }
 
-fn record(kind: &str, raw: &str, format: bool, punctuate: bool, grammar: bool) -> String {
+fn record(
+    kind: &str,
+    raw: &str,
+    format: bool,
+    punctuate: bool,
+    grammar: bool,
+    english: bool,
+) -> String {
     if format || punctuate || grammar {
-        let text = if kind != "final" || !(punctuate || grammar) {
-            gtscribe_text::format(raw, gtscribe_text::Format::default())
+        let text = if kind != "final" || !(punctuate || grammar) || !english {
+            sentences(raw, english)
         } else if !grammar {
             gtscribe_auto::auto_format(raw)
         } else if punctuate {
@@ -380,7 +397,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
                     .unwrap_or_else(|p| p.into_inner())
                     .partial_at(raw, at as f64 / 1e6)
             } else {
-                partial_text(raw, format, grammar)
+                partial_text(raw, format, grammar, english)
             };
             let record = if format || punctuate || grammar {
                 format!("{{\"type\":\"partial\",\"raw_text\":{},\"text\":{},\"settled_words\":{settled}{position}}}", json_str(raw), json_str(&text))
@@ -476,7 +493,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
             send(with_confidence(record, &t))
         }
         Ok(t) => send(with_confidence(
-            record("final", &t.text, format, punctuate, grammar),
+            record("final", &t.text, format, punctuate, grammar, english),
             &t,
         )),
         Err(message) => {
@@ -687,7 +704,7 @@ fn transcribe_post(
                     json_str(&text)
                 )
             } else {
-                record("final", &t.text, format, punctuate, grammar)
+                record("final", &t.text, format, punctuate, grammar, english)
             };
             if let Some(c) = t.confidence() {
                 body.pop();
@@ -728,7 +745,7 @@ mod tests {
     #[test]
     fn plain_records_carry_only_the_text() {
         assert_eq!(
-            record("final", RAW, false, false, false),
+            record("final", RAW, false, false, false, true),
             format!("{{\"type\":\"final\",\"text\":\"{RAW}\"}}")
         );
     }
@@ -736,25 +753,25 @@ mod tests {
     #[test]
     fn partials_without_punctuate_are_only_capitalized() {
         assert_eq!(
-            partial_text(RAW, true, true),
+            partial_text(RAW, true, true, true),
             "They was late and I have went home"
         );
-        assert_eq!(partial_text(RAW, false, false), RAW);
+        assert_eq!(partial_text(RAW, false, false, true), RAW);
     }
 
     #[test]
     fn final_text_follows_the_options() {
-        let punctuated = record("final", RAW, false, true, false);
+        let punctuated = record("final", RAW, false, true, false, true);
         assert!(
             punctuated.contains("\"text\":\"They was late and I have went home.\""),
             "{punctuated}"
         );
-        let corrected = record("final", RAW, false, true, true);
+        let corrected = record("final", RAW, false, true, true, true);
         assert!(
             corrected.contains("\"text\":\"They were late and I have gone home.\""),
             "{corrected}"
         );
-        let grammar_only = record("final", RAW, false, false, true);
+        let grammar_only = record("final", RAW, false, false, true, true);
         assert!(
             grammar_only.contains("\"text\":\"They were late and I have gone home\""),
             "{grammar_only}"

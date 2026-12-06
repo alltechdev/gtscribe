@@ -114,3 +114,27 @@ fn dutch() {
         "Kun je me hiermee helpen? Dank je wel. Ik kom morgenochtend terug.",
     );
 }
+
+#[test]
+fn polish() {
+    // "i" is "and": it keeps its small letter.
+    both_ways(
+        "punct-pl.bin",
+        "pl_PL",
+        "spotkanie poszło dobrze i wszyscy zgodzili się na budżet następnym krokiem jest zatrudnienie dwóch inżynierów",
+        "Spotkanie poszło dobrze i wszyscy zgodzili się na budżet. Następnym krokiem jest zatrudnienie dwóch inżynierów.",
+    );
+}
+
+#[test]
+fn italian_articles_keep_their_small_letter() {
+    let text = auto_format_in(
+        "i bambini giocano nel parco e i genitori li guardano",
+        &[],
+        &language("punct-it.bin", "it_IT"),
+    );
+    assert!(
+        text.starts_with("I bambini") && text.contains(" e i genitori"),
+        "{text}"
+    );
+}
