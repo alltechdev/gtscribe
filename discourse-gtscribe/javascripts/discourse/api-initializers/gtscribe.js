@@ -93,7 +93,7 @@ export default apiInitializer((api) => {
     toolbar.addButton({
       id: "gtscribe-dictate",
       group: "extras",
-      icon: "microphone",
+      icon: settings.button_icon?.trim() || "microphone-lines",
       className: "gtscribe-button",
       title: themePrefix("gtscribe.start"),
       perform: async (toolbarEvent) => {

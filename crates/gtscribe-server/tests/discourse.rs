@@ -418,6 +418,27 @@ fn dictate_in_discourse(markdown: bool) {
         );
     }
     eprintln!("editor: {}", if markdown { "Markdown" } else { "rich" });
+    // One dictation button, with an icon no other button in the toolbar has
+    // (a theme may have its own microphone, for voice messages).
+    let toolbar = page.eval(
+        "(() => { const bar = document.querySelector('.d-editor-button-bar'); \
+           const icon = (b) => b.querySelector('use')?.getAttribute('href') ?? ''; \
+           const ours = [...bar.querySelectorAll('.gtscribe-button')]; \
+           const others = [...bar.querySelectorAll('button')].filter((b) => !b.classList.contains('gtscribe-button')); \
+           return { count: ours.length, icon: ours[0] ? icon(ours[0]) : '', \
+                    title: ours[0]?.getAttribute('title') ?? '', \
+                    others: others.map((b) => b.className.split(' ').find((c) => c !== 'btn' && !c.startsWith('btn-') && c !== 'no-text') + '=' + icon(b)) }; })()",
+    );
+    eprintln!("toolbar: {toolbar}");
+    assert_eq!(toolbar["count"], 1, "{toolbar}");
+    let ours = toolbar["icon"].as_str().unwrap_or("");
+    assert!(!ours.is_empty(), "{toolbar}");
+    assert!(
+        toolbar["others"]
+            .as_array()
+            .is_some_and(|a| a.iter().all(|o| !o.as_str().unwrap_or("").ends_with(&format!("={ours}")))),
+        "another toolbar button has the dictation icon: {toolbar}"
+    );
     page.eval(&format!(
         "document.querySelector('.d-editor-input').focus(); document.execCommand('insertText', false, {}); true",
         js(TYPED)

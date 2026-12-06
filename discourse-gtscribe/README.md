@@ -39,6 +39,14 @@ you speak.
 3. In the component's settings, set **relay url** to
    `wss://forum.example/gtscribe/ws` and add the component to your theme.
    Set **locale** if your forum is not in English (for example `es_ES`).
+   The default relay url is the public preview
+   (`wss://gtscribe.alltech.dev/ws`), which accepts jtechforums.org only.
+
+The button's icon is `microphone-lines` (setting **button icon**), not the
+plain microphone, so it is told apart from a voice-message button such as
+the one in the JTech theme of [JtechTools](https://github.com/TripleU613/JtechTools);
+its tooltip says "Dictate (speech to text)". The component is tested with
+JtechTools and the JTech theme as well as on plain Discourse.
 
 Audio goes from the browser to your relay and from there to Google. Tell
 your users.
@@ -48,8 +56,9 @@ editor (it was never confirmed by a final result) and an error is shown.
 
 ## Status
 
-Tested in a real Discourse (2026.12.0-latest) with real Chrome, in both of
-the composer's editors (the rich editor, now the default, and the Markdown
+Tested in a real Discourse (2026.12.0-latest) with real Chrome, on plain
+Discourse and with JtechTools and its JTech theme, in both of the composer's
+editors (the rich editor, now the default, and the Markdown
 editor): live text appears at the cursor after any text already typed, the
 final text is punctuated, and the posted topic carries exactly that text.
 The test is `crates/gtscribe-server/tests/discourse.rs`; run it against a

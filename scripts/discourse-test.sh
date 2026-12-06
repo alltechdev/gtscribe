@@ -9,8 +9,11 @@
 # database; a second run reuses them. Needs Docker, git, Chrome and cargo.
 # DISCOURSE_IMAGE picks the container image (default
 # discourse/discourse_dev:release); DISCOURSE_REF the Discourse branch or tag
-# (default main). The proxy variables of this shell, if any, are passed into
-# the container.
+# (default main). DISCOURSE_PLUGINS adds plugins (git URLs, space-separated);
+# DISCOURSE_SETUP is Ruby run once they are in (rails runner), for example to
+# switch a plugin on; DISCOURSE_PARENT_THEME names the theme the component is
+# added to and made the default (default: the site's default theme). The
+# proxy variables of this shell, if any, are passed into the container.
 set -euo pipefail
 
 work="${1:-/tmp/discourse-test}"
@@ -32,6 +35,13 @@ if [ ! -d "$src/.git" ]; then
   step "Discourse source ($ref)"
   git clone --quiet --depth 1 --branch "$ref" https://github.com/discourse/discourse.git "$src"
 fi
+for plugin in ${DISCOURSE_PLUGINS:-}; do
+  dir="$src/plugins/$(basename "$plugin" .git)"
+  if [ ! -d "$dir/.git" ]; then
+    step "plugin $plugin"
+    as_root git clone --quiet --depth 1 "$plugin" "$dir"
+  fi
+done
 # The container's discourse user is uid 1000; the database folder is
 # Postgres's own, inside the container.
 as_root mkdir -p "$src/tmp" "$src/data/postgres"
@@ -72,7 +82,11 @@ step "admin account and the component"
 as_root rm -rf "$src/tmp/discourse-gtscribe"
 as_root cp -r "$repo/discourse-gtscribe" "$src/tmp/discourse-gtscribe"
 as_root chown -R 1000:1000 "$src/tmp/discourse-gtscribe"
-in_container env GTSCRIBE_PASSWORD="$password" bin/rails runner '
+if [ -n "${DISCOURSE_SETUP:-}" ]; then
+  step "setup"
+  in_container bin/rails runner "$DISCOURSE_SETUP"
+fi
+in_container env GTSCRIBE_PASSWORD="$password" DISCOURSE_PARENT_THEME="${DISCOURSE_PARENT_THEME:-}" bin/rails runner '
   u = User.find_by(username: "admin") || User.new(username: "admin", email: "admin@example.com")
   u.password = ENV["GTSCRIBE_PASSWORD"]
   u.active = true; u.approved = true; u.admin = true; u.trust_level = 4
@@ -83,9 +97,16 @@ in_container env GTSCRIBE_PASSWORD="$password" bin/rails runner '
   theme = RemoteTheme.import_theme_from_directory("/src/tmp/discourse-gtscribe")
   errors = theme.theme_fields.map(&:error).compact
   abort("component errors: #{errors}") if errors.any?
-  parent = Theme.find_by(id: SiteSetting.default_theme_id) || Theme.where(component: false).first
+  wanted = ENV["DISCOURSE_PARENT_THEME"].presence
+  parent =
+    if wanted
+      Theme.find_by(name: wanted) || abort("no theme named #{wanted}")
+    else
+      Theme.find_by(id: SiteSetting.default_theme_id) || Theme.where(component: false).first
+    end
   parent.add_relative_theme!(:child, theme)
-  puts "component #{theme.id} in #{parent.name}"
+  parent.set_default!
+  puts "component #{theme.id} in #{parent.name} (the default theme)"
 '
 
 step "Discourse server"

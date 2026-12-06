@@ -1,6 +1,7 @@
 # The Discourse theme component in a real, current Discourse: a development
 # forum in Docker, the component installed from this checkout, and Chrome
-# dictating into the composer (both editors) through the relay, live.
+# dictating into the composer (both editors) through the relay, live. Once on
+# plain Discourse, once with JtechTools and its JTech theme (jtechforums.org).
 # Runs when the component, the relay or this test changes, every Monday (to
 # catch changes in Discourse itself), and from the "Run workflow" button.
 name: discourse
@@ -26,6 +27,19 @@ on:
 
 jobs:
   discourse:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Discourse
+          # The forum this component was made for: its plugin (moderator
+          # tools, Dumbcourse) and its theme, which has a microphone of its
+          # own for voice messages.
+          - name: Discourse with JtechTools and the JTech theme
+            plugins: https://github.com/TripleU613/JtechTools.git
+            setup: SiteSetting.jtech_enabled = true; DiscourseJtechTheme::Installer.sync_now; puts "JTech theme #{DiscourseJtechTheme::Installer.theme&.id}"
+            parent: JTech
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -40,6 +54,9 @@ jobs:
       - name: Discourse, the component, and dictation in Chrome
         env:
           DISCOURSE_REF: ${{ inputs.ref || 'main' }}
+          DISCOURSE_PLUGINS: ${{ matrix.plugins }}
+          DISCOURSE_SETUP: ${{ matrix.setup }}
+          DISCOURSE_PARENT_THEME: ${{ matrix.parent }}
         run: scripts/discourse-test.sh "$RUNNER_TEMP/discourse"
       - name: Discourse's log, on failure
         if: failure()
