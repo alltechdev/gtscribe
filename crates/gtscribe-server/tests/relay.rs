@@ -1142,3 +1142,165 @@ fn post_from_a_page() {
         "{answer}"
     );
 }
+
+/// Upgrade on `/ws` with extra header lines (each ending in \r\n).
+fn upgrade_with_headers(port: u16, headers: &str) -> Client {
+    let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let mut reader = BufReader::new(s);
+    write!(
+        reader.get_mut(),
+        "GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{headers}\r\n"
+    )
+    .unwrap();
+    let mut head = String::new();
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+            break;
+        }
+        head.push_str(&line);
+    }
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    Client { reader }
+}
+
+/// The first record of a session, or None when the relay sends none
+/// within `wait` (an admitted session that is waiting for audio).
+fn first_record(c: &mut Client, wait: Duration) -> Option<String> {
+    c.reader.get_ref().set_read_timeout(Some(wait)).unwrap();
+    let got = match ws::read_message(c, false) {
+        Ok(ws::Message::Text(t)) => Some(t),
+        _ => None,
+    };
+    c.reader
+        .get_ref()
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    got
+}
+
+/// Whether the relay took the session: its first record is the upstream's
+/// partial, not a refusal.
+fn admitted(c: &mut Client) -> bool {
+    let record = first_record(c, Duration::from_secs(5)).unwrap_or_default();
+    assert!(
+        record.contains("\"type\":\"partial\"")
+            || record.contains("from your address")
+            || record.contains("limit reached"),
+        "{record}"
+    );
+    record.contains("\"type\":\"partial\"")
+}
+
+/// A fake upstream for any number of sessions: each gets one partial and
+/// is then held open.
+fn holding_upstream() -> gtscribe_core::Options {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let event = partial_event("hello");
+    std::thread::spawn(move || {
+        for sock in listener.incoming().flatten() {
+            let event = event.clone();
+            std::thread::spawn(move || {
+                let mut r = BufReader::new(sock.try_clone().unwrap());
+                let mut first = String::new();
+                let _ = r.read_line(&mut first);
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                }
+                if first.contains("/down?") {
+                    let mut out = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+                    out.extend(format!("{:x}\r\n", event.len()).as_bytes());
+                    out.extend(&event);
+                    out.extend(b"\r\n");
+                    let _ = (&sock).write_all(&out);
+                }
+                let mut sink = [0u8; 4096];
+                while r.read(&mut sink).unwrap_or(0) > 0 {}
+            });
+        }
+    });
+    let mut upstream = stalling_upstream("unused");
+    upstream.endpoint.port = port;
+    upstream.read_timeout = Duration::from_secs(30);
+    upstream
+}
+
+/// The relay with visitor limits, in front of `holding_upstream`.
+fn visitor_config(per_visitor: usize, seconds_per_hour: u64, behind_proxy: bool) -> Config {
+    let upstream = holding_upstream();
+    Config {
+        upstream,
+        max_sessions_per_visitor: per_visitor,
+        seconds_per_visitor_per_hour: seconds_per_hour,
+        behind_proxy,
+        ..Config::default()
+    }
+}
+
+#[test]
+fn one_visitor_may_hold_only_so_many_sessions_at_once() {
+    let port = start(visitor_config(1, 0, false));
+    let mut first = upgrade_with_headers(port, "");
+    assert!(admitted(&mut first));
+    // The second is told why, in words a page can show.
+    let mut second = upgrade_with_headers(port, "");
+    let refused = first_record(&mut second, Duration::from_secs(5)).unwrap();
+    assert!(
+        refused.starts_with("{\"type\":\"error\"")
+            && refused.contains("too many sessions from your address"),
+        "{refused}"
+    );
+    // Once the first ends, the visitor may start another.
+    ws::write_text(&mut first, "cancel", true).unwrap();
+    drop(first);
+    let t = Instant::now();
+    while !admitted(&mut upgrade_with_headers(port, "")) {
+        assert!(t.elapsed() < Duration::from_secs(5), "slot never released");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn one_visitor_has_so_many_seconds_an_hour() {
+    let port = start(visitor_config(0, 2, false));
+    let mut first = upgrade_with_headers(port, "");
+    assert!(admitted(&mut first));
+    std::thread::sleep(Duration::from_millis(2100));
+    ws::write_text(&mut first, "cancel", true).unwrap();
+    drop(first);
+    std::thread::sleep(Duration::from_millis(300));
+    let mut next = upgrade_with_headers(port, "");
+    let refused = first_record(&mut next, Duration::from_secs(5)).unwrap();
+    assert!(
+        refused.contains("dictation limit reached (1 minutes an hour); try again in 60 minutes"),
+        "{refused}"
+    );
+    // A whole recording posted by the same visitor is refused as well.
+    let answer = post(port, "/transcribe", "", &[0u8; 3200]);
+    assert!(answer.starts_with("HTTP/1.1 429"), "{answer}");
+    assert!(answer.contains("dictation limit reached"), "{answer}");
+}
+
+#[test]
+fn behind_a_proxy_visitors_are_told_apart_by_forwarded_address() {
+    // Behind a proxy: two forwarded addresses are two visitors; the same
+    // one twice is one visitor over its limit.
+    let port = start(visitor_config(1, 0, true));
+    let mut a = upgrade_with_headers(port, "X-Forwarded-For: 203.0.113.9, 198.51.100.1\r\n");
+    assert!(admitted(&mut a));
+    let mut b = upgrade_with_headers(port, "X-Forwarded-For: 198.51.100.2\r\n");
+    assert!(admitted(&mut b));
+    let mut again = upgrade_with_headers(port, "X-Forwarded-For: 198.51.100.1\r\n");
+    assert!(!admitted(&mut again));
+    // Not behind a proxy: the header is anyone's to write, so it is ignored.
+    let port = start(visitor_config(1, 0, false));
+    let mut a = upgrade_with_headers(port, "X-Forwarded-For: 198.51.100.1\r\n");
+    assert!(admitted(&mut a));
+    let mut b = upgrade_with_headers(port, "X-Forwarded-For: 198.51.100.2\r\n");
+    assert!(!admitted(&mut b));
+}

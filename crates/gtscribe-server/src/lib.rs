@@ -25,7 +25,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The test page and browser client served at `/` and `/gtscribe.js`.
 pub const PAGE: &str = include_str!("../web/index.html");
@@ -38,6 +38,17 @@ pub struct Config {
     pub allowed_origins: Vec<String>,
     /// Sessions running at once; further ones are refused with 503.
     pub max_sessions: usize,
+    /// Sessions running at once from one visitor (an IPv4 address, or an
+    /// IPv6 /64); 0 for no limit. For a relay open to the public.
+    pub max_sessions_per_visitor: usize,
+    /// Seconds of sessions one visitor may use in any hour; 0 for no
+    /// limit. A session is cut to what is left of it.
+    pub seconds_per_visitor_per_hour: u64,
+    /// Take the visitor's address from the last `X-Forwarded-For` entry
+    /// when the connection comes from this machine (a reverse proxy here
+    /// in front of the relay). Off, every visitor behind such a proxy would
+    /// share the proxy's address.
+    pub behind_proxy: bool,
     /// Longest session, in seconds.
     pub max_seconds: u64,
     /// Close a session that sends nothing for this long.
@@ -70,6 +81,9 @@ impl Default for Config {
         Config {
             allowed_origins: Vec::new(),
             max_sessions: 16,
+            max_sessions_per_visitor: 0,
+            seconds_per_visitor_per_hour: 0,
+            behind_proxy: false,
             max_seconds: 120,
             idle_seconds: 30,
             format: false,
@@ -183,6 +197,126 @@ fn respond(stream: &mut TcpStream, status: &str, content_type: &str, body: &str)
     );
 }
 
+/// What each visitor is using: sessions running now, and the sessions of
+/// the last hour (when each ended, and how long it ran).
+#[derive(Default)]
+struct Visitors(Mutex<std::collections::HashMap<std::net::IpAddr, Visitor>>);
+
+#[derive(Default)]
+struct Visitor {
+    active: usize,
+    used: std::collections::VecDeque<(Instant, Duration)>,
+}
+
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// One visitor's session, counted while it lives.
+struct VisitorSlot<'a> {
+    visitors: &'a Visitors,
+    address: std::net::IpAddr,
+    began: Instant,
+}
+
+impl Drop for VisitorSlot<'_> {
+    fn drop(&mut self) {
+        let mut all = self.visitors.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(v) = all.get_mut(&self.address) {
+            v.active = v.active.saturating_sub(1);
+            v.used.push_back((Instant::now(), self.began.elapsed()));
+        }
+    }
+}
+
+impl Visitors {
+    /// Admit a session from `address`: the slot, and how long the session
+    /// may run (`None`: no visitor limit); or why not.
+    fn admit(
+        &self,
+        address: std::net::IpAddr,
+        config: &Config,
+    ) -> Result<(VisitorSlot<'_>, Option<Duration>), String> {
+        let mut all = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
+        if all.len() > 4096 {
+            all.retain(|_, v| {
+                v.used.retain(|(end, _)| now.duration_since(*end) < HOUR);
+                v.active > 0 || !v.used.is_empty()
+            });
+        }
+        let v = all.entry(address).or_default();
+        v.used.retain(|(end, _)| now.duration_since(*end) < HOUR);
+        if config.max_sessions_per_visitor > 0 && v.active >= config.max_sessions_per_visitor {
+            return Err(format!(
+                "too many sessions from your address at once (at most {})",
+                config.max_sessions_per_visitor
+            ));
+        }
+        let budget = Duration::from_secs(config.seconds_per_visitor_per_hour);
+        let left = if budget.is_zero() {
+            None
+        } else {
+            let spent: Duration = v.used.iter().map(|(_, d)| *d).sum();
+            if spent + Duration::from_secs(1) > budget {
+                // Free again once enough of the oldest sessions are an hour old.
+                let mut freed = Duration::ZERO;
+                let mut wait = HOUR;
+                for (end, d) in &v.used {
+                    freed += *d;
+                    if spent.saturating_sub(freed) + Duration::from_secs(1) <= budget {
+                        wait = HOUR.saturating_sub(now.duration_since(*end));
+                        break;
+                    }
+                }
+                return Err(format!(
+                    "dictation limit reached ({} minutes an hour); try again in {} minutes",
+                    config.seconds_per_visitor_per_hour.div_ceil(60),
+                    wait.as_secs().div_ceil(60).max(1)
+                ));
+            }
+            Some(budget - spent)
+        };
+        v.active += 1;
+        Ok((
+            VisitorSlot {
+                visitors: self,
+                address,
+                began: now,
+            },
+            left,
+        ))
+    }
+}
+
+/// The visitor a connection counts for: its address, or with
+/// `behind_proxy` and a connection from this machine, the last address in
+/// `X-Forwarded-For`; IPv6 addresses by their /64.
+fn visitor_address(
+    peer: Option<std::net::IpAddr>,
+    forwarded: Option<&str>,
+    behind_proxy: bool,
+) -> std::net::IpAddr {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    let mut address = peer.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    if behind_proxy && address.is_loopback() {
+        if let Some(a) = forwarded
+            .and_then(|f| f.rsplit(',').next())
+            .and_then(|a| a.trim().parse::<IpAddr>().ok())
+        {
+            address = a;
+        }
+    }
+    match address {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let s = v6.segments();
+                IpAddr::V6(Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+            }
+        },
+        v4 => v4,
+    }
+}
+
 struct Slot<'a>(&'a AtomicUsize);
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
@@ -190,7 +324,8 @@ impl Drop for Slot<'_> {
     }
 }
 
-fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
+fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize, visitors: &Visitors) {
+    let peer = stream.peer_addr().ok().map(|a| a.ip());
     let _ = stream.set_read_timeout(Some(Duration::from_secs(config.idle_seconds.max(1))));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_nodelay(true);
@@ -200,6 +335,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let mut reader = BufReader::new(clone);
     let mut request = String::new();
     let (mut key, mut origin, mut upgrade) = (None, None, false);
+    let mut forwarded: Option<String> = None;
     let mut content_length: Option<u64> = None;
     let mut lines = 0;
     loop {
@@ -221,6 +357,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
                 "origin" => origin = Some(value.to_owned()),
                 "upgrade" => upgrade = value.eq_ignore_ascii_case("websocket"),
                 "content-length" => content_length = value.parse().ok(),
+                "x-forwarded-for" => forwarded = Some(value.to_owned()),
                 _ => {}
             }
         }
@@ -228,6 +365,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     let mut parts = request.split_whitespace();
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let visitor = visitor_address(peer, forwarded.as_deref(), config.behind_proxy);
     if method == "OPTIONS" && path == "/transcribe" {
         // A browser asking whether its page may post a recording here.
         let allowed = config.allowed_origins.is_empty()
@@ -248,7 +386,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
             stream,
             reader,
             config,
-            active,
+            (active, visitors, visitor),
             query,
             origin,
             content_length,
@@ -317,6 +455,9 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         );
     }
     let _slot = Slot(active);
+    // A visitor over its limits gets a session that only says so, which a
+    // page shows (a refused upgrade only tells it the relay is unreachable).
+    let admitted = visitors.admit(visitor, config);
     if write!(
         stream,
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
@@ -327,6 +468,14 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
         return;
     }
 
+    let (_visitor_slot, left) = match admitted {
+        Ok(admitted) => admitted,
+        Err(message) => {
+            let _ = ws::write_text(&mut stream, &error_record(&message, None), false);
+            let _ = ws::write_frame(&mut stream, 0x8, &[], false);
+            return;
+        }
+    };
     let writer = Arc::new(Mutex::new(stream));
     let send = {
         let writer = writer.clone();
@@ -337,7 +486,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize) {
     };
     let mut upstream = config.upstream.clone();
     upstream.cancel = gtscribe_core::CancelToken::new();
-    let limit = Duration::from_secs(config.max_seconds.max(1));
+    let limit = Duration::from_secs(config.max_seconds.max(1)).min(left.unwrap_or(Duration::MAX));
     upstream.timeout = Some(upstream.timeout.map_or(limit, |t| t.min(limit)));
     if let Some(l) = &locale {
         upstream.profile.locale = l.clone();
@@ -568,7 +717,7 @@ fn transcribe_post(
     mut stream: TcpStream,
     reader: BufReader<TcpStream>,
     config: &Config,
-    active: &AtomicUsize,
+    (active, visitors, visitor): (&AtomicUsize, &Visitors, std::net::IpAddr),
     query: &str,
     origin: Option<String>,
     content_length: Option<u64>,
@@ -625,9 +774,13 @@ fn transcribe_post(
         return fail(&mut stream, "503 Service Unavailable", "too many sessions");
     }
     let _slot = Slot(active);
+    let (_visitor_slot, left) = match visitors.admit(visitor, config) {
+        Ok(admitted) => admitted,
+        Err(message) => return fail(&mut stream, "429 Too Many Requests", &message),
+    };
     let mut upstream = config.upstream.clone();
     upstream.cancel = gtscribe_core::CancelToken::new();
-    let limit = Duration::from_secs(config.max_seconds.max(1));
+    let limit = Duration::from_secs(config.max_seconds.max(1)).min(left.unwrap_or(Duration::MAX));
     upstream.timeout = Some(upstream.timeout.map_or(limit, |t| t.min(limit)));
     if let Some(l) = &locale {
         upstream.profile.locale = l.clone();
@@ -736,17 +889,50 @@ fn transcribe_post(
 pub fn serve(listener: TcpListener, config: Config) {
     let config = Arc::new(config);
     let active = Arc::new(AtomicUsize::new(0));
+    let visitors = Arc::new(Visitors::default());
     for stream in listener.incoming().flatten() {
-        let (config, active) = (config.clone(), active.clone());
+        let (config, active, visitors) = (config.clone(), active.clone(), visitors.clone());
         let _ = std::thread::Builder::new()
             .name("gtscribe-client".into())
-            .spawn(move || handle(stream, &config, &active));
+            .spawn(move || handle(stream, &config, &active, &visitors));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{partial_text, record};
+    use super::{partial_text, record, visitor_address};
+
+    #[test]
+    fn visitors_are_addresses_and_ipv6_networks() {
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        // An IPv6 visitor is its /64: one household or phone has many.
+        assert_eq!(
+            visitor_address(Some(ip("2001:db8:1:2:aaaa::1")), None, false),
+            ip("2001:db8:1:2::")
+        );
+        assert_eq!(
+            visitor_address(Some(ip("::ffff:192.0.2.7")), None, false),
+            ip("192.0.2.7")
+        );
+        // Forwarded addresses count only from this machine, behind a proxy.
+        let fwd = Some("203.0.113.9, 192.0.2.7");
+        assert_eq!(
+            visitor_address(Some(ip("127.0.0.1")), fwd, true),
+            ip("192.0.2.7")
+        );
+        assert_eq!(
+            visitor_address(Some(ip("192.0.2.200")), fwd, true),
+            ip("192.0.2.200")
+        );
+        assert_eq!(
+            visitor_address(Some(ip("127.0.0.1")), fwd, false),
+            ip("127.0.0.1")
+        );
+        assert_eq!(
+            visitor_address(Some(ip("::1")), Some("junk"), true),
+            ip("::")
+        );
+    }
 
     const RAW: &str = "they was late and i have went home";
 

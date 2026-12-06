@@ -5,7 +5,8 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-sessions N]
                        [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--punctuation-model LANG=FILE]... [--grammar] [--auto-stop S] [--steady-level] [--locale L] [--profile FILE]
-                       [--max-upload-mb N]
+                       [--max-upload-mb N] [--max-sessions-per-visitor N]
+                       [--minutes-per-visitor-per-hour N] [--behind-proxy]
 
   --listen ADDR        address to bind (default 127.0.0.1:8787)
   --allow-origin O     allow pages from this origin, e.g. https://forum.example
@@ -15,6 +16,15 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
   --max-seconds N      longest session (default 120)
   --idle-seconds N     drop a session that sends nothing for N seconds (default 30)
   --max-upload-mb N    largest recording POST /transcribe accepts (default 64)
+  --max-sessions-per-visitor N
+                       simultaneous sessions from one address (an IPv6 /64
+                       counts as one); default no limit. For a public relay
+  --minutes-per-visitor-per-hour N
+                       minutes of sessions one address may use in any hour;
+                       a session is cut to what is left. Default no limit
+  --behind-proxy       a reverse proxy on this machine forwards the visitors:
+                       count each by the last X-Forwarded-For address of
+                       connections from this machine, not as one visitor
   --format             capitalize sentences in results
   --punctuate          also add punctuation: in full to the final result, and
                        to partials once settled (never taken back)
@@ -69,6 +79,14 @@ fn main() -> ExitCode {
             "--max-sessions" => number("--max-sessions").map(|n| config.max_sessions = n as usize),
             "--max-seconds" => number("--max-seconds").map(|n| config.max_seconds = n),
             "--idle-seconds" => number("--idle-seconds").map(|n| config.idle_seconds = n),
+            "--max-sessions-per-visitor" => number("--max-sessions-per-visitor")
+                .map(|n| config.max_sessions_per_visitor = n as usize),
+            "--minutes-per-visitor-per-hour" => number("--minutes-per-visitor-per-hour")
+                .map(|n| config.seconds_per_visitor_per_hour = n.saturating_mul(60)),
+            "--behind-proxy" => {
+                config.behind_proxy = true;
+                Ok(())
+            }
             "--max-upload-mb" => number("--max-upload-mb")
                 .map(|n| config.max_upload_bytes = n.saturating_mul(1 << 20)),
             "--format" => {
