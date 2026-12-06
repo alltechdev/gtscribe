@@ -188,6 +188,9 @@ fn live_dictation_in_firefox() {
     )
     .expect("open the page");
     driver.wait_for("status", "idle", Duration::from_secs(15));
+    // This test is about capture and transport: the words as heard, with
+    // capitals (the page asks for punctuation and grammar by default).
+    driver.script("document.getElementById('punctuate').checked = false; document.getElementById('grammar').checked = false");
 
     // The recording, handed to the page in pieces, and a microphone that
     // plays it.

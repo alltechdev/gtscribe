@@ -444,9 +444,9 @@ fn dictate_in_discourse(markdown: bool) {
     let ours = toolbar["icon"].as_str().unwrap_or("");
     assert!(!ours.is_empty(), "{toolbar}");
     assert!(
-        toolbar["others"]
-            .as_array()
-            .is_some_and(|a| a.iter().all(|o| !o.as_str().unwrap_or("").ends_with(&format!("={ours}")))),
+        toolbar["others"].as_array().is_some_and(|a| a
+            .iter()
+            .all(|o| !o.as_str().unwrap_or("").ends_with(&format!("={ours}")))),
         "another toolbar button has the dictation icon: {toolbar}"
     );
     page.eval(&format!(
