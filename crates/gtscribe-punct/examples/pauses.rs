@@ -4,7 +4,9 @@
 //!
 //! Each line: id, the recognizer's words, the silence in seconds after each
 //! word, and the reference mark after each word (`_` none, `,` `.` `?`),
-//! the last three as space-separated lists of the same length. The lines
+//! the last three as space-separated lists of the same length; and, if
+//! there is a fifth column, what the voice says at each pause besides its
+//! length (`Model::predict_cued_from`). The lines
 //! come from live sessions (`gtscribe-tools pause-clips`). Weights are fitted on
 //! the clips at even positions and scored on the others; given on the
 //! command line, they are only scored. Several files separated by commas
@@ -20,13 +22,23 @@ struct Clip {
     words: Vec<String>,
     pauses: Vec<f32>,
     gold: Vec<Mark>,
+    /// Optional fifth column: what the voice says at each pause besides
+    /// its length, in logits (positive: a sentence end).
+    cues: Vec<f32>,
 }
 
 fn parse(line: &str) -> Option<Clip> {
     let f: Vec<&str> = line.split('\t').collect();
-    if f.len() != 4 {
+    if f.len() != 4 && f.len() != 5 {
         return None;
     }
+    let cues: Vec<f32> = match f.get(4) {
+        Some(c) => c
+            .split(' ')
+            .map(|p| p.parse().ok())
+            .collect::<Option<_>>()?,
+        None => Vec::new(),
+    };
     let words: Vec<String> = f[1].split(' ').map(str::to_owned).collect();
     let pauses: Vec<f32> = f[2]
         .split(' ')
@@ -47,6 +59,7 @@ fn parse(line: &str) -> Option<Clip> {
             words,
             pauses,
             gold,
+            cues,
         },
     )
 }
@@ -60,7 +73,11 @@ fn run(model: &Model, clips: &[&Clip], timed: bool) -> Stats {
         .iter()
         .map(|c| {
             let refs: Vec<&str> = c.words.iter().map(String::as_str).collect();
-            model.predict_timed(&refs, timed.then_some(&c.pauses[..]))
+            if timed {
+                model.predict_cued_from(&refs, Some(&c.pauses[..]), &c.cues, 0)
+            } else {
+                model.predict_timed(&refs, None)
+            }
         })
         .collect();
     score(&test, &predicted)

@@ -434,6 +434,21 @@ impl Recurrent {
         options: &Options,
         from: usize,
     ) -> Vec<Mark> {
+        self.predict_cued(words, pauses, &[], options, from)
+    }
+
+    /// As [`Self::predict`], with what the voice says at the pause after
+    /// each word besides its length (`cues`, in logits; missing or 0 for
+    /// none): positive speaks for a sentence end there rather than a
+    /// comma, negative for a comma. Half of it goes to each side.
+    pub fn predict_cued(
+        &self,
+        words: &[&str],
+        pauses: Option<&[f32]>,
+        cues: &[f32],
+        options: &Options,
+        from: usize,
+    ) -> Vec<Mark> {
         let n = words.len();
         let mut marks = vec![Mark::None; n];
         let logit = |p: f32| (p.max(1e-9) / (1.0 - p).max(1e-9)).ln();
@@ -490,8 +505,9 @@ impl Recurrent {
                 Some(_) => (0.0, 0.0),
                 None => (0.0, 0.0),
             };
-            let end = logit(p[2] + p[3]) + options.end_bias + pause_end;
-            let comma = logit(p[1]) + comma_bias + pause_comma;
+            let cue = cues.get(i).copied().unwrap_or(0.0) / 2.0;
+            let end = logit(p[2] + p[3]) + options.end_bias + pause_end + cue;
+            let comma = logit(p[1]) + comma_bias + pause_comma - cue;
             marks[i] = if end > 0.0 && end >= comma {
                 end_mark
             } else if comma > 0.0 {

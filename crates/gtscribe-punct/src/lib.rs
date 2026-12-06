@@ -520,13 +520,27 @@ impl Model {
     /// worked out at all. For text that grows (partial results), where the
     /// earlier marks are already known.
     pub fn predict_from(&self, words: &[&str], pauses: Option<&[f32]>, from: usize) -> Vec<Mark> {
+        self.predict_cued_from(words, pauses, &[], from)
+    }
+
+    /// As [`Model::predict_from`], with what the voice says at the pause
+    /// after each word besides its length (`cues`, in logits): positive
+    /// speaks for a sentence end there rather than a comma. Only the
+    /// recurrent models look at them.
+    pub fn predict_cued_from(
+        &self,
+        words: &[&str],
+        pauses: Option<&[f32]>,
+        cues: &[f32],
+        from: usize,
+    ) -> Vec<Mark> {
         let pauses = pauses.filter(|p| p.iter().any(|&x| x >= self.options.pause.min));
         let n = words.len();
         if n == 0 {
             return Vec::new();
         }
         if let Some(model) = &self.recurrent {
-            let mut marks = model.predict(words, pauses, &self.options, from.min(n));
+            let mut marks = model.predict_cued(words, pauses, cues, &self.options, from.min(n));
             if self.options.english_rules {
                 list_commas(words, &mut marks);
                 embedded_questions(words, &mut marks, pauses);
