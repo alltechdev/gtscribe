@@ -1315,6 +1315,15 @@ so the web path is a relay built from the same core.
 
 ## 9. CI
 
+- [~] Since the repository is public (Actions without a minutes cap): the
+      platform checks (Linux with Firefox, Windows, macOS, Android) run on
+      every push and pull request that changes code; the Discourse
+      component in a real, current Discourse on every change to it or the
+      relay and every Monday (`discourse.yml`, `scripts/discourse-test.sh`);
+      the startup-drop measurement on a direct connection (`drops.yml`).
+      The ARM, canary and long-session runs that the billing cap had
+      stopped were started again. Results below as they come in
+
 - [x] `scripts/ci-local.sh`: offline part passes (tests, release build, CLI,
       header as C99 and C++, C test builds shared + static)
 - [x] `scripts/ci-local.sh --live` end to end on a GitHub Linux runner

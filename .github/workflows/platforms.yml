@@ -32,6 +32,11 @@ on:
         type: boolean
         default: true
 
+# A newer push replaces a run of the same branch still in progress.
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   linux:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.linux }}
