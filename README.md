@@ -188,8 +188,9 @@ use it. Given the audio, it also uses pauses in the speech to place
 sentence ends and commas; pauses are matched to words by their place in
 the audio, so this works for a recording sent in a tenth of its length as
 well as for live speech. A short pause speaks for a comma and a long one
-for a sentence end: in long dictation recognized live (299 recordings of
-about 120 words) sentence end F1 is 63.8 % against 56.2 % from the words
+for a sentence end, and how the voice falls and rises around a pause
+tells a sentence end from a comma: in long dictation recognized live (299
+recordings of about 120 words) sentence end F1 is 69.1 % against 56.2 % from the words
 alone, and twice as many of the commas are found; see
 [docs/text-quality.md](docs/text-quality.md). The same modes
 undo capitals the recognizer puts inside sentences ("a cold Lucid
@@ -224,8 +225,9 @@ training (`scripts/prepare-text-other-language.sh`).
 | Conversation, 16 accent groups (EdAcc, 1,373 segments) | 33.6 %, mostly fillers and repeats left out |
 | Single command words (Speech Commands, 1,022 clips) | 65 % recognized |
 | 20 other languages (FLEURS, 120 clips each) | 4.7 % (Spanish) to 10.3 % for eleven of them (Arabic with its spelling conventions set aside); by characters 5.3 % Thai, 6.1 % Japanese, 10.6 % Cantonese, 18.0 % Mandarin; see [docs/languages.md](docs/languages.md) |
-| Punctuation added to speech recognized live (2,017 LibriSpeech utterances with punctuated references, pauses used) | sentence end F1 88.5 %, 59 % of commas written are right and 42 % of the reference's are found, 31.4 % of utterances exactly as the reference |
-| The same in long dictation (299 recordings of six utterances in a row, 118 words on average) | sentence end F1 63.8 % (56.2 % from the words alone), 44 % of commas written are right and 48 % found (51 % and 24 %) |
+| Punctuation added to speech recognized live (2,017 LibriSpeech utterances with punctuated references, pauses and voice used) | sentence end F1 88.5 %, 59 % of commas written are right and 42 % of the reference's are found, 31.1 % of utterances exactly as the reference |
+| The same in long dictation (299 recordings of six utterances in a row, 118 words on average) | sentence end F1 69.1 % (56.2 % from the words alone), 46 % of commas written are right and 47 % found (51 % and 24 %) |
+| Spontaneous speech: 832 stretches of earnings calls (11 hours, many accents) and 1,645 parliament segments, recognized live | sentence end F1 55.9 % in the calls (51.6 % from the words alone; the recognizer leaves out a quarter of their words), 89.5 % in the parliament segments; commas 34 % and 45 % |
 | Stray capitals inside sentences on the same clips | 2.8 % of words as recognized, 1.4 % after the formatter |
 | Punctuation in thirteen more languages (every FLEURS dev recording of each, recognized live) | sentence end F1 82.6 to 93.5 % on single recordings, 72 to 90 % in long dictations; exactly right 34 to 52 % of recordings |
 | Stray capitals in those languages | halved in Italian, Portuguese, Dutch, Polish, Russian, Indonesian and Turkish (1.3 to 3.6 % of words as recognized) |
