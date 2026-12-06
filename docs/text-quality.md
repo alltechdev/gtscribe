@@ -154,20 +154,28 @@ The optional large model (`gtscribe-punct-large`,
 punctuation_fullstop_truecase_english, 209 MB) on the same first 2,000
 utterances of each source (run 47415921322):
 
-| First 2,000 of each source (16,000) | Built-in (0.79 MB) | Large (209 MB) |
-|---|---|---|
-| Exactly right | 30.9 % | **32.5 %** |
-| Sentence end F1 | 76.9 % | **82.6 %** |
-| Question mark F1 | 69.2 % | **76.9 %** |
-| Comma F1 | 31.5 % | **55.1 %** |
-| Category set, exactly right | 73 % | **81 %** |
-| Peak memory | a few MB | 5.5 GB |
-| Time per utterance (CI runner) | under 0.1 ms | about 37 ms |
+| First 2,000 of each source (16,000) | Linear model (0.79 MB, built in then) | Large (209 MB) | Recurrent model (0.61 MB, built in now) |
+|---|---|---|---|
+| Exactly right | 30.9 % | 32.5 % | **37.6 %** |
+| Sentence end F1 | 76.9 % | 82.6 % | **84.8 %** |
+| Question mark F1 | 69.2 % | 76.9 % | **79.6 %** |
+| Comma F1 | 31.5 % | **55.1 %** | 44.7 % |
+| Category set, exactly right | 73 % | 81 % | **87 %** |
+| Peak memory | a few MB | 5.5 GB | a few MB |
+| Time per utterance | under 0.1 ms | about 37 ms (CI runner) | about 1 ms |
 
-It places far more commas (recall 64 % against 22 %, precision 49 % against
-59 %) and is better on every source except Schema-Guided Dialogue and
-Taskmaster, where the built-in model trained. Its memory rules it out on
-phones; it suits a desktop or the relay.
+(The last column was measured on 5 December on the same 16,000
+utterances; the linear model gives the same 30.9 % there as on CI. Three
+of the eight sources, C4, TinyStories and Gutenberg, are kinds of text
+the recurrent model was trained on and the linear one was not; what the
+large model was trained on is its makers' business.)
+
+The large model places far more commas than either (recall 64 %, precision
+49 %; the recurrent model 35 % and 63 %) and was better than the linear
+model on every source except Schema-Guided Dialogue and Taskmaster. Its
+memory rules it out on phones, and since the recurrent model it no
+longer has an advantage in sentence ends to offer a desktop or the relay
+either; commas are what it would still add.
 
 ## Where it is weak
 

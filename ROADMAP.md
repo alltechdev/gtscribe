@@ -472,9 +472,11 @@ Must run on low-end phones and old desktops, so it is tiered:
       categories of `tests/fixtures/punctuation-cases.tsv`, results in
       `docs/text-quality.md`
 - [~] Capitals: the recognizer's stray capitals inside sentences are the
-      bigger problem (6.0 % of words on LibriSpeech, against 1.2 % missing).
-      `fix_capitals` lowers them from corpus word lists: 6.01 → 5.48 %,
-      missing unchanged (2,417 transcripts with LibriSpeech-PC references)
+      bigger problem. `fix_capitals` lowers them from corpus word lists:
+      with the longer list 2.78 → 1.37 % of words on 2,017 LibriSpeech
+      transcripts recognized on 5 December (missing 1.27 → 1.32 %), 2.18 →
+      1.22 % on FLEURS. What is left are words that are names as often as
+      not ("Earth", "Army", "Rose", "Grace")
 - [x] The list of words not capitalized inside a sentence made again
       from all eight text sources (21,346 → 39,695 words; months and days
       kept off it): wrong capitals on speech recognized live 415 → 358
@@ -488,7 +490,9 @@ Must run on low-end phones and old desktops, so it is tiered:
       82.6 against 76.9 %, comma F1 55.1 against 31.5 %; category set 81 %
       exact against 73 %. But 5.5 GB peak memory and about 37 ms per
       utterance: an option for desktops and the relay, not phones. Not yet
-      selectable in the CLI or relay
+      selectable in the CLI or relay. Since 5 December the built-in model
+      is ahead of it on all of these but commas (37.6 % exact, sentence end
+      F1 84.8 %, comma F1 44.7 %, category set 87 %)
 
 - [x] Deterministic formatter in Rust (`gtscribe-text`): capitalization,
       pronoun "I", spoken commands, literal-word prefix, protected spans
@@ -510,7 +514,12 @@ Must run on low-end phones and old desktops, so it is tiered:
       fragments, slang, contractions; scored per mark (precision/recall).
       The 154-case set covers these and is scored per mark, except
       exclamations, quotes and abbreviations, which have no cases yet
-- [ ] Compare candidate models and pick by score, not by assumption
+- [x] Compare candidate models and pick by score, not by assumption: on
+      the same 16,000 held-out utterances the linear model 30.9 % exactly
+      right, the large one 32.5 %, the recurrent one 37.6 % (sentence end
+      F1 76.9 / 82.6 / 84.8 %, comma F1 31.5 / 55.1 / 44.7 %); on 2,017
+      live clips linear 26.5 %, recurrent 30.9 %; each stage of training
+      scored the same way before it was built in or dropped
 - [x] Grammar correction in pure Rust (`crates/gtscribe-grammar`, no model,
       no data files): only certain fixes are applied, ambiguous ones are
       left alone. 296/296 rows of `tests/fixtures/grammar-cases.tsv` (159
