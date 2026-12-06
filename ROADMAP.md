@@ -495,8 +495,16 @@ reference transcripts, with every transcript retained as evidence.
       in all. Not for German (nothing gained, nouns lost). Tests: a
       Polish sentence the recognizer produced, names kept, German nouns
       kept, damaged files refused, the model alone still read
-- [ ] Other-language punctuation in .NET (the binding has no live
-      punctuation at all yet), and models for more languages
+- [x] Live punctuation in .NET, English and from a model file
+      (`LivePunctuation`: `Partial`, `Partial(text, audioSeconds)`,
+      `Audio`, `Finish`; format modes 4 and 5). `LiveTest` on Linux with
+      the .NET 8 SDK, live: 44 of 44, among them a paced session whose
+      partials are punctuated by audio position ("And so my fellow
+      Americans, ask not what your country can do for you. Ask what you
+      can do for your country."), the Spanish model file, a cut-off
+      model refused, use after dispose. `ci-local.sh` builds and runs it
+      where `dotnet` is installed
+- [ ] Models for more languages (Arabic and Hebrew in work)
 
 ## 4. Automatic punctuation and grammar
 

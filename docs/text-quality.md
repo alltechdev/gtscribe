@@ -1060,7 +1060,7 @@ punctuates a session that asks for that language and leaves other
 languages capitalized only; `Language::from_model` with
 `LivePunctuator::in_language` and `auto_format_in` in Rust,
 `gts_live_new_with_model` in C, `new LivePunctuation(model, locale)` in
-Java. Checked live through each: the CLI at speaking speed (a 98 second
+Java and .NET. Checked live through each: the CLI at speaking speed (a 98 second
 Spanish dictation of nine sentences: six of the eight sentence ends
 inside it, commas at the other two and one full stop in the middle of a
 sentence, where the old pause weights had written a single sentence with
@@ -1078,8 +1078,8 @@ a period and then takes it back when the speaker goes on.
 (`LIVE_HOLD_WORDS`) and keeps it while the recognizer keeps the words around
 it. The final result is punctuated as before. It is used by the relay with
 `--punctuate`, by the CLI's partial lines with `--text-mode auto` and by the
-Android sample app, and is available as `gts_live_*` in C and
-`Gtscribe.LivePunctuation` in Java.
+Android sample app, and is available as `gts_live_*` in C,
+`Gtscribe.LivePunctuation` in Java and `LivePunctuation` in .NET.
 
 Measured with `cargo run --release -p gtscribe-auto --example flicker`. Real
 partials come from the saved JFK response; the other sequences grow one

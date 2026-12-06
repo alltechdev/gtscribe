@@ -87,7 +87,7 @@ try (Gtscribe.Session s = new Gtscribe.Session(text -> show(text))) {
 gts_recognize(pcm, len, 0, NULL, on_partial, NULL, &text, &error);
 ```
 
-**C# / .NET** — `bindings/dotnet/Gtscribe.cs` over the C library (run live on Windows: 26 of 26 checks)
+**C# / .NET** — `bindings/dotnet/Gtscribe.cs` over the C library (run live on Windows: 26 of 26 checks; on Linux with punctuated partials and a model file: 44 of 44)
 
 ```csharp
 using (var s = new Gtscribe.Session(text => Show(text))) {
@@ -183,7 +183,7 @@ see below); grammar fixes are English only. Format mode 2
 (punctuation) or 3 (and grammar) in C and Java, `--text-mode auto
 [--grammar]` in the CLI, `--punctuate [--grammar]` on the relay. Partial results get punctuation that
 settles instead of flickering: `gtscribe_auto::LivePunctuator` in Rust,
-`gts_live_*` in C, `Gtscribe.LivePunctuation` in Java; the CLI and the relay
+`gts_live_*` in C, `Gtscribe.LivePunctuation` in Java, `LivePunctuation` in .NET; the CLI and the relay
 use it. Given the audio, it also uses pauses in the speech to place
 sentence ends and commas; pauses are matched to words by their place in
 the audio, so this works for a recording sent in a tenth of its length as
@@ -200,7 +200,7 @@ Another language takes its model file: `--locale es_ES --text-mode auto
 `--punctuate --punctuation-model es=models/punct-es.bin` (repeatable) on
 the relay, `Language::from_model` with `LivePunctuator::in_language` in
 Rust, `gts_live_new_with_model` in C, `new LivePunctuation(model,
-locale)` in Java. Spanish questions get their "¿", French ones their
+locale)` in Java and .NET. Spanish questions get their "¿", French ones their
 space before the "?". On every FLEURS dev recording of each language
 recognized live, sentence end F1 is 90.6 % (Spanish), 93.5 % (German),
 87.1 % (French), 85.7 % (Italian), 91.8 % (Portuguese), 86.5 % (Dutch),

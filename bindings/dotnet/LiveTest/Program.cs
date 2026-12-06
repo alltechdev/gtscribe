@@ -1,4 +1,4 @@
-// Live check of the .NET binding: dotnet run --project bindings/dotnet/LiveTest -- <audio.pcm>
+// Live check of the .NET binding: dotnet run --project bindings/dotnet/LiveTest -- <audio.pcm> [models/punct-es.bin]
 // The native library must be on the library path (PATH on Windows,
 // LD_LIBRARY_PATH on Linux). Sends the recording to Google.
 using System;
@@ -26,7 +26,7 @@ static class Program
 
     static int Main(string[] args)
     {
-        if (args.Length != 1) { Console.Error.WriteLine("usage: LiveTest <audio.pcm>"); return 2; }
+        if (args.Length < 1 || args.Length > 2) { Console.Error.WriteLine("usage: LiveTest <audio.pcm> [models/punct-es.bin]"); return 2; }
         byte[] pcm = File.ReadAllBytes(args[0]);
         Check(!string.IsNullOrEmpty(Recognizer.Version), "version " + Recognizer.Version);
 
@@ -140,6 +140,100 @@ static class Program
             Check(s.SpeechEnded && chunks >= 5 && chunks <= 25, "speech end detected after two seconds of quiet (" + chunks + " more chunks)");
             Check(s.Finish() == Expected, "text after end of speech");
         }
+
+        // Punctuation of partial results.
+        const string Jfk = "and so my fellow americans ask not what your country can do for you ask what you can do for your country";
+        using (var live = new LivePunctuation())
+        {
+            string[] words = "what time is it i think we should leave now".Split(' ');
+            string shown = "";
+            bool trailingMark = false;
+            for (int n = 1; n <= words.Length; n++)
+            {
+                shown = live.Partial(string.Join(" ", words, 0, n));
+                trailingMark |= shown.EndsWith(".") || shown.EndsWith("?") || shown.EndsWith(",");
+            }
+            Check(shown == "What time is it? I think we should leave now" && !trailingMark, "live punctuation of partials");
+            Check(live.Finish(string.Join(" ", words)) == "What time is it? I think we should leave now.", "live punctuation final");
+            Check(CodeOf(() => live.Partial(null)) == 9, "live punctuation null");
+            // A pause in the audio after "americans" puts a comma there.
+            byte[] speech = new byte[32000];
+            for (int i = 0; i < speech.Length; i += 2)
+            {
+                short v = (short)((i / 40) % 2 == 0 ? -8000 : 8000);
+                speech[i] = (byte)v;
+                speech[i + 1] = (byte)(v >> 8);
+            }
+            live.Partial("and so my fellow americans");
+            live.Audio(speech, 0, speech.Length);
+            live.Audio(new byte[19200], 0, 19200);
+            live.Audio(speech, 0, 6400);
+            string paused = live.Finish(Jfk);
+            Check(paused.Contains("Americans, ask not") || paused.Contains("Americans. Ask not"), "live punctuation puts a mark at a pause in the audio (" + paused + ")");
+            live.Partial("and so my fellow americans");
+            Check(live.Finish(Jfk).Contains("Americans ask not"), "no mark there without the pause");
+            Check(CodeOf(() => live.Audio(null, 0, 4)) == 9, "live audio null");
+            Check(CodeOf(() => live.Audio(speech, 4, speech.Length)) == 9, "live audio outside the buffer");
+            // By position: the audio is all known before any words, as when
+            // a recording is uploaded.
+            live.Audio(speech, 0, speech.Length);
+            live.Audio(new byte[19200], 0, 19200);
+            live.Audio(speech, 0, 6400);
+            live.Partial("and so my fellow americans", 0.9);
+            live.Partial("and so my fellow americans ask not what your", 2.5);
+            Check(live.Finish(Jfk).Contains("Americans, ask not"), "pause placed by its position in the audio");
+        }
+
+        // A live session with punctuated partials: the words stay the
+        // recognizer's, the final text has its marks.
+        using (var live = new LivePunctuation())
+        {
+            var shown = new List<string>();
+            Session session = null;
+            session = new Session(text => { lock (shown) shown.Add(live.Partial(text, session.AudioSeconds)); });
+            using (session)
+            {
+                for (int off = 0; off < pcm.Length; off += 3200)
+                {
+                    int n = Math.Min(3200, pcm.Length - off);
+                    live.Audio(pcm, off, n);
+                    session.Write(pcm, off, n);
+                    Thread.Sleep(100);
+                }
+                string final = live.Finish(session.Finish());
+                Check(shown.Count > 3, "punctuated partials arrived (" + shown.Count + ")");
+                Check(final.StartsWith("And so my fellow Americans") && final.EndsWith("for your country."), "live session, punctuated (" + final + ")");
+                Check(final.Replace(",", "").Replace(".", "").ToLowerInvariant() == Expected.ToLowerInvariant(), "the words are the recognizer's");
+            }
+        }
+
+        // Another language from a model file.
+        Check(Recognizer.Format("i tak. i nie", Recognizer.FormatSentencesOtherLanguage) == "I tak. I nie", "sentence capitals in another language");
+        Check(Recognizer.Format("istanbul. izmir", Recognizer.FormatSentencesTurkish) == "\u0130stanbul. \u0130zmir", "Turkish capitals");
+        if (args.Length > 1)
+        {
+            byte[] model = File.ReadAllBytes(args[1]);
+            using (var es = new LivePunctuation(model, "es_ES"))
+            {
+                es.Partial("d\u00f3nde est\u00e1 la estaci\u00f3n");
+                string shown = es.Finish("d\u00f3nde est\u00e1 la estaci\u00f3n de tren no lo s\u00e9 creo que est\u00e1 cerca del centro");
+                Check(shown.StartsWith("\u00bfD\u00f3nde est\u00e1 la estaci\u00f3n de tren?") && shown.EndsWith("."), "Spanish punctuation from a model file (" + shown + ")");
+            }
+            byte[] cut = new byte[16];
+            Array.Copy(model, cut, 16);
+            Check(CodeOf(() => new LivePunctuation(cut, "es_ES")) == 9, "a cut-off model is refused");
+            Check(CodeOf(() => new LivePunctuation(null, "es_ES")) == 9, "null model is refused");
+            using (var any = new LivePunctuation(model, null))
+            {
+                Check(any.Finish("hola").StartsWith("Hola"), "a model without a locale is taken");
+            }
+        }
+        var gone = new LivePunctuation();
+        gone.Dispose();
+        gone.Dispose();
+        bool liveDisposed = false;
+        try { gone.Partial("hello"); } catch (ObjectDisposedException) { liveDisposed = true; }
+        Check(liveDisposed, "live punctuation: use after dispose");
 
         // Use after dispose.
         var closed = new Session();

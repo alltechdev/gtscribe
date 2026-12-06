@@ -42,6 +42,10 @@ namespace Gtscribe
         public const int FormatCommands = 1;
         public const int FormatAuto = 2;
         public const int FormatAutoGrammar = 3;
+        /// <summary>Capitals at sentence starts in a language other than English (no "i" to "I").</summary>
+        public const int FormatSentencesOtherLanguage = 4;
+        /// <summary>The same for Turkish: "i" at a sentence start becomes "İ".</summary>
+        public const int FormatSentencesTurkish = 5;
 
         public static string Version => Marshal.PtrToStringAnsi(Native.gts_version());
 
@@ -100,6 +104,119 @@ namespace Gtscribe
             finally
             {
                 Marshal.FreeHGlobal(input);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Punctuation for partial results that settles instead of flickering:
+    /// give it every partial, then the final text. A mark is shown once four
+    /// words follow it and is not taken back while the recognizer keeps the
+    /// words around it. Words are never changed. One per session; safe to
+    /// call from the partial callback.
+    /// </summary>
+    public sealed class LivePunctuation : IDisposable
+    {
+        private IntPtr handle;
+        private readonly object gate = new object();
+
+        /// <summary>English, with the model that is built in.</summary>
+        public LivePunctuation()
+        {
+            handle = Native.gts_live_new();
+            if (handle == IntPtr.Zero) throw new GtscribeException(9, "live punctuation could not be created");
+        }
+
+        /// <summary>
+        /// Another language: <paramref name="model"/> is the content of a punctuation
+        /// model file for it (models/punct-es.bin and the like), <paramref name="locale"/>
+        /// the locale the session recognizes ("es_ES"; null is taken). The steps
+        /// that are about English are left out; Spanish gets its opening question
+        /// mark, Hindi its danda, Arabic its own comma and question mark.
+        /// </summary>
+        public LivePunctuation(byte[] model, string locale)
+        {
+            if (model == null) throw new GtscribeException(9, "model is null");
+            IntPtr name = Native.Utf8(locale);
+            try
+            {
+                handle = Native.gts_live_new_with_model(model, (UIntPtr)model.Length, name);
+            }
+            finally
+            {
+                if (name != IntPtr.Zero) Marshal.FreeHGlobal(name);
+            }
+            if (handle == IntPtr.Zero) throw new GtscribeException(9, "the punctuation model cannot be read");
+        }
+
+        /// <summary>Text to show for this partial result.</summary>
+        public string Partial(string text) => Call(text, (h, t) => Native.gts_live_partial(h, t));
+
+        /// <summary>
+        /// As Partial(text), for a partial result that reaches <paramref name="audioSeconds"/>
+        /// into the audio (Session.AudioSeconds, read in the partial callback): pauses
+        /// from Audio are then matched to the words by their place in the audio,
+        /// however fast the audio was sent and however late the result arrives.
+        /// </summary>
+        public string Partial(string text, double audioSeconds) =>
+            Call(text, (h, t) => Native.gts_live_partial_at(h, t, audioSeconds));
+
+        /// <summary>
+        /// Optional: the audio as it is captured (the same PCM that goes to the
+        /// session), so that pauses in the speech help place sentence ends and
+        /// commas. May be called from the audio thread.
+        /// </summary>
+        public void Audio(byte[] pcm, int offset, int count)
+        {
+            if (pcm == null) throw new GtscribeException(9, "pcm is null");
+            if (offset < 0 || count < 0 || offset > pcm.Length - count) throw new GtscribeException(9, "offset and count outside the buffer");
+            if (count == 0) return;
+            GCHandle pin = GCHandle.Alloc(pcm, GCHandleType.Pinned);
+            try
+            {
+                lock (gate)
+                {
+                    if (handle == IntPtr.Zero) throw new ObjectDisposedException(nameof(LivePunctuation));
+                    Native.gts_live_audio(handle, pin.AddrOfPinnedObject() + offset, (UIntPtr)count);
+                }
+            }
+            finally
+            {
+                pin.Free();
+            }
+        }
+
+        /// <summary>Text to show for the final result (as FormatAuto); then ready for the next utterance.</summary>
+        public string Finish(string text) => Call(text, (h, t) => Native.gts_live_finish(h, t));
+
+        private string Call(string text, Func<IntPtr, IntPtr, IntPtr> function)
+        {
+            if (text == null) throw new GtscribeException(9, "text is null");
+            IntPtr input = Native.Utf8(text);
+            try
+            {
+                lock (gate)
+                {
+                    if (handle == IntPtr.Zero) throw new ObjectDisposedException(nameof(LivePunctuation));
+                    IntPtr output = function(handle, input);
+                    if (output == IntPtr.Zero) throw new GtscribeException(9, "text could not be punctuated");
+                    return Native.TakeString(output);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(input);
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                if (handle == IntPtr.Zero) return;
+                IntPtr h = handle;
+                handle = IntPtr.Zero;
+                Native.gts_live_free(h);
             }
         }
     }
@@ -292,6 +409,13 @@ namespace Gtscribe
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern void gts_session_free(IntPtr session);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_format(IntPtr text, int mode, int sentenceStart);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern void gts_string_free(IntPtr s);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_live_new();
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_live_new_with_model(byte[] model, UIntPtr len, IntPtr locale);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_live_partial(IntPtr live, IntPtr text);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_live_partial_at(IntPtr live, IntPtr text, double audioSeconds);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern void gts_live_audio(IntPtr live, IntPtr pcm, UIntPtr len);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_live_finish(IntPtr live, IntPtr text);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern void gts_live_free(IntPtr live);
 
         /// <summary>A NUL-terminated UTF-8 copy (release with Marshal.FreeHGlobal); null gives a null pointer.</summary>
         public static IntPtr Utf8(string s)

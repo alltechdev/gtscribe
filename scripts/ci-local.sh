@@ -55,6 +55,12 @@ if command -v javac >/dev/null 2>&1; then
   javac -d "$tmp/java" bindings/java/dev/alltech/gtscribe/*.java bindings/java/LiveTest.java
 fi
 
+if command -v dotnet >/dev/null 2>&1; then
+  step ".NET binding and its test compile"
+  DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 dotnet build -c Release -v quiet \
+    -o "$tmp/dotnet" bindings/dotnet/LiveTest >/dev/null
+fi
+
 if [ "$live" = "--live" ]; then
   step "live: core"
   GTSCRIBE_LIVE=1 cargo test -p gtscribe-core --test live --quiet -- --test-threads=1 --nocapture
@@ -72,6 +78,11 @@ if [ "$live" = "--live" ]; then
     step "live: Java (-Xcheck:jni)"
     java -Xcheck:jni -Djava.library.path=target/release -cp "$tmp/java" \
       LiveTest tests/fixtures/public-jfk.pcm models/punct-es.bin
+  fi
+  if [ -d "$tmp/dotnet" ]; then
+    step "live: .NET"
+    LD_LIBRARY_PATH=target/release DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+      dotnet "$tmp/dotnet/LiveTest.dll" tests/fixtures/public-jfk.pcm models/punct-es.bin
   fi
 fi
 printf '\nALL CHECKS PASSED\n'
