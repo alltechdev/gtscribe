@@ -38,7 +38,8 @@ jobs:
           # own for voice messages.
           - name: Discourse with JtechTools and the JTech theme
             plugins: https://github.com/TripleU613/JtechTools.git
-            setup: SiteSetting.jtech_enabled = true; DiscourseJtechTheme::Installer.sync_now; puts "JTech theme #{DiscourseJtechTheme::Installer.theme&.id}"
+            # Quoted: in YAML a space and "#" would start a comment.
+            setup: 'SiteSetting.jtech_enabled = true; DiscourseJtechTheme::Installer.sync_now; puts "JTech theme #{DiscourseJtechTheme::Installer.theme&.id}"'
             parent: JTech
     runs-on: ubuntu-latest
     timeout-minutes: 60

@@ -139,7 +139,8 @@ become misheard words), and reconnects by itself if the connection to the
 relay drops in the middle of a dictation.
 
 **Discourse** — a theme component that adds a dictation button to the
-composer: [discourse-gtscribe](discourse-gtscribe/README.md).
+composer: install `https://github.com/alltechdev/discourse-gtscribe` as a
+theme component ([details](discourse-gtscribe/README.md)).
 
 ## Languages and punctuation
 

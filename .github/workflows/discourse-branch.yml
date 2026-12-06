@@ -1,6 +1,9 @@
-# Publishes the discourse-gtscribe/ folder as the `discourse-component`
-# branch, with the component at the branch's root (Discourse installs a theme
-# component from a git repository only when about.json is at the root).
+# Publishes the discourse-gtscribe/ folder, with the component at the root
+# (Discourse installs a theme component from a git repository only when
+# about.json is at the root), to the alltechdev/discourse-gtscribe repository
+# and to this repository's `discourse-component` branch (kept for forums that
+# installed from it). Pushing to the other repository needs the secret
+# DISCOURSE_GTSCRIBE_TOKEN: a token with write access to its contents.
 # Only a commit whose Discourse tests passed (plain Discourse, and with
 # JtechTools and its theme) is published, so a forum that updates the
 # component always gets a version that worked in a real forum.
@@ -30,3 +33,12 @@ jobs:
           git subtree split --prefix discourse-gtscribe -b discourse-component
           git ls-tree --name-only discourse-component | grep -qx about.json
           git push --force origin discourse-component
+      - name: Publish to alltechdev/discourse-gtscribe
+        env:
+          TOKEN: ${{ secrets.DISCOURSE_GTSCRIBE_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::secret DISCOURSE_GTSCRIBE_TOKEN is not set; alltechdev/discourse-gtscribe not updated"
+            exit 0
+          fi
+          git push --force "https://x-access-token:${TOKEN}@github.com/alltechdev/discourse-gtscribe.git" discourse-component:main

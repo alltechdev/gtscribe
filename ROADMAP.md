@@ -1297,7 +1297,9 @@ so the web path is a relay built from the same core.
       ("about.json does not exist"). The `discourse-component` branch holds
       the folder at its root, kept equal to it by the `discourse-branch`
       workflow; installed from GitHub into the test forum with that branch:
-      no errors
+      no errors. Now published, only after the Discourse tests pass, to its
+      own repository, `alltechdev/discourse-gtscribe` (installed with a plain
+      URL, as Discourse components usually are), and to the branch
 - [x] Limits per visitor for a relay open to the public:
       `--max-sessions-per-visitor`, `--minutes-per-visitor-per-hour` (a
       session is cut to the time left), `--behind-proxy` (visitors told
