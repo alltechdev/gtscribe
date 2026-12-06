@@ -399,8 +399,16 @@ Must run on low-end phones and old desktops, so it is tiered:
       web text that it never trained on): 31.1 % exact, sentence end F1
       77.2 %, comma F1 32.4 %; web text and older novels are the hardest.
       Details and the variants tried in [docs/text-quality.md](docs/text-quality.md)
-- [~] Commas: precision 82 % and recall 73 % on the category set, 60.7 %
-      and 22.3 % over all held-out sources: still few on running text
+- [~] Commas: with the recurrent model 92 % precision and 76 % recall on
+      the category set, 60.8 % and 33.6 % on held-out text (the linear
+      model: 82 % / 73 % and 62.1 % / 28.1 %): still few on running text
+- [x] The weight a pause gives a comma measured again with the recurrent
+      model on two kinds of live clips (400 LibriSpeech, 647 FLEURS
+      recognized live on 5 December): 16 per second, fitted for the linear
+      model, wrote more wrong commas than right ones; 6 is the default now
+      (about half right on both sets; docs/text-quality.md)
+- [x] `gtscribe-tools pause-levels`: pause clips from any manifest of PCM
+      recordings with punctuated references (run on FLEURS)
 - [x] The service's own pauses (gaps between the segments of a result)
       measured as a punctuation signal: 374 gaps in 48,361 words; sentence
       end F1 73.3 → 75.6 %, comma F1 13.5 → 15.7 % on the held-out half.
