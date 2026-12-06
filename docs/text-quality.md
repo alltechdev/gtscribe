@@ -811,6 +811,36 @@ punctuator returns it (`live_accuracy --clips`, each recording fed a word
 at a time with its pauses): 67.0 % sentence end F1 on the long
 LibriSpeech recordings, 88.4 % on the single ones.
 
+**Tried: a model that reads the pauses itself.** Instead of adding the
+same amount for a pause everywhere, the model can be given the pause
+after each word as an input and learn what it means where (a table of
+eight vectors added to the word's; model format `GTSPUNR3`, `nn
+--pauses`). There is no punctuated text with pauses to train on, so the
+pauses are drawn: for every word a length from the distribution measured
+above for what follows it (nothing, a comma, a sentence end), in half of
+the utterances; one more pass over the wider mix from the built-in
+model's weights. On held-out text with pauses drawn the same way it
+gets 41.2 % of utterances exactly right against 31.3 % without pauses.
+On speech recognized live:
+
+| Sentence end F1 (comma precision / recall) | Weights (built in) | Pauses as input | The same, long pauses that end nothing drawn four times as often |
+|---|---|---|---|
+| 299 long LibriSpeech recordings | 63.8 % (44 / 48) | 76.3 % (54 / 45) | 73.9 % (53 / 41) |
+| 106 long FLEURS recordings | 61.1 % (51 / 37) | 61.9 % (56 / 37) | 60.1 % (57 / 33) |
+| 2,017 LibriSpeech utterances | 88.5 % (59 / 42) | 83.4 % (62 / 36) | 84.3 % (63 / 33) |
+| 647 FLEURS utterances | 85.6 % (56 / 34) | 85.8 % (60 / 34) | 86.3 % (61 / 33) |
+| JFK | as above | "Americans. Ask not. What your country..." | "Americans. Ask not what your country..." |
+
+It is the better punctuator of long read speech (twelve points of
+sentence end F1 and ten of comma precision) and the worse one of single
+utterances and of a speaker who stops for effect: it has learnt from
+readers of books that a stop of a second ends a sentence. Drawing such
+stops four times as often where nothing ends moves it back along the
+same line, not off it. Not adopted: the weights stay, for the reason
+they were set below their fit. The format and the trainer's options stay
+in the code (unit tests), for when there are recordings of dictation
+with punctuation to draw the pauses from.
+
 **A correction to the figures above.** The files that the 2,017 and the
 FLEURS utterances were scored from on 5 December had every pause placed by
 a slack of +0.2 s instead of the −0.2 s that `LivePunctuator` uses
@@ -878,9 +908,9 @@ May" came out as "in may"). The library grew by 0.09 MB.
 ## Other languages
 
 The trainer never looked at English in particular, so another language
-is its text and a training run. Six are in `models/` (0.61 MB each,
+is its text and a training run. Eight are in `models/` (0.61 MB each,
 the size and shape of the English one): Spanish, German, French,
-Italian, Portuguese and Dutch.
+Italian, Portuguese, Dutch, Polish and Russian.
 `scripts/prepare-text-other-language.sh` fetches and cleans the text
 (Tatoeba sentences, the Wikipedia sentences collected for Common Voice,
 and web pages from C4; inverted marks, guillemets and the French space
@@ -906,6 +936,8 @@ right; sentence end F1; comma precision / recall):
 | Italian | 30.7 % | 78.4 % | 70 % / 7 % |
 | Portuguese | 25.2 % | 75.1 % | 67 % / 28 % |
 | Dutch | 36.1 % | 81.2 % | 63 % / 21 % |
+| Polish | 21.2 % | 70.8 % | 61 % / 49 % |
+| Russian | 36.1 % | 78.4 % | 68 % / 59 % |
 
 German commas follow the grammar, and the model finds two thirds of
 them from the words; Spanish and French commas are more a matter of
@@ -913,7 +945,7 @@ rhythm, as in English, and the models write few of them from the words
 alone (the threshold is set where two in three of those written are
 right).
 
-On speech: every recording of the FLEURS dev sets of the six languages
+On speech: every recording of the FLEURS dev sets of the eight languages
 (none of it seen in training) was recognized live with partial results,
 alone and six in a row as a long dictation, and scored as the live
 punctuator returns it (`live_accuracy --clips FILE --model M --locale L`,
@@ -933,6 +965,10 @@ fed a word at a time with the pauses):
 | Portuguese, 64 long | | 85.4 % | 60 % / 55 % | 58.3 %, 65 % / 34 % |
 | Dutch, 171 recordings | 43.3 % | 86.5 % | 77 % / 26 % | 46.8 %, 90.0 %, 77 % / 24 % |
 | Dutch, 28 long | | 73.1 % | 68 % / 23 % | 61.8 %, 70 % / 26 % |
+| Polish, 338 recordings | 51.5 % | 91.1 % | 84 % / 65 % | 51.8 %, 92.5 %, 85 % / 65 % |
+| Polish, 55 long | | 83.1 % | 76 % / 65 % | 54.4 %, 75 % / 66 % |
+| Russian, 356 recordings | 41.9 % | 88.7 % | 78 % / 62 % | 41.0 %, 87.1 %, 76 % / 60 % |
+| Russian, 56 long | | 82.3 % | 72 % / 64 % | 47.1 %, 66 % / 67 % |
 
 Pauses are weighted as for English, except in German, where the words
 say more about the commas than the pauses do: with the English weights
@@ -944,9 +980,13 @@ its own too: its recordings, the fewest of the six, stop for a second or
 more inside a sentence once per recording on average, and with the
 English weights 33.3 % of them come out exactly right; with gentler ones
 43.3 %, which is still below the words alone, so on single Dutch
-utterances pauses do not help yet. In all six languages the long
+utterances pauses do not help yet. Polish and Russian put their commas
+by the grammar as German does and get the gentler weights too (Polish
+those of Dutch, Russian those of German; with the English ones 49.1 %
+and 35.4 % of single utterances come out exactly right instead of 51.5 %
+and 41.9 %). In all eight languages the long
 dictations gain most: a sentence end F1 of 56 to 75 % from the words
-alone becomes 73 % (Dutch) and 82 to 89 %.
+alone (47 % in Russian) becomes 73 % (Dutch) and 82 to 89 %.
 
 Use: `gtscribe transcribe --locale es_ES --text-mode auto
 --punctuation-model models/punct-es.bin`; the relay with

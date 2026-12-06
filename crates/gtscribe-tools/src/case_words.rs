@@ -18,6 +18,47 @@
 
 use std::collections::HashMap;
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// `lower-any`: words in any script, for a language other than English
+/// (the English lists keep to plain ASCII words, so that a foreign name in
+/// English text is left alone).
+static ANY_SCRIPT: AtomicBool = AtomicBool::new(false);
+
+fn any_script() -> bool {
+    ANY_SCRIPT.load(Ordering::Relaxed)
+}
+
+/// Words of a line in any script, with whether each starts a sentence.
+fn line_words_any(line: &str) -> Vec<(&str, bool)> {
+    let mut words = Vec::new();
+    let mut start = true;
+    let mut begun: Option<usize> = None;
+    for (i, c) in line
+        .char_indices()
+        .chain(std::iter::once((line.len(), ' ')))
+    {
+        if c.is_alphabetic() || (c == '\'' && begun.is_some()) {
+            begun.get_or_insert(i);
+            continue;
+        }
+        if let Some(b) = begun.take() {
+            words.push((&line[b..i], start));
+            start = false;
+        }
+        if matches!(
+            c,
+            '.' | '?' | '!' | ':' | ';' | '"' | '“' | '”' | '«' | '»' | '„'
+        ) {
+            start = true;
+        }
+    }
+    words
+}
+
+fn first_is_upper(w: &str) -> bool {
+    w.chars().next().is_some_and(char::is_uppercase)
+}
 
 /// Months and days, never put in the `lower` list.
 const CALENDAR: [&str; 19] = [
@@ -45,6 +86,9 @@ const CALENDAR: [&str; 19] = [
 /// Words (letters and apostrophes, starting with a letter) of a line, each
 /// with whether it starts a sentence.
 fn line_words(line: &str) -> Vec<(&str, bool)> {
+    if any_script() {
+        return line_words_any(line);
+    }
     let bytes = line.as_bytes();
     let mut words = Vec::new();
     let mut start = true;
@@ -68,7 +112,7 @@ fn line_words(line: &str) -> Vec<(&str, bool)> {
 }
 
 fn has_lower_only(w: &str) -> bool {
-    w.bytes().any(|b| b.is_ascii_lowercase()) && !w.bytes().any(|b| b.is_ascii_uppercase())
+    w.chars().any(char::is_lowercase) && !w.chars().any(char::is_uppercase)
 }
 
 /// Counts per lower-cased word: lower case, capitalized alone, capitalized
@@ -78,20 +122,19 @@ pub fn count(lines: impl Iterator<Item = String>, counts: &mut HashMap<String, [
         let words = line_words(&line);
         let capital = |k: usize| {
             let (w, at_start) = words[k];
-            w.as_bytes()[0].is_ascii_uppercase() && !at_start && w != "I" && !w.starts_with("I'")
+            first_is_upper(w) && !at_start && w != "I" && !w.starts_with("I'")
         };
         for (k, &(w, at_start)) in words.iter().enumerate() {
             if at_start {
                 continue;
             }
+            let rest = &w[w.chars().next().map_or(0, char::len_utf8)..];
             if has_lower_only(w) {
-                counts.entry(w.to_ascii_lowercase()).or_default()[0] += 1;
-            } else if w.len() == 1 || has_lower_only(&w[1..]) {
+                counts.entry(w.to_lowercase()).or_default()[0] += 1;
+            } else if rest.is_empty() || has_lower_only(rest) {
                 let beside = (k > 0 && capital(k - 1))
-                    || words
-                        .get(k + 1)
-                        .is_some_and(|(n, _)| n.as_bytes()[0].is_ascii_uppercase());
-                counts.entry(w.to_ascii_lowercase()).or_default()[if beside { 2 } else { 1 }] += 1;
+                    || words.get(k + 1).is_some_and(|(n, _)| first_is_upper(n));
+                counts.entry(w.to_lowercase()).or_default()[if beside { 2 } else { 1 }] += 1;
             }
         }
     }
@@ -112,7 +155,7 @@ pub fn select(
             } else {
                 low + alone >= min_count && low as f64 >= share * (low + alone) as f64
             };
-            w.len() > 1 && wanted && w.as_str() != "i" && !w.starts_with("i'")
+            w.chars().count() > 1 && wanted && w.as_str() != "i" && !w.starts_with("i'")
         })
         .map(|(w, _)| w.clone())
         .collect();
@@ -122,12 +165,16 @@ pub fn select(
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let usage =
-        "usage: gtscribe-tools case-words lower|upper <min count> <min share> <text files...>";
+        "usage: gtscribe-tools case-words lower|lower-any|upper <min count> <min share> <text files...>";
     let [mode, min_count, share, files @ ..] = args else {
         return Err(usage.into());
     };
     let upper = match mode.as_str() {
         "lower" => false,
+        "lower-any" => {
+            ANY_SCRIPT.store(true, Ordering::Relaxed);
+            false
+        }
         "upper" => true,
         _ => return Err(usage.into()),
     };
@@ -150,6 +197,34 @@ pub fn run(args: &[String]) -> Result<(), String> {
         writeln!(out, "{w}").map_err(|e| e.to_string())?;
     }
     eprintln!("{} words", words.len());
+    Ok(())
+}
+
+/// `language-file`: a punctuation model and a language's lower-case words
+/// (from `case-words lower-any`) in one file, as `gtscribe_auto::Language`
+/// reads it: "GTSLANG1", the model's length in four bytes, the model, the
+/// words sorted by their bytes, one to a line.
+pub fn language_file(args: &[String]) -> Result<(), String> {
+    let [model, words, out] = args else {
+        return Err(
+            "usage: gtscribe-tools language-file <punctuation model> <lower-case words> <out>"
+                .into(),
+        );
+    };
+    let model = std::fs::read(model).map_err(|e| format!("{model}: {e}"))?;
+    let text = crate::read(words)?;
+    let mut list: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+    list.sort_unstable();
+    list.dedup();
+    let mut bytes = b"GTSLANG1".to_vec();
+    bytes.extend_from_slice(&(model.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&model);
+    for word in &list {
+        bytes.extend_from_slice(word.as_bytes());
+        bytes.push(b'\n');
+    }
+    std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+    eprintln!("{} words, {} bytes", list.len(), bytes.len());
     Ok(())
 }
 

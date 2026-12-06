@@ -1,7 +1,8 @@
 //! Data preparation and scoring for gtscribe's text models.
 //!
 //! ```text
-//! gtscribe-tools case-words lower|upper <min count> <min share> <text files...>
+//! gtscribe-tools case-words lower|lower-any|upper <min count> <min share> <text files...>
+//! gtscribe-tools language-file <punctuation model> <lower-case words> <out>
 //! gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>
 //! gtscribe-tools pause-levels <manifest.tsv>
 //! gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds]
@@ -18,7 +19,8 @@ mod score_formatting;
 mod tag;
 
 const USAGE: &str = "usage:
-  gtscribe-tools case-words lower|upper <min count> <min share> <text files...>
+  gtscribe-tools case-words lower|lower-any|upper <min count> <min share> <text files...>
+  gtscribe-tools language-file <punctuation model> <lower-case words> <out>
       Word lists for fixing the recognizer's capitals, on stdout.
   gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>
       Pick utterances with punctuated references, convert them to PCM
@@ -46,6 +48,7 @@ fn main() {
     let rest = args.get(1..).unwrap_or(&[]);
     let result = match args.first().map(String::as_str) {
         Some("case-words") => case_words::run(rest),
+        Some("language-file") => case_words::language_file(rest),
         Some("pause-data") => pause::prepare(rest),
         Some("pause-levels") => pause::manifest_levels(rest),
         Some("pause-clips") => pause::clips(rest),

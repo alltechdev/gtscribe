@@ -33,7 +33,66 @@ pub struct Language {
     /// A no-break space goes before a question mark (French outside
     /// Canada).
     space_before_marks: bool,
+    /// Words the language all but never capitalizes inside a sentence,
+    /// if the model file brought them: the recognizer's stray capitals
+    /// on them are undone.
+    lower: Option<Words>,
 }
+
+/// A sorted list of words, one to a line, as it came in a file.
+struct Words {
+    text: Box<str>,
+    starts: Vec<u32>,
+}
+
+impl Words {
+    fn new(text: &str) -> Result<Words, &'static str> {
+        const BAD: &str = "word list in the language file is not sorted text";
+        if text.len() > u32::MAX as usize {
+            return Err(BAD);
+        }
+        let mut starts = Vec::new();
+        let mut at = 0;
+        let mut before = "";
+        for line in text.split_terminator('\n') {
+            if line.is_empty() || line <= before {
+                return Err(BAD);
+            }
+            starts.push(at as u32);
+            at += line.len() + 1;
+            before = line;
+        }
+        Ok(Words {
+            text: text.into(),
+            starts,
+        })
+    }
+
+    fn word(&self, k: usize) -> &str {
+        let from = self.starts[k] as usize;
+        let rest = &self.text[from..];
+        &rest[..rest.find('\n').unwrap_or(rest.len())]
+    }
+
+    fn contains(&self, word: &str) -> bool {
+        let (mut low, mut high) = (0, self.starts.len());
+        while low < high {
+            let mid = (low + high) / 2;
+            match self.word(mid).cmp(word) {
+                std::cmp::Ordering::Equal => return true,
+                std::cmp::Ordering::Less => low = mid + 1,
+                std::cmp::Ordering::Greater => high = mid,
+            }
+        }
+        false
+    }
+}
+
+/// A language file: a punctuation model and, after it, the language's
+/// lower-case words. Eight bytes of magic, the model's length as four
+/// bytes (little-endian), the model, then the words, sorted, one to a
+/// line.
+const PACK: &[u8; 8] = b"GTSLANG1";
 
 impl std::fmt::Debug for Language {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -54,6 +113,7 @@ impl Language {
             english: true,
             opening_marks: false,
             space_before_marks: false,
+            lower: None,
         })
     }
 
@@ -61,19 +121,36 @@ impl Language {
     /// example of gtscribe-punct; `models/` holds some). `locale` is the
     /// recognition locale ("es_ES", "de-DE", "fr"): Spanish questions get
     /// their opening mark, French ones outside Canada a no-break space
-    /// before the question mark. Sentence starts are capitalized; nothing
-    /// else about capitals is changed.
+    /// before the question mark. Sentence starts are capitalized. A file
+    /// that also holds the language's lower-case words (those in `models/`
+    /// do; `gtscribe-tools language-file`) has the recognizer's stray
+    /// capitals on such words undone ("po czym Rzucając"); nothing else
+    /// about capitals is changed.
     pub fn from_model(model: &[u8], locale: &str) -> Result<Language, &'static str> {
+        let (model, lower) = if model.starts_with(PACK) {
+            const BAD: &str = "language file is truncated or corrupt";
+            let length = model.get(8..12).ok_or(BAD)?;
+            let length = u32::from_le_bytes([length[0], length[1], length[2], length[3]]) as usize;
+            let rest = &model[12..];
+            if length > rest.len() {
+                return Err(BAD);
+            }
+            let words = std::str::from_utf8(&rest[length..]).map_err(|_| BAD)?;
+            (&rest[..length], Some(Words::new(words)?))
+        } else {
+            (model, None)
+        };
         let mut model = gtscribe_punct::Model::from_bytes(model)?;
         model.options.english_rules = false;
         let mut parts = locale.split(['_', '-']);
         let language = parts.next().unwrap_or("").to_lowercase();
         let region = parts.next().unwrap_or("").to_uppercase();
-        if language == "de" {
+        if language == "de" || language == "ru" {
             // German commas follow the grammar, and the model finds most
             // of them in the words; pauses count for less than in English
             // (fitted on 363 German recordings and 59 long ones recognized
-            // live, docs/text-quality.md).
+            // live, docs/text-quality.md). Russian ones do too, and its
+            // recordings score best with the same weights.
             model.options.pause = gtscribe_punct::PauseWeights {
                 min: 0.15,
                 cap: 0.5,
@@ -105,6 +182,7 @@ impl Language {
             english: false,
             opening_marks: language == "es",
             space_before_marks: language == "fr" && region != "CA",
+            lower,
         })
     }
 
@@ -150,6 +228,10 @@ impl Language {
         if self.english {
             return fix_capitals(&interjection_commas(&formatted));
         }
+        let formatted = match &self.lower {
+            Some(lower) => fix_capitals_by(&formatted, |w| lower.contains(w), |_| false),
+            None => formatted,
+        };
         if self.opening_marks {
             return opening_marks(&formatted, continues);
         }
@@ -346,6 +428,21 @@ include!(concat!(env!("OUT_DIR"), "/case_words.rs"));
 /// name or a title); a word that is all but always capitalized gets its
 /// capital.
 pub fn fix_capitals(text: &str) -> String {
+    fix_capitals_by(
+        text,
+        |w| LOWER_CASE_WORDS.contains(w),
+        |w| UPPER_CASE_WORDS.contains(w),
+    )
+}
+
+/// [`fix_capitals`] with a language's own words: `lower` says whether a
+/// word (given in lower case) is all but never capitalized inside a
+/// sentence, `upper` whether one is all but always.
+fn fix_capitals_by(
+    text: &str,
+    lower_case: impl Fn(&str) -> bool,
+    upper_case: impl Fn(&str) -> bool,
+) -> String {
     // Word spans with whether each starts a sentence.
     let mut spans: Vec<(usize, usize, bool)> = Vec::new();
     let mut sentence_start = true;
@@ -387,18 +484,18 @@ pub fn fix_capitals(text: &str) -> String {
             // ("Buffalo Place", but "The free choice").
             let name_before = k > 0 && capital(k - 1) && {
                 let (ps, pe, p_start) = spans[k - 1];
-                !p_start || !LOWER_CASE_WORDS.contains(&text[ps..pe].to_lowercase())
+                !p_start || !lower_case(&text[ps..pe].to_lowercase())
             };
             if name_before || (k + 1 < spans.len() && capital(k + 1)) {
                 continue;
             }
             let lower = w.to_lowercase();
-            if !LOWER_CASE_WORDS.contains(&lower) {
+            if !lower_case(&lower) {
                 continue;
             }
             lower
         } else {
-            if !UPPER_CASE_WORDS.contains(w) {
+            if !upper_case(w) {
                 continue;
             }
             first.to_uppercase().chain(rest.chars()).collect()

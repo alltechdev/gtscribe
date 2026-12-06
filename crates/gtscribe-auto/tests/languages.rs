@@ -138,3 +138,75 @@ fn italian_articles_keep_their_small_letter() {
         "{text}"
     );
 }
+
+#[test]
+fn russian() {
+    both_ways(
+        "punct-ru.bin",
+        "ru_RU",
+        "где находится вокзал я не знаю думаю что он рядом с центром",
+        "Где находится вокзал? Я не знаю. Думаю, что он рядом с центром.",
+    );
+    both_ways(
+        "punct-ru.bin",
+        "ru_RU",
+        "встреча прошла хорошо и все согласились с бюджетом следующий шаг это нанять двух инженеров",
+        "Встреча прошла хорошо, и все согласились с бюджетом. Следующий шаг это нанять двух инженеров.",
+    );
+}
+
+#[test]
+fn stray_capitals_are_undone_with_the_words_of_the_language() {
+    // The recognizer writes capitals inside Polish sentences now and
+    // then; the file brings the words that are all but never capitalized.
+    let polish = language("punct-pl.bin", "pl_PL");
+    let text = auto_format_in(
+        "w ciemnościach Dzięki zdolności widzenia w nocy oraz poruszają się",
+        &[],
+        &polish,
+    );
+    assert!(text.contains("ciemnościach dzięki zdolności"), "{text}");
+    // A name keeps its capital, and so does a word beside one.
+    let text = auto_format_in("jutro jadę do Warszawy z Anną Kowalską", &[], &polish);
+    assert!(
+        text.contains("Warszawy") && text.contains("Anną Kowalską"),
+        "{text}"
+    );
+    // German nouns are capitals by rule; its file brings no such words.
+    let german = language("punct-de.bin", "de_DE");
+    let text = auto_format_in("wir gehen heute zum Essen in die Stadt", &[], &german);
+    assert!(text.contains("zum Essen in die Stadt"), "{text}");
+}
+
+#[test]
+fn a_damaged_language_file_is_refused() {
+    let path = format!("{}/../../models/punct-pl.bin", env!("CARGO_MANIFEST_DIR"));
+    let file = std::fs::read(path).unwrap();
+    assert!(file.starts_with(b"GTSLANG1"));
+    assert!(Language::from_model(&file, "pl_PL").is_ok());
+    // Cut off inside the head, inside the model, and in the middle of a
+    // letter of the word list.
+    for keep in [9, 11, 12, 5000, 700_000] {
+        assert!(
+            Language::from_model(&file[..keep], "pl_PL").is_err(),
+            "{keep}"
+        );
+    }
+    let mut cut = file.clone();
+    while cut.last().is_some_and(|b| b.is_ascii()) {
+        cut.pop();
+    }
+    cut.pop();
+    assert!(Language::from_model(&cut, "pl_PL").is_err());
+    // Words out of order.
+    let mut unsorted = file.clone();
+    unsorted.extend_from_slice(b"aaa\n");
+    assert!(Language::from_model(&unsorted, "pl_PL").is_err());
+    // A length that points past the end.
+    let mut long = file.clone();
+    long[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(Language::from_model(&long, "pl_PL").is_err());
+    // The model alone, as before, is still a language file.
+    let length = u32::from_le_bytes(file[8..12].try_into().unwrap()) as usize;
+    assert!(Language::from_model(&file[12..12 + length], "pl_PL").is_ok());
+}

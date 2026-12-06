@@ -411,6 +411,20 @@ reference transcripts, with every transcript retained as evidence.
       weights of its own, and still below its words alone on single
       utterances (46.8 %). Unit tests on every model file
       (`gtscribe-auto/tests/languages.rs`)
+- [x] Polish and Russian the same way (`-pl`, `-ru`; held-out text
+      exactly right 21.2 / 36.1 %). FLEURS dev recognized live (338 / 356
+      recordings, 55 / 56 long): exactly right 51.5 / 41.9 %, sentence
+      end F1 91.1 / 88.7 %, long 83.1 / 82.3 %; both with the gentler
+      pause weights of languages that put commas by the grammar. Unit
+      tests on both model files
+- [x] Tried and not adopted: a model that takes the pause after each word
+      as an input (format `GTSPUNR3`, `nn --pauses [--hesitation K]`,
+      pauses drawn from the lengths measured in long dictation). Long
+      LibriSpeech recordings 76.3 % sentence end F1 against 63.8 %, single
+      utterances 83.4 % against 88.5 %, JFK with full stops at both of its
+      rhetorical pauses; with hesitations drawn four times as often 73.9 /
+      84.3 % and one of the two. The same trade as the weights, on the
+      same line (docs/text-quality.md)
 - [x] Found with the Polish model: every text mode gave the word "i" a
       capital, as the English pronoun, in any language ("dobrze I
       wszyscy", "spegnere I condizionatori"). `format_other_language`
