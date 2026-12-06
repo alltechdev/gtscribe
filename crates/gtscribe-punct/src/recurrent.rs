@@ -10,6 +10,10 @@
 use crate::{Mark, Options};
 
 const MAGIC: &[u8; 8] = b"GTSPUNR1";
+/// As `MAGIC`, with every word's vector the sum of two rows of the word
+/// table, found by two hashes: words that share one row still differ in
+/// the other, at no cost in size.
+const MAGIC_TWO_ROWS: &[u8; 8] = b"GTSPUNR2";
 const HEAD: usize = 8 + 4 * 4 + 4 + 5 * 4;
 
 /// Words before the first one asked for that are read to bring the
@@ -29,6 +33,11 @@ fn fnv(seed: u64, s: &str) -> u64 {
     h ^= h >> 29;
     h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
     h ^ (h >> 32)
+}
+
+/// The second row of the word table for a word, in models that use two.
+pub fn second_row(word: &str, vocab_bits: u32) -> usize {
+    (fnv(3, word) & ((1 << vocab_bits) - 1)) as usize
 }
 
 /// Rows of the word and suffix tables for a word.
@@ -64,6 +73,8 @@ pub struct Floats<'a> {
     pub out: &'a [f32],
     /// A comma needs at least this probability.
     pub comma_at: f32,
+    /// Every word's vector is the sum of two rows of `words`.
+    pub two_rows: bool,
 }
 
 /// Write a model file: every matrix as bytes with its own scale.
@@ -73,7 +84,11 @@ pub fn quantize(f: &Floats) -> Vec<u8> {
     assert_eq!(f.suffixes.len(), f.dim << f.suffix_bits);
     assert!(f.forward.len() == layer && f.backward.len() == layer);
     assert_eq!(f.out.len(), 4 * (2 * f.hidden + 1));
-    let mut out = MAGIC.to_vec();
+    let mut out = if f.two_rows {
+        MAGIC_TWO_ROWS.to_vec()
+    } else {
+        MAGIC.to_vec()
+    };
     for n in [f.dim as u32, f.hidden as u32, f.vocab_bits, f.suffix_bits] {
         out.extend_from_slice(&n.to_le_bytes());
     }
@@ -170,6 +185,7 @@ pub struct Recurrent {
     hidden: usize,
     vocab_bits: u32,
     suffix_bits: u32,
+    two_rows: bool,
     comma_at: f32,
     words: Vec<i8>,
     words_unit: f32,
@@ -182,7 +198,7 @@ pub struct Recurrent {
 
 impl Recurrent {
     pub fn is(data: &[u8]) -> bool {
-        data.len() >= 8 && &data[..8] == MAGIC
+        data.len() >= 8 && (&data[..8] == MAGIC || &data[..8] == MAGIC_TWO_ROWS)
     }
 
     pub fn from_bytes(data: &[u8]) -> Result<Recurrent, &'static str> {
@@ -236,6 +252,7 @@ impl Recurrent {
             hidden,
             vocab_bits,
             suffix_bits,
+            two_rows: &data[..8] == MAGIC_TWO_ROWS,
             comma_at,
             words_unit: w.1,
             words: bytes(w),
@@ -256,6 +273,12 @@ impl Recurrent {
         );
         for ((x, &w), &s) in x.iter_mut().zip(w).zip(s) {
             *x = f32::from(w) * self.words_unit + f32::from(s) * self.suffixes_unit;
+        }
+        if self.two_rows {
+            let w = second_row(word, self.vocab_bits);
+            for (x, &w) in x.iter_mut().zip(&self.words[w * d..(w + 1) * d]) {
+                *x += f32::from(w) * self.words_unit;
+            }
         }
     }
 
@@ -382,6 +405,10 @@ mod tests {
 
     /// A small model with arbitrary weights.
     fn sample() -> Vec<u8> {
+        sample_with(false)
+    }
+
+    fn sample_with(two_rows: bool) -> Vec<u8> {
         let (dim, hidden, vocab_bits, suffix_bits) = (6usize, 5usize, 6u32, 5u32);
         let mut seed = 0x2545_f491_4f6c_dd1du64;
         let mut values = |n: usize| -> Vec<f32> {
@@ -408,7 +435,29 @@ mod tests {
             backward: &backward,
             out: &out,
             comma_at: 0.4,
+            two_rows,
         })
+    }
+
+    #[test]
+    fn a_model_with_two_rows_per_word_reads_back_and_differs() {
+        let (one, two) = (sample_with(false), sample_with(true));
+        assert!(Recurrent::is(&two));
+        assert_eq!(one.len(), two.len());
+        let words: Vec<&str> = "so what do you think we should do about it then"
+            .split(' ')
+            .collect();
+        let a = Recurrent::from_bytes(&one)
+            .unwrap()
+            .probabilities(&words, 0);
+        let b = Recurrent::from_bytes(&two)
+            .unwrap()
+            .probabilities(&words, 0);
+        assert_eq!(a.len(), b.len());
+        assert!(a.iter().zip(&b).any(|(x, y)| (x[0] - y[0]).abs() > 1e-4));
+        for row in &b {
+            assert!((row.iter().sum::<f32>() - 1.0).abs() < 1e-4);
+        }
     }
 
     /// A step worked out row by row, as the trainer does.

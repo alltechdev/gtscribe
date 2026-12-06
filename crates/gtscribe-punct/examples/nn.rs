@@ -6,7 +6,7 @@
 //!       corpus/sgd:1,corpus/taskmaster:1 corpus/sgd.test.txt,corpus/topical.test.txt \
 //!       [--epochs N] [--hidden N] [--dim N] [--vocab-bits N] [--lr X] [--limit N]
 //!       [--cut P] [--threads N] [--checkpoint FILE] [--checkpoint-every N] [--finish] [--save FILE] [--load FILE] [--model FILE]
-//!       [--comma-precision X]
+//!       [--comma-precision X] [--two-rows]
 //!
 //! Each training source is `<prefix>:<weight>`; `<prefix>.train.txt` holds
 //! punctuated lines. For the gap after each word the model sees the state
@@ -40,7 +40,17 @@ fn fnv(seed: u64, s: &str) -> u64 {
     h ^ (h >> 32)
 }
 
-fn ids(word: &str) -> (usize, usize) {
+/// `--two-rows`: every word's vector is the sum of two rows of the word
+/// table.
+static TWO_ROWS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+fn two_rows() -> bool {
+    *TWO_ROWS.get().unwrap_or(&false)
+}
+
+/// Rows for a word: in the word table, in the suffix table, and the second
+/// row in the word table when there are two.
+fn ids(word: &str) -> (usize, usize, Option<usize>) {
     let suffix = match word.char_indices().rev().nth(2) {
         Some((at, _)) => &word[at..],
         None => word,
@@ -48,6 +58,7 @@ fn ids(word: &str) -> (usize, usize) {
     (
         fnv(1, word) as usize % vocab(),
         fnv(2, suffix) as usize % SUFFIXES,
+        two_rows().then(|| fnv(3, word) as usize % vocab()),
     )
 }
 
@@ -225,7 +236,7 @@ struct Net {
 /// What one pass over an utterance leaves behind for the gradient.
 #[derive(Default)]
 struct Trace {
-    ids: Vec<(usize, usize)>,
+    ids: Vec<(usize, usize, Option<usize>)>,
     inputs: Vec<Vec<f32>>,
     fwd: Vec<Step>,
     bwd: Vec<Step>,
@@ -308,7 +319,7 @@ impl Net {
         t.ids.clear();
         t.ids.extend(utterance.iter().map(|w| ids(w)));
         t.inputs.resize(n, Vec::new());
-        for (x, &(w, s)) in t.inputs.iter_mut().zip(&t.ids) {
+        for (x, &(w, s, second)) in t.inputs.iter_mut().zip(&t.ids) {
             x.clear();
             x.extend(
                 self.words[w * d..(w + 1) * d]
@@ -316,6 +327,11 @@ impl Net {
                     .zip(&self.suffixes[s * d..(s + 1) * d])
                     .map(|(a, b)| a + b),
             );
+            if let Some(w) = second {
+                for (x, v) in x.iter_mut().zip(&self.words[w * d..(w + 1) * d]) {
+                    *x += v;
+                }
+            }
         }
         t.fwd.resize(n, Step::default());
         t.bwd.resize(n, Step::default());
@@ -386,13 +402,15 @@ fn train_one(
         &scratch.backward,
         lr,
     );
-    for (i, &(w, s)) in t.ids.iter().enumerate() {
-        adagrad(
-            &mut net.words[w * d..(w + 1) * d],
-            &mut net.words_g2[w * d..(w + 1) * d],
-            &scratch.dinput[i],
-            lr,
-        );
+    for (i, &(w, s, second)) in t.ids.iter().enumerate() {
+        for w in [Some(w), second].into_iter().flatten() {
+            adagrad(
+                &mut net.words[w * d..(w + 1) * d],
+                &mut net.words_g2[w * d..(w + 1) * d],
+                &scratch.dinput[i],
+                lr,
+            );
+        }
         adagrad(
             &mut net.suffixes[s * d..(s + 1) * d],
             &mut net.suffixes_g2[s * d..(s + 1) * d],
@@ -566,6 +584,9 @@ fn evaluate(net: &Net, test: &[Utterance], comma_at: f32) -> Stats {
 /// net. Prints the largest disagreement and fails if it is not small.
 fn check_gradients() {
     VOCAB_BITS.set(4).unwrap();
+    TWO_ROWS
+        .set(std::env::args().any(|a| a == "--two-rows"))
+        .unwrap();
     let mut rng = Rng(0x1234_5678_9abc_def1);
     let mut net = Net::new(5, 6, &mut rng);
     // Larger weights than a fresh net has, so that every path matters.
@@ -600,10 +621,13 @@ fn check_gradients() {
             scratch.backward.clone(),
             scratch.out.clone(),
         ];
-        for (i, &(w, s)) in trace.ids.iter().enumerate() {
+        for (i, &(w, s, second)) in trace.ids.iter().enumerate() {
             for k in 0..d {
                 analytic[0][w * d + k] += scratch.dinput[i][k];
                 analytic[1][s * d + k] += scratch.dinput[i][k];
+                if let Some(w) = second {
+                    analytic[0][w * d + k] += scratch.dinput[i][k];
+                }
             }
         }
         for part in 0..5 {
@@ -653,6 +677,7 @@ fn check_gradients() {
         backward: &net.backward.rows(),
         out: &net.out,
         comma_at: 0.5,
+        two_rows: two_rows(),
     });
     let shipped = gtscribe_punct::recurrent::Recurrent::from_bytes(&bytes).expect("model");
     let refs: Vec<&str> = utterance.0.iter().map(String::as_str).collect();
@@ -686,6 +711,9 @@ fn main() {
     );
     let (lr, limit) = (flag("--lr", 0.05) as f32, flag("--limit", 0.0) as usize);
     VOCAB_BITS.set(flag("--vocab-bits", 15.0) as usize).unwrap();
+    TWO_ROWS
+        .set(args.iter().any(|a| a == "--two-rows"))
+        .unwrap();
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let mut train: Vec<Utterance> = Vec::new();
     for source in args[0].split(',') {
@@ -975,6 +1003,7 @@ fn main() {
             backward: &backward_rows,
             out: &net.out,
             comma_at,
+            two_rows: two_rows(),
         })
     };
     // The lowest of thirteen thresholds that reaches the precision asked
