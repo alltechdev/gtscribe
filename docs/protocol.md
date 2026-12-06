@@ -1,11 +1,13 @@
 # Byte-level protocol specification
 
-Scope: the **observed implementation** in
-`com.kyocera.mediumkey.stt.GoogleS3` from the accepted revision12 APK at commit
-`076a32cef813e0fbb02f881297cae542116801f4`. Google has not supplied a schema
-or stability guarantee. Field names below describe observed roles; the numeric
-tags, wire types, values, order, and nesting come from the APK. Do not infer
-additional enum meanings or supported settings from these values.
+How gtscribe talks to the speech service, byte by byte. The protocol is
+taken from the speech client of an Android app,
+`com.kyocera.mediumkey.stt.GoogleS3` (called **the reference client**
+below), and checked against the live service in December 2026. Google has
+published no schema and gives no stability guarantee. Field names below
+describe the roles the fields are seen to play; the numeric tags, wire
+types, values, order and nesting are the reference client's. Do not read
+further meanings or supported settings into these values.
 
 ## HTTP setup and sequencing
 
@@ -125,9 +127,9 @@ Client metadata, within field **294000**:
 | 11 | 2 | `E4810` |
 | 16 | 2 | `com.google.android.apps.accessibility.voiceaccess` |
 
-These are the retained implementation's wire values. They are not account
-credentials and do not require Voice Access to be installed. Alternative
-metadata values have not been validated by this guide.
+These are the reference client's values. They are not account credentials
+and do not require Voice Access to be installed. Other values have not been
+tested.
 
 Locale configuration, within field **293000**:
 
@@ -145,8 +147,9 @@ Recognition settings, within field **294500**:
 I(3, 5) || I(5, 1) || I(7, 0) || I(13, 0) || I(20, 1) || I(21, 1)
 ```
 
-The APK/repository establish those numbers. This guide does not assign them
-names such as “automatic punctuation” or “grammar correction.”
+The reference client sends these numbers. Their meanings are not
+documented, and this page does not guess names for them such as
+“automatic punctuation” or “grammar correction.”
 
 With the exact strings above and a 36-character dashed UUID, the header has
 **225 bytes**, so its frame prefix is `00 00 00 e1`. The implementation is
@@ -172,10 +175,11 @@ audio frame is:
 00 00 00 0d 10 01 ea 8e 8f 01 06 0a 04 00 80 ff 7f
 ```
 
-The continuous revision12 path has no cumulative upload byte/frame cap. The
-earlier retained Google-streaming APK enforces 960,000 PCM bytes (30 seconds).
-Its separate float-array convenience method also has a 30-second input check;
-do not mistake that helper for the continuous stream path.
+The reference client's continuous stream has no cap on the total bytes or
+frames uploaded. (An older streaming client of the same app stopped at
+960,000 PCM bytes, 30 seconds, and a separate helper of it that takes
+floating-point samples checks for 30 seconds of input; neither applies to
+the continuous stream.)
 
 ### End of audio
 
@@ -210,10 +214,10 @@ exactly the stated number of bytes; TCP/HTTP reads may split anywhere.
 Reject negative-as-signed / greater-than-4-MiB lengths, truncated payloads,
 invalid protobuf field tags, varint overflow, unsupported group wire types, and
 malformed UTF-8 transcript strings. Skip unknown valid fields by wire type.
-The recovered parser understands wire types 0, 1, 2, and 5. Limit the number of
-fields per message to about 16,384. Revision12 rejects more than 4,096 consecutive
-empty frames, resetting the counter on each nonempty frame, and removes the
-older cumulative response-byte/frame cap.
+The reference client's parser understands wire types 0, 1, 2 and 5. Limit
+the number of fields per message to about 16,384. The reference client
+rejects more than 4,096 consecutive empty frames, resetting the counter on
+each non-empty frame, and has no cap on the total response bytes or frames.
 
 ### Committed transcript segments
 
@@ -317,7 +321,7 @@ Consequences:
 
 - An empty `/up` response is normal when the results arrive on `/down`.
 - A `/down` error after its request was sent need not be fatal if `/up` has a
-  valid completed response. The repository specifically retains this behavior.
+  valid completed response; the reference client keeps it on purpose.
 - A malformed nonempty `/up` response is an error, not a reason to silently
   accept a different transcript from `/down`.
 - Failure to send the initial `/down` request is a startup failure.

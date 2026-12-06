@@ -1,21 +1,51 @@
 # Punctuation quality
 
-The endpoint returns words without punctuation. `crates/gtscribe-punct` adds
-sentence ends, question marks and commas with a small built-in English
-model (0.61 MB, no runtime dependencies). Since 5 December 2026 that is
-the recurrent model described under "A recurrent model" below, which reads
-the whole utterance: 38.8 % of 43,741 held-out utterances exactly right
-where the model before it had 35.4 %, sentence end F1 86.0 % against
-81.2 %, and on speech recognized live 32.3 % against 20.6 % (FLEURS) and
-29.8 % against 24.5 % (LibriSpeech). The full comparison is in the table
-there. The model before it (0.79 MB, three hashed linear
+The speech service returns words without punctuation. gtscribe adds
+sentence ends, question marks and commas on the device, with small models
+that need no network and no runtime dependencies: built in for English
+(0.61 MB), and a model file for each of 16 more languages (`models/`).
+
+## In short
+
+- **How to turn it on:** `--text-mode auto` in the CLI, `--punctuate` on
+  the relay, format mode 2 in C and Java; for partial results the live
+  punctuator (`LivePunctuator` in Rust, `gts_live_*` in C,
+  `LivePunctuation` in Java, .NET and Swift), whose marks settle instead
+  of flickering. Give it the audio too, and it uses pauses and how the voice
+  falls and rises to place marks.
+- **How good it is**, on speech recognized live:
+
+  | Speech | Sentence ends (F1) | Commas |
+  |---|---|---|
+  | Single read sentences (2,017 LibriSpeech utterances) | 88.5 % | 59 % of those written right, 42 % of the reference's found |
+  | Long read dictation (299 recordings, ~120 words each) | 69.1 % (56.2 % from the words alone) | 46 % right, 47 % found |
+  | Parliament speeches (1,645 VoxPopuli segments) | 89.5 % | 45 % F1 |
+  | Earnings calls (832 stretches, 11 hours, many accents) | 55.9 % | 34 % F1 |
+  | 16 other languages (FLEURS dev, every recording) | 82.6 to 93.5 % | see [Other languages](#other-languages) |
+
+- **Where it is weak:** in long and spontaneous speech, about half the
+  sentence ends are still missed or written as commas, and a speaker's long
+  stop in the middle of a sentence (Kennedy's "ask not") can get a full
+  stop. See [Where it is weak](#where-it-is-weak).
+- **What it never does:** change a word. `gtscribe-auto` then capitalizes,
+  and falls back to plain capitalization if the result would change any
+  word. Text the recognizer already punctuated, or that holds inline code,
+  a URL or an email address, is only capitalized; numbers such as `3.50`,
+  `3,000` and `6:00` do not count as punctuation.
+
+The rest of this page is the record of how the models were built,
+measured and improved, and the data behind every figure.
+
+## History of the English model
+
+Since 5 December 2026 the built-in English model is the recurrent model
+described under [A recurrent model](#a-recurrent-model), which reads the
+whole utterance: 38.8 % of 43,741 held-out utterances exactly right where
+the model before it had 35.4 %, sentence end F1 86.0 % against 81.2 %, and
+on speech recognized live 32.3 % against 20.6 % (FLEURS) and 29.8 % against
+24.5 % (LibriSpeech). The model before it (0.79 MB, three hashed linear
 classifiers) is kept as `crates/gtscribe-punct/model/en-linear.bin`, and
-"the built-in model" in the sections up to that one means it: they are the
-record of how it was measured and improved.
-`gtscribe-auto` then capitalizes, and falls back to plain capitalization if
-the result would change any word. Text the recognizer already punctuated,
-or that holds inline code, a URL or an email address, is only capitalized;
-numbers such as `3.50`, `3,000` and `6:00` do not count as punctuation.
+"the built-in model" in the sections up to that one means it.
 
 ## Measured
 

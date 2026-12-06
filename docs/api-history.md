@@ -15,7 +15,7 @@ or promised anything about these endpoints.
 |---|---|---|
 | 2012 | Chromium source (`google_streaming_remote_engine`, copyright 2012) | Chrome's sibling service `speech-api/full-duplex/v1` already uses the same design: two HTTPS connections, `/up` and `/down`, joined by a `pair` key, results in chunks with a 4-byte length prefix |
 | March 2016 | Public write-up of Google app 5.9 traffic ([yangwenbo.com](https://yangwenbo.com/articles/google-app-api-protocol-voice-search.html)) | `https://www.google.com/m/voice-search/up` and `/down` with `pair`; 10-byte upload preamble; big-endian 4-byte length frames; request fields 293000, 293100, 293101, 294000, 294500, 27423252, 77499489; response field 1253625; completion flag in field 1 |
-| 2026 (revision12 APK) | The implementation gtscribe was derived from | Same paths, same preamble length, same framing, same field numbers |
+| 2026 (the Android app's speech client) | The implementation gtscribe was derived from ([protocol.md](protocol.md)) | Same paths, same preamble length, same framing, same field numbers |
 | December 2026 | gtscribe live tests | All of the above still accepted and answered by the live service |
 | 4 December 2026 | gtscribe canary (GitHub runner, direct connection) | A response message not seen in earlier captures: after the last segment, a field 20 holding a short label ("gmm-mercator"). Additive: the decoder skipped it and the transcript was unaffected |
 | 5 December 2026 | gtscribe canary (`scripts/canary.sh`, development machine, through its proxy) | As expected: the known transcript, HTTP 200 on both connections, 24 partial results, nine response fields the decoder does not use, none of them new. |

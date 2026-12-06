@@ -1,41 +1,46 @@
-# Roadmap
+# Roadmap and verification record
 
-Goal: one Rust implementation of the Google paired `/down` + `/up` speech
-protocol that plugs into every platform, with native bindings, fast live
-transcription, and local automatic punctuation and grammar.
+What gtscribe does, what is still open, and how each part was verified.
+Every ticked item names the test or command that showed it working, and
+where it ran.
 
-Target platforms, in priority order: **Android, Linux, Windows, Web**.
-macOS and iOS are deferred (section 11); nothing in the design excludes them.
+## Status in brief
 
-## Rules for this file
+- **Working and verified live:** the speech protocol and its edge cases;
+  live sessions of any length; automatic retry, reconnection and proxies;
+  punctuation in 17 languages and English grammar fixes; the CLI; the C,
+  Java/Android, .NET bindings; the relay with its browser client (Chrome
+  and Firefox) and the Discourse component; Linux x86-64 and ARM64,
+  Windows, Android (emulator); a public preview at
+  [gtscribe.alltech.dev](https://gtscribe.alltech.dev).
+- **Being verified:** macOS and iOS (the Swift package, run in the iPhone
+  simulator), section 11.
+- **Open:** punctuation of spontaneous speech (section 4), a run on a real
+  phone (sections 4 and 7), packaging for crates.io, Maven and Swift
+  Package registries (section 11).
 
-- The project is Rust only. No other language is used for the engine,
-  tools or tests; the Java, C and C# files exist solely as the binding
-  surface for those platforms and their tests (JavaScript only in the
-  browser client).
+## How to read this file
 
-- An item is ticked only after it has been **run for real** and passed.
+Status key: `[x]` verified by a real run · `[~]` written or partly
+verified · `[ ]` not started.
+
+- An item is ticked only after it has been run for real and passed.
   Anything that talks to Google is ticked only after a live run on that
-  platform. Compiling is not verification.
-- Every ticked item names the test (or command) and where it ran.
-- This file is updated in the same commit as the work it describes.
-- Recognition accuracy is produced by Google's servers. This project
-  measures it and removes every client-side cause of error; it cannot make
-  the server's recognition perfect. Numbers are reported as measured.
-
-Status key: `[x]` verified by a real run · `[~]` written, not yet verified ·
-`[ ]` not started
-
-Test locations: `W` = `crates/gtscribe-core/tests/wire.rs`,
-`T` = `tests/transport.rs` (real sockets, local fake server),
-`E` = `tests/edge.rs` (real sockets, local TLS server, fake proxy),
-`L` = `tests/live.rs` (live against Google, `GTSCRIBE_LIVE=1`).
-Runs: a Linux x86_64 machine behind an HTTP proxy, and GitHub runners
-(Linux on x86-64 and ARM64, Windows, an x86_64 Android emulator) on a
-direct connection; the
-GitHub run is named where it matters. All in December 2026. Offline tests
-using local fake services: `crates/gtscribe-core/tests/fallback.rs` and
-`crates/gtscribe-server/tests/relay.rs` as well.
+  platform; compiling is not verification.
+- Recognition is done by Google's servers. This project measures it and
+  removes every client-side cause of error; numbers are reported as
+  measured.
+- Test locations: `W` = `crates/gtscribe-core/tests/wire.rs`,
+  `T` = `tests/transport.rs` (real sockets, local fake server),
+  `E` = `tests/edge.rs` (real sockets, local TLS server, fake proxy),
+  `L` = `tests/live.rs` (live against Google, `GTSCRIBE_LIVE=1`). Offline
+  tests with local fake services are also in
+  `crates/gtscribe-core/tests/fallback.rs` and
+  `crates/gtscribe-server/tests/relay.rs`.
+- Where things ran: a Linux x86-64 machine reaching the internet through an
+  HTTP proxy, and GitHub runners (Linux x86-64 and ARM64, Windows, macOS,
+  the iPhone simulator, an Android emulator) on a direct connection; the
+  GitHub run is named where it matters. All in December 2026.
 
 ## 1. Core protocol (`gtscribe-core`)
 
@@ -1486,7 +1491,7 @@ quickly, capture evidence, and make most fixes shippable as data.
       capture, so the protocol has been stable for 10+ years with only
       additive changes. More dated data points still to collect.
 
-## 11. Deferred
+## 11. More platforms, packaging and housekeeping
 
 - [~] macOS: CLI, C ABI (dynamic and static), Java, .NET, relay and Chrome,
       live, in the `macos` job of `platforms.yml` (first runs in progress)
