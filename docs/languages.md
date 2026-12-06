@@ -147,14 +147,14 @@ top of the first table about as well as English.
 - Capitalization and spoken-command formatting (`gtscribe-text`) are written
   for English.
 - Automatic punctuation is built in for English and comes as a model
-  file for Spanish, German and French (`models/punct-es.bin`,
-  `punct-de.bin`, `punct-fr.bin`): `--punctuation-model` in the CLI and
+  file for Spanish, German, French, Italian, Portuguese and Dutch
+  (`models/punct-es.bin`, `-de`, `-fr`, `-it`, `-pt`, `-nl`): `--punctuation-model` in the CLI and
   on the relay, `Language::from_model` in Rust, `gts_live_new_with_model`
   in C, `new LivePunctuation(model, locale)` in Java. Spanish questions
   get their opening mark, French ones outside Canada the no-break space
   before the question mark; the recognizer's own capitals stay (German
   nouns arrive capitalized). Measured on every FLEURS dev recording of
-  the three languages recognized live: [text-quality.md](text-quality.md),
+  the six languages recognized live: [text-quality.md](text-quality.md),
   "Other languages".
 - A further language is its text and a training run of half an hour:
   `scripts/prepare-text-other-language.sh` fetches Tatoeba sentences, the

@@ -85,6 +85,20 @@ impl Language {
                 end_cap: 2.0,
             };
         }
+        if language == "nl" {
+            // The same for Dutch, where the 171 recordings there are to
+            // measure on stop often in the middle of a sentence.
+            model.options.pause = gtscribe_punct::PauseWeights {
+                min: 0.15,
+                cap: 0.6,
+                end_per_second: 3.0,
+                end_below: -3.0,
+                comma_per_second: 3.0,
+                comma_below: 0.0,
+                end_from: 0.6,
+                end_cap: 2.0,
+            };
+        }
         Ok(Language {
             model,
             english: false,

@@ -345,6 +345,77 @@ deadline, then returns the cancel or timeout error without it; the thread
 ends by itself later and delivers nothing more. Tested offline with a
 session thread held in a slow callback.
 
+## Speech that gets quieter during a session
+
+Found on 6 December while joining recordings into long dictations: the
+service follows the loudest speech of a session and leaves out much of
+what is said far below it, as if it were someone in the background.
+
+106 recordings of six FLEURS sentences in a row, each sentence from
+another speaker and at the level it was recorded at (they differ by up
+to 40 dB), keep 78 % of the words that the same sentences get when each
+is recognized alone. Which sentences lose their words:
+
+| Level against the sentence before | Sentences | Words kept |
+|---|---|---|
+| 12 dB or more below | 124 | 37.7 % |
+| 6 to 12 dB below | 40 | 76.3 % |
+| 2 to 6 dB below | 53 | 91.0 % |
+| 12 dB or more above | 131 | 94.1 % |
+
+The first sentence of a recording never loses any. With every sentence
+brought to one level before joining, 94 % of the words are kept; six
+different LibriSpeech readers in a row, who are at much the same level,
+keep 96.5 %, and six utterances of one reader 99.9 %. So it is mostly the
+level, and a little the change of voice.
+
+One reader, the level alone changed (30 recordings of six consecutive
+LibriSpeech utterances, the last three turned down):
+
+| Words kept | First half | Second half |
+|---|---|---|
+| As recorded | 99.5 % | 98.4 % |
+| Second half 10 dB down | 99.5 % | 98.1 % |
+| Second half 20 dB down | 99.4 % | **85.2 %** |
+| 20 dB down, through the leveller | 99.1 % | **97.7 %** |
+| 10 dB down, through the leveller | 99.1 % | 98.3 % |
+
+A fall of 10 dB (leaning back from the microphone) costs nothing; 20 dB
+(across the room, or a second person further away) costs one word in
+seven.
+
+**Handling:** `gtscribe_core::Leveler` raises speech that has fallen more
+than 6 dB below the loudest so far to 6 dB below it, before the audio is
+sent. It takes the loudest 20 ms of the last 0.8 s of speech as the level
+now, raises the gain over a tenth of a second and takes it back within
+milliseconds when the speaker is loud again; it never turns anything
+down, does not move while nobody speaks, and adds no delay. Audio at a
+steady level passes through sample for sample (unit tests). On the 2,017
+single LibriSpeech utterances it changes 1,385 (a voice falls 8 dB within
+an ordinary utterance, in the median), and their word error rate stays at
+6.40 %; 72 texts differ, 28 for the better and 29 for the worse.
+
+It is **off unless asked for**: what it raises is whatever speech is far
+below the loudest, and in a noisy place that is other people talking
+while the speaker is silent, which the service rightly leaves out. (That
+is how it is built; it has not been measured with real background
+talk.) Switch it on for one microphone and several speakers, or a
+speaker who moves: `Options::steady_level`, `steady_level = on` in a
+profile (which reaches C, Java and .NET), `--steady-level` in the CLI
+and on the relay. Checked live through the CLI on a recording with the
+20 dB fall: 192 of 194 words with the flag, with the profile key and as
+live input on stdin, 181 without; on another, at speaking speed with
+punctuation, 97 words against 91 (the reference has 96).
+
+The FLEURS recordings from the top keep 89 % of their words through the
+leveller instead of 79 % (94 % when levelled by hand): their falls of up
+to 40 dB are more than the 30 dB it will raise, and the first second
+after a fall is over before it has acted.
+
+Reproduce: `cargo run --release -p gtscribe-core --example level -- in.pcm
+out.pcm` applies the leveller to a file; `gtscribe bench` and a count of
+the words do the rest.
+
 ## Knobs
 
 | Option | Default | Meaning |
@@ -359,6 +430,7 @@ session thread held in a slow callback.
 | `reconnect_for` | 20 s | How long a live session keeps trying when its connections are lost and none can be opened; zero gives up at once |
 | `stalled_after` | 10 s | A live session's upstream session whose results stand still this long while speech is sent is replaced; none disables |
 | `continue_after` | 240 s | Age at which a live session goes on in a new upstream session at the next pause; none disables |
+| `steady_level` | off | Raise speech that falls more than 6 dB below the loudest so far before it is sent (above); also `steady_level = on` in a profile |
 
 `Capture::attempts` counts the sessions started for one recognition and
 `Capture::retried_after` says why each earlier one was given up (failure

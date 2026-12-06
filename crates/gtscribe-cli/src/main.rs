@@ -37,7 +37,7 @@ usage:
       --punctuation-model FILE
                      with --text-mode auto: punctuate with this model instead
                      of the built-in English one (models/punct-es.bin, -de,
-                     -fr for Spanish, German and French; use with --locale).
+                     -fr, -it, -pt, -nl; use with --locale).
                      Spanish questions get their opening mark; the English
                      capital and grammar steps are left out
       --grammar      also fix certain grammar slips in the final result

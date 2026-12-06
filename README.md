@@ -166,8 +166,9 @@ has `confidence`. C, Java and .NET return the same as one JSON object:
 `Recognizer.RecognizeDetails` / `Session.FinishDetails`.
 
 Punctuation is built in for English and comes as a model file for
-Spanish, German and French (`models/punct-es.bin`, `-de`, `-fr`, 0.6 MB
-each; see below); grammar fixes are English only. Format mode 2
+Spanish, German, French, Italian, Portuguese and Dutch
+(`models/punct-es.bin`, `-de`, `-fr`, `-it`, `-pt`, `-nl`, 0.6 MB each;
+see below); grammar fixes are English only. Format mode 2
 (punctuation) or 3 (and grammar) in C and Java, `--text-mode auto
 [--grammar]` in the CLI, `--punctuate [--grammar]` on the relay. Partial results get punctuation that
 settles instead of flickering: `gtscribe_auto::LivePunctuator` in Rust,
@@ -190,9 +191,9 @@ the relay, `Language::from_model` with `LivePunctuator::in_language` in
 Rust, `gts_live_new_with_model` in C, `new LivePunctuation(model,
 locale)` in Java. Spanish questions get their "¿", French ones their
 space before the "?". On every FLEURS dev recording of each language
-recognized live, sentence end F1 is 90.6 % (Spanish), 93.5 % (German) and
-87.1 % (French), and 82 to 89 % in long dictations of six recordings in a
-row; a model for a further language is its text and half an hour of
+recognized live, sentence end F1 is 90.6 % (Spanish), 93.5 % (German),
+87.1 % (French), 85.7 % (Italian), 91.8 % (Portuguese) and 86.5 % (Dutch),
+and 73 to 89 % in long dictations of six recordings in a row; a model for a further language is its text and half an hour of
 training (`scripts/prepare-text-other-language.sh`).
 
 ## Measured

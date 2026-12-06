@@ -253,6 +253,22 @@ ended with HTTP 500 on `/up`. A user would have lost everything they said.
 | [x] | Live: real-time run of a few hundred clips under load, zero lost sessions | 600 real-time sessions on 300 clips, eight at a time while the test suite ran on the same machine: 300 with retries off and 300 with the default, none lost, none retried, none empty; word error rate 5.66 %, the same as at full speed to the last count (`docs/evidence/librispeech-lost-sessions.jsonl`) |
 | [x] | Session that stalls after partials were delivered (seen once: no final within the read timeout). A live session now goes on in a new upstream session from the audio not yet covered (rows below on lost connections and on results that stop). Where it cannot (one-shot recognition, retries or continuation off, results without positions) it stays an error (a partial is never passed off as the final text); the relay's error record carries the last partial shown as `partial`, the browser and Discourse clients put it on the error, the sample app and test page keep it on screen marked unconfirmed, and the C and Java docs say to do the same | relay `stall_after_partials_reports_the_last_partial_with_the_error`, `error_before_any_partial_has_no_partial_field` (fake upstream) |
 
+### Speech that gets quieter during a session
+
+Found 6 December with recordings joined into long ones: the service
+leaves out much of what is said far below the loudest speech of a session.
+
+| | Case | Test |
+|---|---|---|
+| [x] | Measured live: six FLEURS sentences of different speakers in a row keep 78 % of the words they get alone; sentences 12 dB or more below the one before keep 38 % | 106 recordings; docs/reliability.md |
+| [x] | Measured live, one reader, second half turned down: 10 dB costs nothing (98.1 % of the words kept against 98.4 %), 20 dB one word in seven (85.2 %) | 30 recordings of six consecutive LibriSpeech utterances |
+| [x] | Different voices at one level: 96.5 % kept (99.9 % for one reader), so it is mostly the level | 30 recordings of six readers |
+| [x] | `Leveler`: speech more than 6 dB below the loudest so far is raised to 6 dB below it; steady audio passes sample for sample; never turned down, not moved in silence, back within milliseconds, no clipping | U `level::tests` (6) |
+| [x] | Live through it: 20 dB fall 85.2 → 97.7 % kept; the FLEURS recordings 79 → 89 %; 2,017 single utterances: word error rate unchanged at 6.40 % (1,385 of them altered) | `level` example, then `bench` |
+| [x] | In a session: by `Options::steady_level` or `steady_level = on` in a profile (profile wins); one-shot and live; odd pieces; a piece offered again after a full queue is levelled once; half a sample at the end still an error | T `steady_level_raises_what_falls_far_below_the_loudest` |
+| [x] | CLI `--steady-level` (file, stdin, paced) and relay `--steady-level`; a bad profile value is refused before any connection | live through the CLI: 192 of 194 words against 181 |
+| [ ] | Whether it brings up background talk in a noisy place (the reason it is off by default) | not measured: no such recordings |
+
 ### Live behaviour against Google
 
 | | Case | Test |
@@ -387,6 +403,14 @@ reference transcripts, with every transcript retained as evidence.
       German (French without a model comes back capitalized only), the C
       test program (8 new checks, model refused when cut off or not a
       model) and the Java one under `-Xcheck:jni` (4 new checks)
+- [x] Italian, Portuguese and Dutch the same way (`models/punct-it.bin`,
+      `-pt`, `-nl`; held-out text exactly right 30.7 / 25.2 / 36.1 %).
+      FLEURS dev recognized live (391 / 386 / 171 recordings, 63 / 64 /
+      28 long): exactly right 34.3 / 41.2 / 43.3 %, sentence end F1 85.7 /
+      91.8 / 86.5 %, long 84.2 / 85.4 / 73.1 %. Dutch with gentler pause
+      weights of its own, and still below its words alone on single
+      utterances (46.8 %). Unit tests on every model file
+      (`gtscribe-auto/tests/languages.rs`)
 - [ ] Other-language punctuation in .NET (the binding has no live
       punctuation at all yet), and models for more languages
 

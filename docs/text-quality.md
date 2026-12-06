@@ -878,8 +878,9 @@ May" came out as "in may"). The library grew by 0.09 MB.
 ## Other languages
 
 The trainer never looked at English in particular, so another language
-is its text and a training run. Three are in `models/` (0.61 MB each,
-the size and shape of the English one): Spanish, German and French.
+is its text and a training run. Six are in `models/` (0.61 MB each,
+the size and shape of the English one): Spanish, German, French,
+Italian, Portuguese and Dutch.
 `scripts/prepare-text-other-language.sh` fetches and cleans the text
 (Tatoeba sentences, the Wikipedia sentences collected for Common Voice,
 and web pages from C4; inverted marks, guillemets and the French space
@@ -902,6 +903,9 @@ right; sentence end F1; comma precision / recall):
 | Spanish | 27.8 % | 77.3 % | 66 % / 24 % |
 | German | 48.2 % | 87.7 % | 68 % / 63 % |
 | French | 41.3 % | 83.4 % | 70 % / 18 % |
+| Italian | 30.7 % | 78.4 % | 70 % / 7 % |
+| Portuguese | 25.2 % | 75.1 % | 67 % / 28 % |
+| Dutch | 36.1 % | 81.2 % | 63 % / 21 % |
 
 German commas follow the grammar, and the model finds two thirds of
 them from the words; Spanish and French commas are more a matter of
@@ -909,7 +913,7 @@ rhythm, as in English, and the models write few of them from the words
 alone (the threshold is set where two in three of those written are
 right).
 
-On speech: every recording of the FLEURS dev sets of the three languages
+On speech: every recording of the FLEURS dev sets of the six languages
 (none of it seen in training) was recognized live with partial results,
 alone and six in a row as a long dictation, and scored as the live
 punctuator returns it (`live_accuracy --clips FILE --model M --locale L`,
@@ -923,15 +927,26 @@ fed a word at a time with the pauses):
 | German, 59 long | | 84.6 % | 76 % / 55 % | 74.6 %, 66 % / 62 % |
 | French, 289 recordings | 37.4 % | 87.1 % | 71 % / 33 % | 33.6 %, 89.0 %, 89 % / 20 % |
 | French, 48 long | | 82.4 % | 63 % / 32 % | 59.1 %, 74 % / 20 % |
+| Italian, 391 recordings | 34.3 % | 85.7 % | 72 % / 38 % | 24.3 %, 86.8 %, 70 % / 5 % |
+| Italian, 63 long | | 84.2 % | 66 % / 39 % | 60.0 %, 64 % / 8 % |
+| Portuguese, 386 recordings | 41.2 % | 91.8 % | 66 % / 54 % | 36.5 %, 90.8 %, 74 % / 31 % |
+| Portuguese, 64 long | | 85.4 % | 60 % / 55 % | 58.3 %, 65 % / 34 % |
+| Dutch, 171 recordings | 43.3 % | 86.5 % | 77 % / 26 % | 46.8 %, 90.0 %, 77 % / 24 % |
+| Dutch, 28 long | | 73.1 % | 68 % / 23 % | 61.8 %, 70 % / 26 % |
 
 Pauses are weighted as for English, except in German, where the words
 say more about the commas than the pauses do: with the English weights
 fewer German utterances come out exactly right than from the words alone
 (46.3 % against 49.0 %), with its own (a third to a half of the English
 ones, fitted on half of these recordings, `pauses de.tsv,delong.tsv
---model ... --other-language`) more do (52.1 %). In all three languages
-the long dictations gain most: a sentence end F1 of 56 to 75 % from the
-words alone becomes 82 to 89 %.
+--model ... --other-language`) more do (52.1 %). Dutch has weights of
+its own too: its recordings, the fewest of the six, stop for a second or
+more inside a sentence once per recording on average, and with the
+English weights 33.3 % of them come out exactly right; with gentler ones
+43.3 %, which is still below the words alone, so on single Dutch
+utterances pauses do not help yet. In all six languages the long
+dictations gain most: a sentence end F1 of 56 to 75 % from the words
+alone becomes 73 % (Dutch) and 82 to 89 %.
 
 Use: `gtscribe transcribe --locale es_ES --text-mode auto
 --punctuation-model models/punct-es.bin`; the relay with

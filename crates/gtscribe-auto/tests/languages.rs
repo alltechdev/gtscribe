@@ -98,3 +98,19 @@ fn portuguese() {
         "A reunião foi boa e todos concordaram com o orçamento. O próximo passo é contratar dois engenheiros.",
     );
 }
+
+#[test]
+fn dutch() {
+    both_ways(
+        "punct-nl.bin",
+        "nl_NL",
+        "waar is het station ik weet het niet ik denk dat het dicht bij het centrum is",
+        "Waar is het station? Ik weet het niet. Ik denk dat het dicht bij het centrum is.",
+    );
+    both_ways(
+        "punct-nl.bin",
+        "nl_NL",
+        "kun je me hiermee helpen dank je wel ik kom morgenochtend terug",
+        "Kun je me hiermee helpen? Dank je wel. Ik kom morgenochtend terug.",
+    );
+}
