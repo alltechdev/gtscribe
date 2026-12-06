@@ -411,6 +411,17 @@ reference transcripts, with every transcript retained as evidence.
       weights of its own, and still below its words alone on single
       utterances (46.8 %). Unit tests on every model file
       (`gtscribe-auto/tests/languages.rs`)
+- [x] Found with the Polish model: every text mode gave the word "i" a
+      capital, as the English pronoun, in any language ("dobrze I
+      wszyscy", "spegnere I condizionatori"). `format_other_language`
+      leaves it; used for another language by its model's steps, by the
+      CLI and the relay from the session's locale, and as format mode 4
+      in C and Java. The CLI with `--text-mode auto` and no model for the
+      locale no longer runs the English model over the text ("rimanere
+      in Casa ... del, rubinetto") and capitalizes sentence starts
+      instead. Unit tests in the text and formatter crates, checks in the
+      C and Java test programs, live through the CLI and the relay in
+      Italian
 - [ ] Other-language punctuation in .NET (the binding has no live
       punctuation at all yet), and models for more languages
 
