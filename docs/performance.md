@@ -130,7 +130,7 @@ including the command-line program itself):
 | 11 s clip at full speed, with punctuation and grammar | 7.0 MB | 10 ms | 3 |
 | The same with the recurrent punctuation model (the rows above and below are from before it) | 6.7 MB | 30 ms | 3 |
 | 11 s clip in real time with the recurrent model punctuating every partial result | 6.5 MB | 60 ms (0.5 % of one core) | 3 |
-| 330 s live session with the recurrent model's punctuation (`--text-mode auto`; two upstream sessions, all 660 words) | 7.1 MB | 3.72 s (1.1 % of one core) | 3 |
+| 330 s live session with the recurrent model punctuating each of 698 partial results (`--text-mode auto`; two upstream sessions, all 660 words) | 7.1 MB | 3.07 s (0.9 % of one core) | 3 |
 | 330 s live session (continues once in a new upstream session; keeps the audio not yet recognized) | 5.7 MB | 1.76 s (0.5 % of one core) | 3 |
 | 20 minute live session with punctuation of every partial result (2,420 words, five upstream sessions) | 9.2 MB | 15.8 s (1.3 % of one core) | 3 |
 

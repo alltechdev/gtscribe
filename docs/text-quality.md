@@ -376,7 +376,9 @@ final text does not begin with what was settled, it is read in one piece. On
 the fifth of the LibriSpeech transcripts used above, the marks shown that
 the final text contradicts went from 16.0 % to 9.1 % for four in a row
 (single utterances 9.9 %), and 82.3 % of the final marks are on screen
-before the end. The finished model also writes the JFK
+before the end. Live, in a 330 s dictation in real time (the JFK clip 30
+times, 698 partial results, two upstream sessions), the final text was
+the last partial result with one change: the full stop at its end. The finished model also writes the JFK
 sentence right from the text alone ("...can do for you. Ask what you can
 do for your country."). Every offline test of the workspace passes with
 it (`scripts/ci-local.sh`, all checks), and so do the relay's nine live
