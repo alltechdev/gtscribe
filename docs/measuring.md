@@ -130,7 +130,7 @@ how pauses should count, since readers rarely stop in the middle of a
 sentence and people talking do. Two sets of real speech with punctuated
 transcripts, both from Hugging Face:
 
-- Earnings-22 (`distil-whisper/earnings22`, CC BY-SA 4.0): earnings calls
+- Earnings-22 (`distil-whisper/earnings22`, CC BY 4.0 by its card): earnings calls
   from companies in many countries, prepared remarks and questions. The
   `full` files hold each call's audio, the `chunked` files its segments
   with start and end times and punctuated text (four of the 38 chunked
@@ -141,7 +141,7 @@ transcripts, both from Hugging Face:
   American). Markup in angle and square brackets is taken out of the
   references; fillers ("uh") stay, and count as deletions where the
   recognizer leaves them out.
-- VoxPopuli English test (`facebook/voxpopuli`, CC0): European Parliament
+- VoxPopuli English test (`facebook/voxpopuli`, CC0 and "other" by its card): European Parliament
   speeches, one segment each (cut at pauses, without the audio around
   it, so not joined into longer recordings): 1,646 segments of eight
   words or more, 4.6 hours, 245 of them holding a sentence end inside.
