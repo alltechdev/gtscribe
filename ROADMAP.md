@@ -848,7 +848,12 @@ Must run on low-end phones and old desktops, so it is tiered:
       against the service: the library's 20 tests, the relay's 9, the
       browser clients' 6 in Chrome, the command line's, C's and Java's 9;
       a 20-minute and two 330 s real-time dictations
-- [ ] The recurrent model timed on ARM and on a phone
+- [~] The recurrent model timed on ARM and on a phone. ARM64 (GitHub's
+      `ubuntu-24.04-arm`, Arm Neoverse N2, 4 cores; run 47711607212): 35.5
+      microseconds per word on the 49 test cases (1,132 words); a whole
+      JFK session 4.5 MB peak memory, 40 ms of CPU for the 11 s recording
+      sent at speaking speed, 6.3 MB with punctuation and grammar. All
+      local checks pass there, live. A phone: still to do
 - [x] Trained on with a wider mix (web text, novels and stories added,
       722,000 utterances) and built in: live clips with pauses 31.2 %
       exactly right (29.8 %) on LibriSpeech and 33.1 % (32.3 %) on FLEURS,
