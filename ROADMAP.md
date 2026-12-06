@@ -1260,14 +1260,28 @@ so the web path is a relay built from the same core.
       updates and the exact final text, on the AudioWorklet path, from a
       44.1 kHz context. Not runnable on the development machine: without
       an audio server Firefox never starts an AudioContext
-- [~] Discourse theme component (`discourse-gtscribe/`): mic button in the
+- [x] Discourse theme component (`discourse-gtscribe/`): mic button in the
       composer, live text at the cursor, relay URL and group settings.
-      Written; not yet installed in a Discourse instance. Its capture code
-      is the relay client's (same filtering resampler, checked identical
-      by `tests/clients.rs`;
-      both name the function inside the worklet so that a minifier cannot
-      break the call)
-- [ ] Discourse plugin live in a real Discourse instance
+      Its capture code is the relay client's (same filtering resampler,
+      checked identical by `tests/clients.rs`; both name the function
+      inside the worklet so that a minifier cannot break the call)
+- [x] Discourse component live in a real Discourse instance (Discourse
+      2026.12.0-latest, development container, Chrome with the JFK
+      recording as its microphone; `tests/discourse.rs`, run with
+      `GTSCRIBE_DISCOURSE_URL`, `_USER` and `_PASSWORD`). The test signs in,
+      points the component at its own relay through the admin API, opens a
+      new topic, types "Quoting Kennedy:", dictates, stops, posts the topic
+      and reads the post back. First run found a real break: Discourse's
+      composer now defaults to a rich editor, where `.d-editor-input` is an
+      editable div, not a text box, so every partial failed with
+      `setRangeText is not a function` and nothing appeared. The component
+      now writes through the toolbar event's `addText` in the rich editor
+      (Markdown-escaped, the separating space as `&#32;` so Markdown keeps
+      it) and keeps the text-box path for the Markdown editor. Both
+      editors, live: 20 and 21 distinct partials in the composer, final
+      text and posted text "Quoting Kennedy: And so my fellow Americans.
+      Ask not what your country can do for you. Ask what you can do for
+      your country."
 
 ## 9. CI
 

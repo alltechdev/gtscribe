@@ -2,6 +2,15 @@ import { apiInitializer } from "discourse/lib/api";
 import { i18n } from "discourse-i18n";
 import { MicrophoneError, RelayError, startDictation } from "../lib/gtscribe-client";
 
+// Characters that Markdown would read as formatting, escaped so that dictated
+// text stays as spoken; and the starts of lists, headings and quotes.
+function escapeMarkdown(text) {
+  return text
+    .replace(/[\\`*_[\]<>#|~&]/g, "\\$&")
+    .replace(/^(\d+)([.)])/, "$1\\$2")
+    .replace(/^([-+=])/, "\\$1");
+}
+
 // Adds a dictation button to the composer toolbar. While listening, the
 // current hypothesis replaces the previous one at the cursor; pressing the
 // button again keeps the final text.
@@ -40,6 +49,46 @@ export default apiInitializer((api) => {
     button?.setAttribute("title", i18n(themePrefix(on ? "gtscribe.stop" : "gtscribe.start")));
   }
 
+  // Writes the dictated text where the cursor was when the button was
+  // pressed, replacing the previous hypothesis each time. Returns null when
+  // there is no editor to write into.
+  function draftWriter(toolbarEvent) {
+    const editor = document.querySelector(".d-editor-input");
+    if (editor instanceof HTMLTextAreaElement) {
+      // The Markdown editor: the draft occupies [start, start + length).
+      const start = editor.selectionStart;
+      const needsSpace = start > 0 && !/\s/.test(editor.value[start - 1]);
+      let length = editor.selectionEnd - start;
+      return (text) => {
+        const value = (needsSpace && text ? " " : "") + text;
+        editor.setRangeText(value, start, start + length, "end");
+        length = value.length;
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+    }
+
+    // The rich editor takes Markdown through the toolbar event, at the
+    // selection the event captured: move that selection over the draft before
+    // each write. The text is escaped so that it stays plain text, and a
+    // leading space is written as an entity, which Markdown does not trim.
+    const selected = toolbarEvent?.selected;
+    if (!selected || typeof toolbarEvent.addText !== "function") {
+      return null;
+    }
+    const start = selected.start;
+    const needsSpace = /\S$/.test(selected.pre || "");
+    let length = selected.end - start;
+    return (text) => {
+      if (!text) {
+        return;
+      }
+      selected.start = start;
+      selected.end = start + length;
+      toolbarEvent.addText((needsSpace ? "&#32;" : "") + escapeMarkdown(text));
+      length = (needsSpace ? 1 : 0) + text.length;
+    };
+  }
+
   api.onToolbarCreate((toolbar) => {
     toolbar.addButton({
       id: "gtscribe-dictate",
@@ -60,21 +109,10 @@ export default apiInitializer((api) => {
           return;
         }
 
-        const textarea = document.querySelector(".d-editor-input");
-        if (!textarea) {
+        const replace = draftWriter(toolbarEvent);
+        if (!replace) {
           return;
         }
-        // The draft occupies [start, start + length) and is replaced by
-        // each new hypothesis.
-        const start = textarea.selectionStart;
-        const needsSpace = start > 0 && !/\s/.test(textarea.value[start - 1]);
-        let length = textarea.selectionEnd - start;
-        const replace = (text) => {
-          const value = (needsSpace && text ? " " : "") + text;
-          textarea.setRangeText(value, start, start + length, "end");
-          length = value.length;
-          textarea.dispatchEvent(new Event("input", { bubbles: true }));
-        };
 
         try {
           const dictation = await startDictation({ url, onPartial: replace, locale: settings.locale?.trim() || undefined });

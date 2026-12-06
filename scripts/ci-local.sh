@@ -68,6 +68,8 @@ if [ "$live" = "--live" ]; then
   GTSCRIBE_LIVE=1 cargo test -p gtscribe-server --test relay --quiet -- --test-threads=1
   step "live: browser (real Chrome, skipped where there is none)"
   GTSCRIBE_LIVE=1 cargo test -p gtscribe-server --test browser --quiet -- --test-threads=1
+  step "live: Discourse (skipped without GTSCRIBE_DISCOURSE_URL)"
+  GTSCRIBE_LIVE=1 cargo test -p gtscribe-server --test discourse --quiet -- --test-threads=1
   step "live: CLI"
   target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --no-partials | grep -q 'for your country'
   target/release/gtscribe transcribe - --no-partials < tests/fixtures/public-jfk.pcm | grep -q 'for your country'
