@@ -60,7 +60,7 @@ if [ "$live" = "--live" ]; then
   target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --no-partials | grep -q 'for your country'
   target/release/gtscribe transcribe - --no-partials < tests/fixtures/public-jfk.pcm | grep -q 'for your country'
   step "live: C (shared, static)"
-  "$tmp/c_live" tests/fixtures/public-jfk.pcm   # every check, as evidence in the log
+  "$tmp/c_live" tests/fixtures/public-jfk.pcm models/punct-es.bin   # every check, as evidence in the log
   "$tmp/c_live_static" tests/fixtures/public-jfk.pcm | tail -1
 fi
 printf '\nALL CHECKS PASSED\n'

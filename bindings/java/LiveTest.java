@@ -258,6 +258,22 @@ public class LiveTest {
             check(codeOf(() -> live.audio(new byte[4], 0, 4)) == GtscribeException.ARGUMENT, "live audio after close");
         }
         check(codeOf(() -> Gtscribe.format("x", 99, true)) == GtscribeException.ARGUMENT, "format bad mode");
+        // Another language from its model file (no network).
+        if (args.length > 1) {
+            byte[] model = Files.readAllBytes(Paths.get(args[1]));
+            try (Gtscribe.LivePunctuation es = new Gtscribe.LivePunctuation(model, "es_ES")) {
+                es.partial("d\u00f3nde est\u00e1 la estaci\u00f3n");
+                String shown = es.finish("d\u00f3nde est\u00e1 la estaci\u00f3n de tren no lo s\u00e9 creo que est\u00e1 cerca del centro");
+                check(shown.startsWith("\u00bfD\u00f3nde est\u00e1 la estaci\u00f3n de tren?") && shown.endsWith("."),
+                        "Spanish punctuation from a model file (" + shown + ")");
+            }
+            check(codeOf(() -> new Gtscribe.LivePunctuation(java.util.Arrays.copyOf(model, 16), "es_ES")) == GtscribeException.ARGUMENT,
+                    "a cut-off model is refused");
+            check(codeOf(() -> new Gtscribe.LivePunctuation(null, "es_ES")) == GtscribeException.ARGUMENT, "null model is refused");
+            try (Gtscribe.LivePunctuation any = new Gtscribe.LivePunctuation(model, null)) {
+                check(any.finish("hola").startsWith("Hola"), "a model without a locale is taken");
+            }
+        }
 
         Thread[] threads = new Thread[4];
         List<String> results = Collections.synchronizedList(new ArrayList<>());

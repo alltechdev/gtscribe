@@ -176,6 +176,13 @@ typedef struct gts_live gts_live;
 
 gts_live *gts_live_new(void);
 
+/* The same for another language: `model` is the content of a punctuation
+ * model file for it (models/punct-es.bin and the like; `len` bytes, copied),
+ * `locale` the locale the session recognizes ("es_ES"). The steps that are
+ * about English are left out; Spanish gets its opening question and
+ * exclamation marks. Returns NULL if the model cannot be read. */
+gts_live *gts_live_new_with_model(const uint8_t *model, size_t len, const char *locale);
+
 /* Text to show for this partial result. Returns a new string (release with
  * gts_string_free), or NULL if an argument is NULL or `text` is not UTF-8. */
 char *gts_live_partial(gts_live *live, const char *text);

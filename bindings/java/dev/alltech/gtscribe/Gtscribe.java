@@ -139,7 +139,25 @@ public final class Gtscribe {
      * safe to call from the listener thread.
      */
     public static final class LivePunctuation implements AutoCloseable {
-        private long handle = nativeLiveNew();
+        private long handle;
+
+        /** English, with the model that is built in. */
+        public LivePunctuation() {
+            handle = nativeLiveNew();
+        }
+
+        /**
+         * Another language: {@code model} is the content of a punctuation
+         * model file for it ({@code models/punct-es.bin} and the like),
+         * {@code locale} the locale the session recognizes ({@code "es_ES"}).
+         * The steps that are about English are left out; Spanish gets its
+         * opening question and exclamation marks.
+         *
+         * @throws GtscribeException if the model cannot be read
+         */
+        public LivePunctuation(byte[] model, String locale) throws GtscribeException {
+            handle = nativeLiveNewWithModel(model, locale);
+        }
 
         /** Text to show for this partial result. */
         public synchronized String partial(String text) throws GtscribeException {
@@ -299,6 +317,8 @@ public final class Gtscribe {
     private static native String nativeVersion();
 
     private static native long nativeLiveNew();
+
+    private static native long nativeLiveNewWithModel(byte[] model, String locale) throws GtscribeException;
 
     private static native void nativeLiveAudio(long handle, byte[] pcm, int offset, int length) throws GtscribeException;
 

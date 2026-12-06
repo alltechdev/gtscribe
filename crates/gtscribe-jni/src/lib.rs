@@ -461,6 +461,35 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveNew<'l>(
     })) as jlong
 }
 
+/// Live punctuation for another language from its model file.
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeLiveNewWithModel<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    model: JByteArray<'l>,
+    locale: JString<'l>,
+) -> jlong {
+    run(&mut env, 0, |env| {
+        if model.is_null() {
+            return Err(Failure::Argument("model is null".into()));
+        }
+        let data = env.convert_byte_array(&model)?;
+        let locale: String = if locale.is_null() {
+            String::new()
+        } else {
+            env.get_string(&locale)?.into()
+        };
+        let language = gtscribe_auto::Language::from_model(&data, &locale)
+            .map_err(|e| Failure::Argument(format!("punctuation model: {e}")))?;
+        Ok(Box::into_raw(Box::new(Live {
+            punctuator: Mutex::new(
+                gtscribe_auto::LivePunctuator::new().in_language(std::sync::Arc::new(language)),
+            ),
+            detector: Mutex::new(gtscribe_core::PauseDetector::new()),
+        })) as jlong)
+    })
+}
+
 /// The punctuator and, for pauses, a detector fed the session's audio.
 struct Live {
     punctuator: Mutex<gtscribe_auto::LivePunctuator>,

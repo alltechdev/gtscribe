@@ -60,7 +60,7 @@ static void on_settle(const char *text, void *user) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 2) { fprintf(stderr, "usage: live_test <jfk.pcm>\n"); return 2; }
+  if (argc != 2 && argc != 3) { fprintf(stderr, "usage: live_test <jfk.pcm> [punct-es.bin]\n"); return 2; }
   FILE *f = fopen(argv[1], "rb");
   if (!f) { perror("open"); return 2; }
   fseek(f, 0, SEEK_END);
@@ -415,6 +415,35 @@ int main(int argc, char **argv) {
     gts_live_audio(live, NULL, 4);
     gts_live_free(live);
     gts_live_free(NULL);
+  }
+
+  /* Another language from its model file (no network). */
+  if (argc == 3) {
+    FILE *mf = fopen(argv[2], "rb");
+    static uint8_t model[4 << 20];
+    size_t mlen = mf ? fread(model, 1, sizeof model, mf) : 0;
+    if (mf) fclose(mf);
+    CHECK(mlen > 1000, "Spanish punctuation model read");
+    gts_live *es = gts_live_new_with_model(model, mlen, "es_ES");
+    CHECK(es != NULL, "live punctuation from a model file");
+    if (es) {
+      const char *said = "d\xc3\xb3nde est\xc3\xa1 la estaci\xc3\xb3n de tren no lo s\xc3\xa9 creo que est\xc3\xa1 cerca del centro";
+      gts_string_free(gts_live_partial(es, "d\xc3\xb3nde est\xc3\xa1 la estaci\xc3\xb3n"));
+      char *shown = gts_live_finish(es, said);
+      CHECK(shown && strstr(shown, "\xc2\xbf" "D\xc3\xb3nde est\xc3\xa1 la estaci\xc3\xb3n de tren?") == shown,
+            "Spanish question with its opening mark");
+      CHECK(shown && shown[strlen(shown) - 1] == '.', "Spanish text ends with a full stop");
+      if (shown) printf("     %s\n", shown);
+      gts_string_free(shown);
+      gts_live_free(es);
+    }
+    CHECK(gts_live_new_with_model(model, 16, "es_ES") == NULL, "a cut-off model is refused");
+    CHECK(gts_live_new_with_model((const uint8_t *)"not a model at all, only some text", 34, "es_ES") == NULL,
+          "something that is not a model is refused");
+    CHECK(gts_live_new_with_model(NULL, 0, "es_ES") == NULL, "NULL model is refused");
+    gts_live *any = gts_live_new_with_model(model, mlen, NULL);
+    CHECK(any != NULL, "a model without a locale is taken");
+    gts_live_free(any);
   }
 
   free(pcm);

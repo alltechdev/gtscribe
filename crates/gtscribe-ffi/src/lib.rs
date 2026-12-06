@@ -540,6 +540,48 @@ pub extern "C" fn gts_live_new() -> *mut GtsLive {
     }))
 }
 
+/// Live punctuation for another language from its model file; see
+/// `gtscribe.h`. NULL if the model cannot be read.
+///
+/// # Safety
+/// `model` valid for `len` bytes or NULL; `locale` NUL-terminated or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn gts_live_new_with_model(
+    model: *const u8,
+    len: usize,
+    locale: *const c_char,
+) -> *mut GtsLive {
+    if model.is_null() {
+        return std::ptr::null_mut();
+    }
+    let locale = if locale.is_null() {
+        ""
+    } else {
+        CStr::from_ptr(locale).to_str().unwrap_or("")
+    };
+    let data = std::slice::from_raw_parts(model, len);
+    #[cfg(feature = "punctuation")]
+    {
+        let made = catch_unwind(AssertUnwindSafe(|| {
+            gtscribe_auto::Language::from_model(data, locale).ok()
+        }));
+        match made {
+            Ok(Some(language)) => Box::into_raw(Box::new(GtsLive {
+                inner: Mutex::new(
+                    gtscribe_auto::LivePunctuator::new().in_language(std::sync::Arc::new(language)),
+                ),
+                detector: Mutex::new(gtscribe_core::PauseDetector::new()),
+            })),
+            _ => std::ptr::null_mut(),
+        }
+    }
+    #[cfg(not(feature = "punctuation"))]
+    {
+        let _ = (data, locale);
+        std::ptr::null_mut()
+    }
+}
+
 /// Audio as it is captured, for pauses; see `gtscribe.h`.
 ///
 /// # Safety
