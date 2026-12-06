@@ -916,6 +916,17 @@ Must run on low-end phones and old desktops, so it is tiered:
       weights of that day: 40 % of commas found, not 30 %; 31.8 % exactly
       right, not 31.2 %; sentence end F1 91.6 %, not 92.5 %). Corrected in
       docs/text-quality.md; slacks of −0.2, −0.1 and 0 score the same
+- [ ] Spontaneous speech to measure punctuation on (in progress, 6
+      December): 836 stretches of 16 earnings calls (Earnings-22, 11.2
+      hours, real pauses from the calls' own audio) and 1,646 VoxPopuli
+      parliament segments (4.6 hours), being recognized live at speaking
+      speed (docs/measuring.md). First 92 stretches: a pause of 0.8 s or
+      more comes before a sentence end 38 % of the time, a comma 31 %,
+      nothing 31 % (read books: 56 / 19 / 25 %); sentence end F1 52.0 %
+      from the words alone, 56.3 % with the pause weights as they are,
+      58.7 % with the end gaining 6/s from 0.4 s. Also prepared: the
+      transcripts of the other 109 calls, fillers and repeated words
+      taken out (36,758 lines), as training text for the English model
 - [ ] Punctuation good enough to call finished: in long read speech half
       of the sentence ends are still missed or written as commas (recall
       53 %), and a speaker's long stop in the middle of a sentence can
