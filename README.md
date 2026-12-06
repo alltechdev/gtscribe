@@ -30,8 +30,12 @@ you speak.
    }
    ```
 
-2. In Discourse: Admin → Customize → Themes → Components → Install → from a
-   git repository, using this directory of the repository.
+2. In Discourse: Admin → Customize → Themes → Components → Install → From a
+   git repository, with URL `https://github.com/alltechdev/gtscribe` and
+   branch `discourse-component` (under the advanced options). That branch
+   holds this folder at its root, which Discourse needs (it reads
+   `about.json` from the root only, so installing `main` fails with "about.json
+   does not exist"); it is updated from this folder on every push.
 3. In the component's settings, set **relay url** to
    `wss://forum.example/gtscribe/ws` and add the component to your theme.
    Set **locale** if your forum is not in English (for example `es_ES`).
