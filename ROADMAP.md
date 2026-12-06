@@ -469,6 +469,15 @@ reference transcripts, with every transcript retained as evidence.
       91.0 % (91.7 % from the words alone), long 82.3 % (74.1 %); few
       commas (79 % / 9 %); the German pause weights. Live through the
       CLI: a long recording of six sentences came out with five dandas
+- [x] Hebrew (`-he`; 1.4 million sentences, most of them from eight
+      files of C4's training part; points taken out; held-out exactly
+      right 21.4 %, sentence end F1 69.6 %, comma 69 % / 8 %). FLEURS dev
+      live (326 recordings): exactly right 33.1 %, sentence end F1 89.7 %
+      (89.8 % from the words alone), next to no commas (47 % / 5 %); the
+      English pause weights. Long (24 of six sentences): 70.1 % (45.4 %
+      from the words alone), on text with half its words missing, since
+      the Hebrew recognizer leaves much out when speakers change. Live
+      through the CLI under `he-IL` and `iw-IL`
 - [x] Swahili trained and left out: 25,000 sentences of text are too
       few (sentence end F1 58 % in long dictations)
 - [x] Tried and not adopted: a model that takes the pause after each word

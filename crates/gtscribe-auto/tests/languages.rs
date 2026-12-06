@@ -224,6 +224,16 @@ fn hindi() {
 }
 
 #[test]
+fn hebrew() {
+    both_ways(
+        "punct-he.bin",
+        "he_IL",
+        "מה השעה עכשיו אני חושב שאנחנו צריכים ללכת",
+        "מה השעה עכשיו? אני חושב שאנחנו צריכים ללכת.",
+    );
+}
+
+#[test]
 fn stray_capitals_are_undone_with_the_words_of_the_language() {
     // The recognizer writes capitals inside Polish sentences now and
     // then; the file brings the words that are all but never capitalized.
