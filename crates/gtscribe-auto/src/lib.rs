@@ -30,6 +30,9 @@ pub struct Language {
     english: bool,
     /// Questions open with an inverted mark (Spanish).
     opening_marks: bool,
+    /// A no-break space goes before a question mark (French outside
+    /// Canada).
+    space_before_marks: bool,
 }
 
 impl std::fmt::Debug for Language {
@@ -37,6 +40,7 @@ impl std::fmt::Debug for Language {
         f.debug_struct("Language")
             .field("english", &self.english)
             .field("opening_marks", &self.opening_marks)
+            .field("space_before_marks", &self.space_before_marks)
             .finish_non_exhaustive()
     }
 }
@@ -49,23 +53,47 @@ impl Language {
             model: gtscribe_punct::english(),
             english: true,
             opening_marks: false,
+            space_before_marks: false,
         })
     }
 
     /// Another language, from a model file trained on its text (`nn`
     /// example of gtscribe-punct; `models/` holds some). `locale` is the
     /// recognition locale ("es_ES", "de-DE", "fr"): Spanish questions get
-    /// their opening mark. Sentence starts are capitalized; nothing else
-    /// about capitals is changed.
+    /// their opening mark, French ones outside Canada a no-break space
+    /// before the question mark. Sentence starts are capitalized; nothing
+    /// else about capitals is changed.
     pub fn from_model(model: &[u8], locale: &str) -> Result<Language, &'static str> {
         let mut model = gtscribe_punct::Model::from_bytes(model)?;
         model.options.english_rules = false;
-        let language = locale.split(['_', '-']).next().unwrap_or("").to_lowercase();
+        let mut parts = locale.split(['_', '-']);
+        let language = parts.next().unwrap_or("").to_lowercase();
+        let region = parts.next().unwrap_or("").to_uppercase();
         Ok(Language {
             model,
             english: false,
             opening_marks: language == "es",
+            space_before_marks: language == "fr" && region != "CA",
         })
+    }
+
+    /// The last step before text is handed out: spacing that belongs to
+    /// the language's marks. Not done earlier because the live punctuator
+    /// lines up words by the spaces between them.
+    fn spaced(&self, text: String) -> String {
+        if !self.space_before_marks || !text.contains('?') {
+            return text;
+        }
+        let mut out = String::with_capacity(text.len() + 4);
+        let mut before = ' ';
+        for c in text.chars() {
+            if c == '?' && before.is_alphanumeric() {
+                out.push('\u{a0}');
+            }
+            out.push(c);
+            before = c;
+        }
+        out
     }
 
     /// Capitals and the marks that go with the sentence marks, for text
@@ -107,7 +135,7 @@ fn opening_marks(text: &str, continues: bool) -> String {
 
 /// [`auto_format_timed`] in a language other than English.
 pub fn auto_format_in(raw: &str, pauses: &[f32], language: &Language) -> String {
-    format_part(raw, pauses, language, false)
+    language.spaced(format_part(raw, pauses, language, false))
 }
 
 /// `continues`: `raw` goes on in the middle of a sentence begun before it.
@@ -467,7 +495,8 @@ impl LivePunctuator {
     /// before that point followed the words shown until now.
     pub fn partial_at(&mut self, raw: &str, reach_seconds: f64) -> String {
         self.settle_pauses(reach_seconds);
-        self.show(raw)
+        let shown = self.show(raw);
+        self.language().spaced(shown)
     }
 
     /// Pauses that ended before `reach` belong after the last word shown.
@@ -486,7 +515,8 @@ impl LivePunctuator {
     /// newest: right while audio is sent as it is spoken.
     pub fn partial(&mut self, raw: &str) -> String {
         self.settle_pauses(f64::INFINITY);
-        self.show(raw)
+        let shown = self.show(raw);
+        self.language().spaced(shown)
     }
 
     /// The part of `raw` after what is left alone, if `raw` still begins
@@ -703,7 +733,7 @@ impl LivePunctuator {
                 self.frozen_raw.clear();
                 self.frozen_text.clear();
                 self.frozen_pauses.clear();
-                return all;
+                return self.language().spaced(all);
             }
         }
         self.thaw();
@@ -1127,6 +1157,50 @@ mod tests {
             super::opening_marks("hora es? \u{bf}Vienes? Y tú", true),
             "hora es? \u{bf}Vienes? Y tú"
         );
+    }
+
+    #[test]
+    fn french_questions_get_a_no_break_space_before_the_mark() {
+        // (The English model stands in for a French one.)
+        let bytes = include_bytes!("../../gtscribe-punct/model/en.bin");
+        let raw = "what time is it i think we should leave now";
+        let french = std::sync::Arc::new(super::Language::from_model(bytes, "fr_FR").unwrap());
+        assert_eq!(
+            super::auto_format_in(raw, &[], &french),
+            "What time is it\u{a0}? I think we should leave now."
+        );
+        for canadian in ["fr_CA", "fr-ca"] {
+            let language = super::Language::from_model(bytes, canadian).unwrap();
+            assert_eq!(
+                super::auto_format_in(raw, &[], &language),
+                "What time is it? I think we should leave now."
+            );
+        }
+        // Live: the space comes with the mark, the words stay lined up over
+        // a long dictation, and the final text has every mark spaced.
+        let mut live = LivePunctuator::new().in_language(french);
+        let mut said = String::new();
+        let mut shown = String::new();
+        for round in 0..30 {
+            for word in raw.split(' ') {
+                if !said.is_empty() {
+                    said.push(' ');
+                }
+                said.push_str(word);
+                shown = live.partial(&said);
+                assert_eq!(
+                    word_signature(&shown),
+                    word_signature(&said),
+                    "round {round}"
+                );
+                assert!(!shown.contains("it?"), "{shown}");
+            }
+        }
+        assert!(shown.matches("it\u{a0}?").count() >= 29, "{shown}");
+        let last = live.finish(&said);
+        assert_eq!(word_signature(&last), word_signature(&said));
+        assert_eq!(last.matches("it\u{a0}?").count(), 30, "{last}");
+        assert!(!last.contains("it?"));
     }
 
     #[test]
