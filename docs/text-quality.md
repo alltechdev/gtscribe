@@ -420,8 +420,9 @@ of all 3,064 clips against 31.4 %; four: 31.9 %, with sentence ends a
 little worse).
 
 The model's own comma threshold (0.45) was moved as well: at 0.35, 0.40,
-0.50 and 0.55 the 2,017 clips give 30.8, 31.1, 30.8 % (0.45: 31.2 %)
-exactly right, held-out text 37.6, 37.7, 37.3 % (37.6 %); lower finds
+0.50 and 0.55 the 2,017 clips give 30.8, 31.1, 30.8 and 30.7 % (0.45:
+31.2 %) exactly right, held-out text 37.6, 37.7, 37.3 and 36.8 %
+(37.6 %); lower finds
 more commas and gets fewer of them right (38 % found and 55 % right at
 0.35, 28 % and 59 % at 0.50). It stays.
 
