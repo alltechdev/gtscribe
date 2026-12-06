@@ -266,7 +266,7 @@ leaves out much of what is said far below the loudest speech of a session.
 | [x] | `Leveler`: speech more than 6 dB below the loudest so far is raised to 6 dB below it; steady audio passes sample for sample; never turned down, not moved in silence, back within milliseconds, no clipping | U `level::tests` (6) |
 | [x] | Live through it: 20 dB fall 85.2 → 97.7 % kept; the FLEURS recordings 79 → 89 %; 2,017 single utterances: word error rate unchanged at 6.40 % (1,385 of them altered) | `level` example, then `bench` |
 | [x] | In a session: by `Options::steady_level` or `steady_level = on` in a profile (profile wins); one-shot and live; odd pieces; a piece offered again after a full queue is levelled once; half a sample at the end still an error | T `steady_level_raises_what_falls_far_below_the_loudest` |
-| [x] | CLI `--steady-level` (file, stdin, paced) and relay `--steady-level`; a bad profile value is refused before any connection | live through the CLI: 192 of 194 words against 181 |
+| [x] | CLI `--steady-level` (file, stdin, paced) and relay `--steady-level`; a bad profile value is refused before any connection | live through the CLI and through the relay's POST: 192 of 194 words against 181 |
 | [ ] | Whether it brings up background talk in a noisy place (the reason it is off by default) | not measured: no such recordings |
 
 ### Live behaviour against Google

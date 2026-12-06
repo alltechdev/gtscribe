@@ -404,7 +404,8 @@ speaker who moves: `Options::steady_level`, `steady_level = on` in a
 profile (which reaches C, Java and .NET), `--steady-level` in the CLI
 and on the relay. Checked live through the CLI on a recording with the
 20 dB fall: 192 of 194 words with the flag, with the profile key and as
-live input on stdin, 181 without; on another, at speaking speed with
+live input on stdin, and through the relay started with the flag, 181
+without; on another, at speaking speed with
 punctuation, 97 words against 91 (the reference has 96).
 
 The FLEURS recordings from the top keep 89 % of their words through the
