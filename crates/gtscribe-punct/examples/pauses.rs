@@ -1,13 +1,15 @@
 //! Measure pauses in live speech as a punctuation signal.
 //!
-//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below [end_from end_cap]] [--model FILE] [--other-language]
+//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below [end_from end_cap [cap]]] [--model FILE] [--other-language] [--show]
 //!
 //! Each line: id, the recognizer's words, the silence in seconds after each
 //! word, and the reference mark after each word (`_` none, `,` `.` `?`),
 //! the last three as space-separated lists of the same length. The lines
 //! come from live sessions (`gtscribe-tools pause-clips`). Weights are fitted on
 //! the clips at even positions and scored on the others; given on the
-//! command line, they are only scored.
+//! command line, they are only scored. Several files separated by commas
+//! are fitted together, each counting the same whatever its size, and
+//! scored one by one.
 use gtscribe_punct::{english, Mark, Model, PauseWeights};
 
 #[path = "common/mod.rs"]
@@ -78,17 +80,32 @@ fn main() {
         }
         None => false,
     };
+    // `--show`: print every clip as punctuated with its pauses.
+    let show = match args.iter().position(|a| a == "--show") {
+        Some(i) => {
+            args.remove(i);
+            true
+        }
+        None => false,
+    };
     // `--model FILE` scores another model than the built-in one.
     let other = args.iter().position(|a| a == "--model").map(|i| {
         let path = args.remove(i + 1);
         args.remove(i);
         Model::from_bytes(&std::fs::read(path).expect("read model")).expect("a punctuation model")
     });
-    let text = std::fs::read_to_string(&args[0]).expect("read clips");
-    let clips: Vec<Clip> = text.lines().filter_map(parse).collect();
-    let all: Vec<&Clip> = clips.iter().collect();
-    let fit: Vec<&Clip> = clips.iter().step_by(2).collect();
-    let test: Vec<&Clip> = clips.iter().skip(1).step_by(2).collect();
+    let sets: Vec<(String, Vec<Clip>)> = args[0]
+        .split(',')
+        .map(|path| {
+            let text = std::fs::read_to_string(path).expect("read clips");
+            (path.to_owned(), text.lines().filter_map(parse).collect())
+        })
+        .collect();
+    let clips: Vec<&Clip> = sets.iter().flat_map(|(_, c)| c.iter()).collect();
+    let fits: Vec<Vec<&Clip>> = sets
+        .iter()
+        .map(|(_, c)| c.iter().step_by(2).collect())
+        .collect();
     let mut model = other.unwrap_or_else(english);
     model.options.english_rules = !other_language;
     println!(
@@ -123,7 +140,7 @@ fn main() {
         );
     }
 
-    let weights = if args.len() == 6 || args.len() == 8 {
+    let weights = if matches!(args.len(), 6 | 8 | 9) {
         let v: Vec<f32> = args[1..]
             .iter()
             .map(|a| a.parse().expect("number"))
@@ -139,13 +156,19 @@ fn main() {
             // end's share grows.
             end_from: v.get(5).copied().unwrap_or(v[0]),
             end_cap: v.get(6).copied().unwrap_or(default.cap),
-            ..default
+            cap: v.get(7).copied().unwrap_or(default.cap),
         }
     } else {
         // Coordinate search on the fitting half.
         let mut best = PauseWeights::default();
         model.options.pause = best;
-        let mut best_score = objective(&run(&model, &fit, true));
+        let together = |model: &Model| {
+            fits.iter()
+                .map(|fit| objective(&run(model, fit, true)))
+                .sum::<f64>()
+                / fits.len() as f64
+        };
+        let mut best_score = together(&model);
         let grids: [&[f32]; 8] = [
             &[0.1, 0.15, 0.2, 0.25, 0.3, 0.4],
             &[0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0],
@@ -171,7 +194,7 @@ fn main() {
                         _ => w.cap = v,
                     }
                     model.options.pause = w;
-                    let s = objective(&run(&model, &fit, true));
+                    let s = together(&model);
                     if s > best_score + 1e-9 {
                         (best, best_score) = (w, s);
                     }
@@ -182,15 +205,31 @@ fn main() {
     };
     println!("weights: {weights:?}");
     model.options.pause = weights;
-    for (name, set) in [
-        ("held-out half", &test),
-        ("fitting half", &fit),
-        ("all", &all),
-    ] {
-        let text_only = run(&model, set, false);
-        let timed = run(&model, set, true);
-        println!("{name}:");
-        println!("  text only   {}", text_only.summary());
-        println!("  with pauses {}", timed.summary());
+    if show {
+        for clip in &clips {
+            println!(
+                "{}",
+                model.punctuate_timed(&clip.words.join(" "), Some(&clip.pauses))
+            );
+        }
+    }
+    for (path, set) in &sets {
+        if sets.len() > 1 {
+            println!("{path}");
+        }
+        let all: Vec<&Clip> = set.iter().collect();
+        let fit: Vec<&Clip> = set.iter().step_by(2).collect();
+        let test: Vec<&Clip> = set.iter().skip(1).step_by(2).collect();
+        for (name, part) in [
+            ("held-out half", &test),
+            ("fitting half", &fit),
+            ("all", &all),
+        ] {
+            let text_only = run(&model, part, false);
+            let timed = run(&model, part, true);
+            println!("{name}:");
+            println!("  text only   {}", text_only.summary());
+            println!("  with pauses {}", timed.summary());
+        }
     }
 }

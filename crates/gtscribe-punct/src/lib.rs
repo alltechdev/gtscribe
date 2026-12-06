@@ -250,10 +250,11 @@ impl Default for Options {
     }
 }
 
-/// Logits added for a pause of `p` seconds after a word:
-/// `per_second × (min(p, cap) − min)` when `p` is at least `min`, and
-/// `below` (normally negative or zero) for a word followed by no pause
-/// longer than `min`.
+/// Logits added for a pause of `p` seconds after a word. When `p` is at
+/// least `min`: `comma_per_second × (min(p, cap) − min)` for a comma and
+/// `end_per_second × (min(p, end_cap) − end_from)`, if positive, for a
+/// sentence end. `below` (normally negative or zero) for a word followed
+/// by no pause longer than `min`.
 #[derive(Clone, Copy, Debug)]
 pub struct PauseWeights {
     pub min: f32,
@@ -270,22 +271,29 @@ pub struct PauseWeights {
 }
 
 impl Default for PauseWeights {
-    /// From live sessions of 2,417 LibriSpeech utterances and 647 FLEURS
-    /// ones (the `pauses` workflow, docs/text-quality.md): a pause makes a
-    /// comma more likely, and no pause after a word makes a sentence end
-    /// there much less likely. With the comma weight a little over half
-    /// the commas written are right on all three sets; a larger one finds
-    /// more commas and writes more wrong ones.
+    /// From live sessions of long dictation and of single utterances
+    /// fitted together (299 recordings of six LibriSpeech utterances in a
+    /// row and the 2,017 utterances alone; the `pauses` workflow,
+    /// docs/text-quality.md): a pause makes a comma more likely, a longer
+    /// one a sentence end, and no pause after a word makes a sentence end
+    /// there much less likely. Utterances alone say that a pause never
+    /// ends a sentence, because they were cut where the sentences end;
+    /// weights fitted on them alone turn the sentence ends of a long
+    /// dictation into commas. The sentence end's share is kept below the
+    /// fit's (6 per second up to 1.25 s): up to a pause of 1.2 s it stays
+    /// under the comma's, so that a speaker who stops for a second in the
+    /// middle of a sentence gets a comma at most unless the words say
+    /// otherwise.
     fn default() -> Self {
         PauseWeights {
             min: 0.15,
-            cap: 1.0,
-            end_per_second: 0.0,
-            end_below: -4.0,
-            comma_per_second: 5.0,
-            comma_below: -0.5,
-            end_from: 0.15,
-            end_cap: 1.0,
+            cap: 0.75,
+            end_per_second: 4.0,
+            end_below: -3.0,
+            comma_per_second: 6.0,
+            comma_below: 0.0,
+            end_from: 0.3,
+            end_cap: 2.0,
         }
     }
 }
