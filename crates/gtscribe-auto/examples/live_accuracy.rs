@@ -4,6 +4,7 @@
 //!
 //!   cargo run --release -p gtscribe-auto --example live_accuracy -- \
 //!       corpus/gutenberg.test.txt [--join N] [--limit N]
+//!   cargo run --release -p gtscribe-auto --example live_accuracy -- --clips clips.tsv
 //!
 //! Each test utterance (or N in a row) is stripped of punctuation and fed
 //! to `LivePunctuator` a word at a time. Scored against the reference:
@@ -31,8 +32,68 @@ fn marks(text: &str) -> Vec<Mark> {
         .collect()
 }
 
+/// `--clips FILE`: live sessions as `gtscribe-tools pause-clips` wrote them
+/// (id, words, the silence after each word, the reference mark after each).
+/// Each is fed a word at a time with its pauses, as a live session would
+/// deliver it.
+fn clips(path: &str) {
+    let text = std::fs::read_to_string(path).expect("read the clips");
+    let (mut test, mut finish, mut kept): (Vec<Utterance>, Vec<_>, Vec<_>) = Default::default();
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let [_, words, pauses, gold] = fields[..] else {
+            continue;
+        };
+        let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
+        let pauses: Vec<f32> = pauses.split(' ').filter_map(|p| p.parse().ok()).collect();
+        let gold: Vec<Mark> = gold
+            .split(' ')
+            .map(|m| match m {
+                "," => Mark::Comma,
+                "." => Mark::Period,
+                "?" => Mark::Question,
+                _ => Mark::None,
+            })
+            .collect();
+        if pauses.len() != words.len() || gold.len() != words.len() {
+            continue;
+        }
+        let mut live = LivePunctuator::new();
+        let mut last = String::new();
+        for n in 1..=words.len() {
+            last = live.partial(&words[..n].join(" "));
+            if pauses[n - 1] > 0.0 {
+                live.pause(pauses[n - 1]);
+            }
+        }
+        let finished = marks(&live.finish(&words.join(" ")));
+        let mut keep = marks(&last);
+        if keep.len() != words.len() || finished.len() != words.len() {
+            continue;
+        }
+        let settled = words.len().saturating_sub(LIVE_HOLD_WORDS);
+        keep[settled..].copy_from_slice(&finished[settled..]);
+        test.push((words.iter().map(|w| w.to_lowercase()).collect(), gold));
+        finish.push(finished);
+        kept.push(keep);
+    }
+    println!(
+        "{} live clips, fed a word at a time with their pauses",
+        test.len()
+    );
+    println!("  `finish`:          {}", score(&test, &finish).summary());
+    println!("  marks shown kept:  {}", score(&test, &kept).summary());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(path) = args
+        .iter()
+        .position(|a| a == "--clips")
+        .and_then(|i| args.get(i + 1))
+    {
+        return clips(path);
+    }
     let value = |name: &str, default: usize| {
         args.iter()
             .position(|a| a == name)

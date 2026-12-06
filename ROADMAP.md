@@ -598,6 +598,13 @@ Must run on low-end phones and old desktops, so it is tiered:
       model: sentence ends written 55 → 48 where the references have 44,
       the right number of sentence ends in 28 → 32 of 40, commas 33 → 43
       (references 53)
+- [x] Speech without a sentence end is settled too (at a comma, or
+      anywhere, after 64 words with none): found in a 20-minute live run
+      (2,420 of 2,420 words, five upstream sessions, 16.1 s CPU, 9.0 MB) in
+      which nothing settled; unit test; 330 s live afterwards 3.6 s CPU
+- [x] Marks shown while speaking, with pauses, scored on the live clips
+      (`live_accuracy --clips`): sentence end F1 92.6 % (final text 93.0 %)
+      on LibriSpeech, 88.2 % (87.8 %) on FLEURS
 - [x] A second training pass tried: a third of the way through it is not
       ahead of the one-pass model on the category set or on live clips
       (docs/text-quality.md); stopped

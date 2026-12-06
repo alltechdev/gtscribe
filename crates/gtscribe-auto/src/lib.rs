@@ -304,6 +304,10 @@ pub struct LivePunctuator {
 /// further back than this can close the part that is left alone.
 const LIVE_OPEN_WORDS: usize = 48;
 
+/// With no sentence end shown among this many words before the open ones,
+/// the beginning is settled at a comma, or failing that anywhere.
+const LIVE_UNSETTLED_MAX: usize = 64;
+
 impl Default for LivePunctuator {
     fn default() -> Self {
         Self::with_hold(LIVE_HOLD_WORDS)
@@ -420,6 +424,7 @@ impl LivePunctuator {
             }
         };
         let open = self.show_open(raw);
+        let open = self.continued(open, raw);
         let all = self.after_frozen(&open);
         // Leave alone what lies before a sentence end well behind the
         // newest words: a long dictation then costs no more per partial
@@ -427,15 +432,30 @@ impl LivePunctuator {
         if self.words.len() > LIVE_OPEN_WORDS + 16 && !self.marks.is_empty() {
             use gtscribe_punct::Mark;
             let limit = (self.words.len() - LIVE_OPEN_WORDS).min(self.marks.len());
-            let end = (0..limit)
+            let mut end = (0..limit)
                 .rev()
                 .find(|&j| matches!(self.marks[j], Mark::Period | Mark::Question));
+            // Speech that goes on and on without a sentence end is settled
+            // all the same, at a comma if there is one: the part gone
+            // through for every partial result must not grow without limit.
+            if end.is_none() && self.words.len() > LIVE_OPEN_WORDS + LIVE_UNSETTLED_MAX {
+                end = (0..limit)
+                    .rev()
+                    .find(|&j| self.marks[j] == Mark::Comma)
+                    .or(limit.checked_sub(1));
+            }
             let shown: Vec<&str> = open.split_whitespace().collect();
             let last = end.and_then(|j| raw.split_whitespace().nth(j));
-            // (Only if the text shown has that sentence end: when the marks
+            // (Only if the text shown has that mark: when the marks
             // disturbed the words it is shown without them.)
-            let closed = end
-                .is_some_and(|j| shown.len() == self.words.len() && shown[j].ends_with(['.', '?']));
+            let closed = end.is_some_and(|j| {
+                shown.len() == self.words.len()
+                    && match self.marks[j] {
+                        Mark::Period | Mark::Question => shown[j].ends_with(['.', '?']),
+                        Mark::Comma => shown[j].ends_with(','),
+                        Mark::None => true,
+                    }
+            });
             if let (Some(j), Some(last), true) = (end, last, closed) {
                 // Where that word ends in the whole text.
                 let upto = last.as_ptr() as usize + last.len() - whole.as_ptr() as usize;
@@ -510,6 +530,26 @@ impl LivePunctuator {
         }
     }
 
+    /// `open`, the text shown for `raw_open`, as it follows the settled
+    /// beginning: where that stops in the middle of a sentence, the first
+    /// word loses the sentence capital it was given.
+    fn continued(&self, open: String, raw_open: &str) -> String {
+        let mid_sentence =
+            !self.frozen_text.is_empty() && !self.frozen_text.ends_with(['.', '?', '!']);
+        let lower = raw_open.chars().next().is_some_and(char::is_lowercase);
+        let first = open.split_whitespace().next().unwrap_or("");
+        if mid_sentence && lower && first != "I" && !first.starts_with("I'") {
+            let mut chars = open.chars();
+            let head: String = chars
+                .next()
+                .into_iter()
+                .flat_map(char::to_lowercase)
+                .collect();
+            return format!("{head}{}", chars.as_str());
+        }
+        open
+    }
+
     fn after_frozen(&self, open: &str) -> String {
         if self.frozen_text.is_empty() {
             open.to_owned()
@@ -547,7 +587,8 @@ impl LivePunctuator {
                     .take_while(|(a, b)| **a == b.to_lowercase())
                     .count();
                 let pauses: Vec<f32> = self.pauses[..same.min(self.pauses.len())].to_vec();
-                let all = self.after_frozen(&auto_format_timed(&open, &pauses));
+                let text = self.continued(auto_format_timed(&open, &pauses), &open);
+                let all = self.after_frozen(&text);
                 self.words.clear();
                 self.marks.clear();
                 self.pauses.clear();
@@ -1128,6 +1169,56 @@ mod tests {
         // And a new utterance starts from nothing.
         let fresh = live.partial("hello there");
         assert_eq!(word_signature(&fresh), word_signature("hello there"));
+    }
+
+    #[test]
+    fn speech_without_a_sentence_end_is_settled_all_the_same() {
+        // Nothing here ends a sentence; the part gone through for every
+        // partial result stays bounded, nothing shown is taken back, and
+        // no capital appears where the settled part stops.
+        let words: Vec<&str> = "and then the dog and the cat and the bird went over the hill"
+            .split(' ')
+            .cycle()
+            .take(400)
+            .collect();
+        let mut live = LivePunctuator::new();
+        let mut raw = String::new();
+        let mut previous: Vec<(String, char)> = Vec::new();
+        let mut longest = 0;
+        for (i, word) in words.iter().enumerate() {
+            if i > 0 {
+                raw.push(' ');
+            }
+            raw.push_str(word);
+            let shown = live.partial(&raw);
+            assert_eq!(word_signature(&shown), word_signature(&raw), "at {i}");
+            longest = longest.max(live.words.len());
+            let capitals = shown
+                .split_whitespace()
+                .skip(1)
+                .filter(|w| w.starts_with(char::is_uppercase))
+                .count();
+            let ends = shown.matches(['.', '?']).count();
+            assert!(capitals <= ends, "{shown}");
+            let now = marks_of(&shown);
+            for (k, (_, mark)) in previous
+                .iter()
+                .enumerate()
+                .take(previous.len().saturating_sub(1))
+            {
+                if *mark != ' ' {
+                    assert_eq!(now[k].1, *mark, "mark after word {k} at partial {i}");
+                }
+            }
+            previous = now;
+        }
+        assert!(
+            longest <= 48 + 64 + 2,
+            "{longest} words gone through at once"
+        );
+        assert!(live.frozen_raw.split_whitespace().count() > 250);
+        let last = live.finish(&raw);
+        assert_eq!(word_signature(&last), word_signature(&raw));
     }
 
     #[test]

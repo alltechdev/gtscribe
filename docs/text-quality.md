@@ -421,7 +421,29 @@ the final text contradicts went from 16.0 % to 9.1 % for four in a row
 (single utterances 9.9 %), and 82.3 % of the final marks are on screen
 before the end. Live, in a 330 s dictation in real time (the JFK clip 30
 times, 698 partial results, two upstream sessions), the final text was
-the last partial result with one change: the full stop at its end. The finished model also writes the JFK
+the last partial result with one change: the full stop at its end.
+
+**Speech with no sentence end.** The beginning was only ever settled at
+a sentence end. A 20-minute live dictation of the JFK clip over and over
+(2,420 words, 2,548 partial results, five upstream sessions, 9.0 MB,
+16.1 s of CPU) showed what that leaves open: said back to back, the clip
+reads as one endless sentence ("...for your country, and so my fellow
+Americans, ask not..."), no sentence end was shown, nothing settled, and
+every partial result went through all the words so far. Now, when 64
+words before the open ones hold no sentence end, the beginning is settled
+at a comma, or failing that anywhere, and the word after it does not get
+a capital. The part gone through stays under 114 words whatever is said
+(unit test with 400 words that never end a sentence); a 330 s live run of
+the same clip took 3.6 s of CPU with 698 partial results and no capital
+after any comma.
+
+**Marks while speaking, with pauses.** The live clips fed to
+`LivePunctuator` a word at a time with their pauses (`live_accuracy
+--clips`), scoring the marks on screen before the end against the final
+text's: sentence end F1 92.6 % against 93.0 % on LibriSpeech and 88.2 %
+against 87.8 % on FLEURS, exactly right 30.5 % against 31.2 % and 31.1 %
+against 33.2 %. What a speaker sees while talking is about as good as
+what the final text says. The finished model also writes the JFK
 sentence right from the text alone ("...can do for you. Ask what you can
 do for your country."). Every offline test of the workspace passes with
 it (`scripts/ci-local.sh`, all checks), and so do the relay's nine live
