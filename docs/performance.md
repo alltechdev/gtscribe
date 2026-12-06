@@ -110,11 +110,12 @@ used the same 10 ms of CPU, so there is nothing to gain from it here.
 | `gtscribe-server` (relay), Linux x86-64 | 2.8 MB |
 
 With the recurrent punctuation model built in (5 December, 0.61 MB where
-the linear one had 0.79 MB) the x86-64 library is 2.74 MB and the command
-3.00 MB, 0.15 MB less each; the other rows are from before it.
+the linear one had 0.79 MB) and the longer word list for capitals, the
+x86-64 library is 2.83 MB and the command 3.09 MB, 0.07 MB less each than
+in the table; the other rows are from before both.
 
-About 0.8 MB of each is the built-in punctuation model (0.6 MB) and the word
-lists for capitals (0.2 MB); the C library can be built without them
+About 0.9 MB of each is the built-in punctuation model (0.6 MB) and the word
+lists for capitals (0.3 MB); the C library can be built without them
 (`--no-default-features`). Most of the rest is the TLS implementation and
 the bundled root certificates.
 
