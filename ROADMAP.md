@@ -365,7 +365,30 @@ reference transcripts, with every transcript retained as evidence.
       "un" stay words (`numbers::tests`). It takes 0.2 to 1.5 points off
       the WER (Dutch 23.4 → 22.2 %, Turkish 10.0 → 8.5 %); the value of a
       number is not checked
-- [ ] Punctuation models for languages other than English
+- [x] Punctuation models for languages other than English: Spanish,
+      German and French (`models/punct-{es,de,fr}.bin`, 0.61 MB each;
+      Tatoeba, Common Voice's Wikipedia sentences and C4 web text through
+      `scripts/prepare-text-other-language.sh`, two passes of the same
+      trainer). Held-out text exactly right 27.8 / 48.2 / 41.3 %. Every
+      FLEURS dev recording of the three recognized live (408 / 363 / 289,
+      and 68 / 59 / 48 long ones of six in a row), scored as the live
+      punctuator returns it: exactly right 34.8 / 52.1 / 37.4 %, sentence
+      end F1 90.6 / 93.5 / 87.1 %, long 89.1 / 84.6 / 82.4 %
+      (docs/text-quality.md, "Other languages"; 6 December)
+- [x] Around the model: Spanish opening question marks, the French
+      no-break space before "?" (not for fr_CA), no English word lists or
+      comma rules, German with its own pause weights
+      (`Language::from_model`; unit tests)
+- [x] In every interface: `--punctuation-model FILE` in the CLI,
+      `--punctuation-model LANG=FILE` on the relay (WebSocket and POST),
+      `gts_live_new_with_model` in C, `new LivePunctuation(model, locale)`
+      in Java. Live: CLI at speaking speed in the three languages (single
+      recordings and dictations of 64 to 98 s), relay POST in Spanish and
+      German (French without a model comes back capitalized only), the C
+      test program (8 new checks, model refused when cut off or not a
+      model) and the Java one under `-Xcheck:jni` (4 new checks)
+- [ ] Other-language punctuation in .NET (the binding has no live
+      punctuation at all yet), and models for more languages
 
 ## 4. Automatic punctuation and grammar
 
@@ -652,7 +675,32 @@ Must run on low-end phones and old desktops, so it is tiered:
       (63.0 % read in one piece) on novels, 76.1 % (71.9 %) on chat, 78.9 %
       (80.3 %) on read sentences, and half as many marks changed at the
       end (`live_accuracy` example; unit test)
-- [ ] Punctuation good enough to call finished (commas and long dictation)
+- [x] Long dictation recognized live, which single utterances could not
+      show: 299 recordings of six consecutive LibriSpeech utterances and
+      106 of six FLEURS sentences (and 68 / 59 / 48 in Spanish, German and
+      French). Found with them: the pause weights fitted on single
+      utterances turned the sentence ends of a long dictation into commas
+      (sentence end F1 41.3 % with pauses against 56.2 % from the words
+      alone; 71 s of read speech came out as one sentence of 179 words).
+      Now a long pause speaks for a sentence end (`PauseWeights`: end 4/s
+      from 0.3 to 2 s, comma 6/s up to 0.75 s, no pause −3): long
+      recordings 63.8 %, single utterances 88.5 % (91.6 % before, 86.1 %
+      from the words alone). JFK live at speaking speed and at full speed:
+      "And so my fellow Americans, ask not what your country can do for
+      you. Ask what you can do for your country." Unit tests for the
+      weights and for a dictation with two-second stops
+- [x] Found on the way: the files the pause figures of 5 December were
+      scored from had each pause placed with a slack of +0.2 s where the
+      library uses −0.2 s, so one pause in six stood one word late. The
+      library was right; the figures were not (2,017 utterances with the
+      weights of that day: 40 % of commas found, not 30 %; 31.8 % exactly
+      right, not 31.2 %; sentence end F1 91.6 %, not 92.5 %). Corrected in
+      docs/text-quality.md; slacks of −0.2, −0.1 and 0 score the same
+- [ ] Punctuation good enough to call finished: in long read speech half
+      of the sentence ends are still missed or written as commas (recall
+      53 %), and a speaker's long stop in the middle of a sentence can
+      get a full stop; no punctuated recordings of spontaneous dictation
+      to measure on
 
 ## 5. Speed
 

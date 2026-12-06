@@ -165,19 +165,35 @@ has `confidence`. C, Java and .NET return the same as one JSON object:
 `Gtscribe.recognizeDetails` / `Session.finishDetails`,
 `Recognizer.RecognizeDetails` / `Session.FinishDetails`.
 
-Punctuation and grammar fixes are English only: format mode 2 (punctuation)
-or 3 (and grammar) in C and Java, `--text-mode auto [--grammar]` in the CLI,
-`--punctuate [--grammar]` on the relay. Partial results get punctuation that
+Punctuation is built in for English and comes as a model file for
+Spanish, German and French (`models/punct-es.bin`, `-de`, `-fr`, 0.6 MB
+each; see below); grammar fixes are English only. Format mode 2
+(punctuation) or 3 (and grammar) in C and Java, `--text-mode auto
+[--grammar]` in the CLI, `--punctuate [--grammar]` on the relay. Partial results get punctuation that
 settles instead of flickering: `gtscribe_auto::LivePunctuator` in Rust,
 `gts_live_*` in C, `Gtscribe.LivePunctuation` in Java; the CLI and the relay
 use it. Given the audio, it also uses pauses in the speech to place
 sentence ends and commas; pauses are matched to words by their place in
 the audio, so this works for a recording sent in a tenth of its length as
-well as for live speech (on 2,017 recordings recognized live, sentence
-ends are right 92.5 % of the time by F1 against 86.1 % from the text
-alone; see [docs/text-quality.md](docs/text-quality.md)). The same modes
+well as for live speech. A short pause speaks for a comma and a long one
+for a sentence end: in long dictation recognized live (299 recordings of
+about 120 words) sentence end F1 is 63.8 % against 56.2 % from the words
+alone, and twice as many of the commas are found; see
+[docs/text-quality.md](docs/text-quality.md). The same modes
 undo capitals the recognizer puts inside sentences ("a cold Lucid
 indifference").
+
+Another language takes its model file: `--locale es_ES --text-mode auto
+--punctuation-model models/punct-es.bin` in the CLI,
+`--punctuate --punctuation-model es=models/punct-es.bin` (repeatable) on
+the relay, `Language::from_model` with `LivePunctuator::in_language` in
+Rust, `gts_live_new_with_model` in C, `new LivePunctuation(model,
+locale)` in Java. Spanish questions get their "¿", French ones their
+space before the "?". On every FLEURS dev recording of each language
+recognized live, sentence end F1 is 90.6 % (Spanish), 93.5 % (German) and
+87.1 % (French), and 82 to 89 % in long dictations of six recordings in a
+row; a model for a further language is its text and half an hour of
+training (`scripts/prepare-text-other-language.sh`).
 
 ## Measured
 
@@ -189,7 +205,8 @@ indifference").
 | Conversation, 16 accent groups (EdAcc, 1,373 segments) | 33.6 %, mostly fillers and repeats left out |
 | Single command words (Speech Commands, 1,022 clips) | 65 % recognized |
 | 20 other languages (FLEURS, 120 clips each) | 4.7 % (Spanish) to 10.3 % for eleven of them (Arabic with its spelling conventions set aside); by characters 5.3 % Thai, 6.1 % Japanese, 10.6 % Cantonese, 18.0 % Mandarin; see [docs/languages.md](docs/languages.md) |
-| Punctuation added to speech recognized live (2,017 LibriSpeech clips with punctuated references, pauses used) | sentence end F1 92.5 %, 57 % of commas written are right and 31 % of the reference's are found, 31.2 % of utterances exactly as the reference |
+| Punctuation added to speech recognized live (2,017 LibriSpeech utterances with punctuated references, pauses used) | sentence end F1 88.5 %, 59 % of commas written are right and 42 % of the reference's are found, 31.4 % of utterances exactly as the reference |
+| The same in long dictation (299 recordings of six utterances in a row, 118 words on average) | sentence end F1 63.8 % (56.2 % from the words alone), 44 % of commas written are right and 48 % found (51 % and 24 %) |
 | Stray capitals inside sentences on the same clips | 2.8 % of words as recognized, 1.4 % after the formatter |
 | First partial result after starting | 0.4 s median |
 | Partial result behind the audio it covers, in real time | 0.09 s median |

@@ -156,7 +156,7 @@ void gts_session_free(gts_session *session);
 /* Text formatting. None of the modes changes which words were recognized. */
 #define GTS_FORMAT_SENTENCES 0 /* capitalize sentence starts and "I" */
 #define GTS_FORMAT_COMMANDS 1  /* also turn spoken "comma", "new line"... into symbols */
-#define GTS_FORMAT_AUTO 2      /* add punctuation automatically (English) */
+#define GTS_FORMAT_AUTO 2      /* add punctuation automatically (English; other languages: gts_live_new_with_model) */
 #define GTS_FORMAT_AUTO_GRAMMAR 3 /* GTS_FORMAT_AUTO, then certain grammar fixes; can change words */
 
 /* Format recognized text. Cheap enough to call on every partial with
@@ -167,7 +167,7 @@ void gts_session_free(gts_session *session);
 char *gts_format(const char *text, int mode, int sentence_start);
 
 /* Punctuation for partial results that settles instead of flickering
- * (English). Give it every partial, then the final text; one utterance at a
+ * (English; gts_live_new_with_model for another language). Give it every partial, then the final text; one utterance at a
  * time. A mark is shown once four words follow it and is not taken back
  * while the recognizer keeps the words around it. Words are never changed.
  * gts_live_partial and gts_live_finish calls on one gts_live must not

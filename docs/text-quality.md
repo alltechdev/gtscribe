@@ -874,6 +874,80 @@ capitals where there were 415 on FLEURS, 205 where there were 253 on
 LibriSpeech. Months and days never go on the list (it had "may": "in
 May" came out as "in may"). The library grew by 0.09 MB.
 
+## Other languages
+
+The trainer never looked at English in particular, so another language
+is its text and a training run. Three are in `models/` (0.61 MB each,
+the size and shape of the English one): Spanish, German and French.
+`scripts/prepare-text-other-language.sh` fetches and cleans the text
+(Tatoeba sentences, the Wikipedia sentences collected for Common Voice,
+and web pages from C4; inverted marks, guillemets and the French space
+before "?" are taken out, so the model learns the same three marks as in
+English); two passes take about half an hour on two cores.
+
+Around the model, only the steps that are about English are left out
+(`Language::from_model`): the word lists for capitals, the comma rules
+and the interjections. Sentence starts are capitalized, and the
+recognizer's own capitals stay (it writes German nouns with theirs).
+Spanish questions get their opening mark ("¿Dónde está la estación de
+tren? No lo sé."), French ones outside Canada the no-break space before
+the question mark.
+
+Held-out text (every mark of an utterance of one to eight sentences
+right; sentence end F1; comma precision / recall):
+
+| Held-out text | Exactly right | Sentence end F1 | Comma |
+|---|---|---|---|
+| Spanish | 27.8 % | 77.3 % | 66 % / 24 % |
+| German | 48.2 % | 87.7 % | 68 % / 63 % |
+| French | 41.3 % | 83.4 % | 70 % / 18 % |
+
+German commas follow the grammar, and the model finds two thirds of
+them from the words; Spanish and French commas are more a matter of
+rhythm, as in English, and the models write few of them from the words
+alone (the threshold is set where two in three of those written are
+right).
+
+On speech: every recording of the FLEURS dev sets of the three languages
+(none of it seen in training) was recognized live with partial results,
+alone and six in a row as a long dictation, and scored as the live
+punctuator returns it (`live_accuracy --clips FILE --model M --locale L`,
+fed a word at a time with the pauses):
+
+| Recognized live | Exactly right | Sentence end F1 | Comma | From the words alone |
+|---|---|---|---|---|
+| Spanish, 408 recordings | 34.8 % | 90.6 % | 73 % / 42 % | 27.0 %, 88.8 %, 86 % / 24 % |
+| Spanish, 68 long (149 words) | | 89.1 % | 70 % / 39 % | 56.0 %, 77 % / 29 % |
+| German, 363 recordings | 52.1 % | 93.5 % | 85 % / 60 % | 49.0 %, 91.7 %, 83 % / 61 % |
+| German, 59 long | | 84.6 % | 76 % / 55 % | 74.6 %, 66 % / 62 % |
+| French, 289 recordings | 37.4 % | 87.1 % | 71 % / 33 % | 33.6 %, 89.0 %, 89 % / 20 % |
+| French, 48 long | | 82.4 % | 63 % / 32 % | 59.1 %, 74 % / 20 % |
+
+Pauses are weighted as for English, except in German, where the words
+say more about the commas than the pauses do: with the English weights
+fewer German utterances come out exactly right than from the words alone
+(46.3 % against 49.0 %), with its own (a third to a half of the English
+ones, fitted on half of these recordings, `pauses de.tsv,delong.tsv
+--model ... --other-language`) more do (52.1 %). In all three languages
+the long dictations gain most: a sentence end F1 of 56 to 75 % from the
+words alone becomes 82 to 89 %.
+
+Use: `gtscribe transcribe --locale es_ES --text-mode auto
+--punctuation-model models/punct-es.bin`; the relay with
+`--punctuate --punctuation-model es=models/punct-es.bin` (repeatable)
+punctuates a session that asks for that language and leaves other
+languages capitalized only; `Language::from_model` with
+`LivePunctuator::in_language` and `auto_format_in` in Rust,
+`gts_live_new_with_model` in C, `new LivePunctuation(model, locale)` in
+Java. Checked live through each: the CLI at speaking speed (a 98 second
+Spanish dictation of nine sentences: six of the eight sentence ends
+inside it, commas at the other two and one full stop in the middle of a
+sentence, where the old pause weights had written a single sentence with
+commas; a 64 second German one; French recordings), the relay
+(`POST /transcribe?locale=es_ES` and `de_DE`; French without a model
+comes back capitalized only), and the C and Java test programs with the
+Spanish model. Grammar fixes stay English only.
+
 ## Partial results
 
 Punctuating every partial result from scratch makes marks flicker: the
