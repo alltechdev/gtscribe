@@ -46,6 +46,15 @@ caller sees a single session and a single text. The same happens when a
 connection is lost in the middle of one: the text so far stays and a new
 session takes over from the audio not yet recognized.
 
+The service follows the loudest speech of a session and leaves out much
+of what is said far below it: a second person further from the
+microphone, or the same one across the room, loses one word in seven at
+20 dB down. `--steady-level` (CLI and relay; `Options::steady_level`;
+`steady_level = on` in a profile) raises such speech before it is sent
+and brings those words back; it is off by default because in a noisy
+place it would raise other people's talk too
+([docs/reliability.md](docs/reliability.md)).
+
 The browser client does the same one step out: if its connection to the
 relay is lost in the middle of a dictation (a phone changing networks),
 it goes on in a new relay session, keeps the text shown, sends the audio
