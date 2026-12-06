@@ -34,6 +34,12 @@ usage:
                      back, the final result is punctuated in full; pauses
                      in the audio help place commas and sentence ends, for
                      files at any speed and for live input)
+      --punctuation-model FILE
+                     with --text-mode auto: punctuate with this model instead
+                     of the built-in English one (models/punct-es.bin, -de,
+                     -fr for Spanish, German and French; use with --locale).
+                     Spanish questions get their opening mark; the English
+                     capital and grammar steps are left out
       --grammar      also fix certain grammar slips in the final result
                      (they was -> they were); needs a --text-mode
       --details      add the segments to the final record: where each is in
@@ -294,6 +300,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut leading = None;
     let mut details = false;
     let mut text_only = false;
+    let mut punctuation_model: Option<Vec<u8>> = None;
     let mut no_continue = false;
     let mut continue_after = None;
     let mut it = args.iter();
@@ -337,6 +344,11 @@ fn transcribe(args: &[String]) -> ExitCode {
                 Some(l) if !l.is_empty() => locale = Some(l.clone()),
                 _ => return usage_error("--locale needs a value such as en_GB"),
             },
+            "--punctuation-model" => match it.next().map(std::fs::read) {
+                Some(Ok(bytes)) => punctuation_model = Some(bytes),
+                Some(Err(e)) => return fail(&Error::Io(e)),
+                None => return usage_error("--punctuation-model needs a file"),
+            },
             "--profile" => match it.next().map(std::fs::read_to_string) {
                 Some(Ok(text)) => match wire::Profile::parse_list(&text) {
                     Ok(p) => profiles = p,
@@ -372,6 +384,23 @@ fn transcribe(args: &[String]) -> ExitCode {
         let cancel = cancel.clone();
         let _ = ctrlc::set_handler(move || cancel.cancel());
     }
+    // Punctuation in another language than English: a model for it, and
+    // none of the steps written for English.
+    let language = match &punctuation_model {
+        Some(bytes) => {
+            if grammar {
+                return usage_error(
+                    "--grammar is for English; leave it out with --punctuation-model",
+                );
+            }
+            let spoken = locale.as_deref().unwrap_or(&profiles[0].locale);
+            match gtscribe_auto::Language::from_model(bytes, spoken) {
+                Ok(language) => Some(std::sync::Arc::new(language)),
+                Err(e) => return usage_error(&format!("--punctuation-model: {e}")),
+            }
+        }
+        None => None,
+    };
     // --locale wins over the profile file, for every profile in it.
     if let Some(l) = locale {
         profiles.iter_mut().for_each(|p| p.locale = l.clone());
@@ -402,7 +431,11 @@ fn transcribe(args: &[String]) -> ExitCode {
     // Pauses in the audio, found as it is sent, help it place commas and
     // sentence ends (gtscribe_core::PauseDetector).
     let auto = mode == TextMode::Auto && !identifier;
-    let live = std::sync::Arc::new(std::sync::Mutex::new(gtscribe_auto::LivePunctuator::new()));
+    let punctuator = match language {
+        Some(language) => gtscribe_auto::LivePunctuator::new().in_language(language),
+        None => gtscribe_auto::LivePunctuator::new(),
+    };
+    let live = std::sync::Arc::new(std::sync::Mutex::new(punctuator));
     let pauses = auto;
     // Where each partial result reaches in the audio: pauses are matched to
     // words by that, so it works at any sending speed.

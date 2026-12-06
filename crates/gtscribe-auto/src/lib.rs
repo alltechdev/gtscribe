@@ -18,15 +18,106 @@ pub fn auto_format(raw: &str) -> String {
 /// application's own timing. A pause makes a sentence end or a comma after
 /// that word more likely.
 pub fn auto_format_timed(raw: &str, pauses: &[f32]) -> String {
+    auto_format_in(raw, pauses, Language::english())
+}
+
+/// What automatic formatting knows about a language: its punctuation
+/// model, and which of the steps written for English apply.
+pub struct Language {
+    model: gtscribe_punct::Model,
+    /// Capitals put right from English word lists, commas after English
+    /// interjections.
+    english: bool,
+    /// Questions open with an inverted mark (Spanish).
+    opening_marks: bool,
+}
+
+impl std::fmt::Debug for Language {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Language")
+            .field("english", &self.english)
+            .field("opening_marks", &self.opening_marks)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Language {
+    /// English, with the built-in model.
+    pub fn english() -> &'static Language {
+        static ENGLISH: OnceLock<Language> = OnceLock::new();
+        ENGLISH.get_or_init(|| Language {
+            model: gtscribe_punct::english(),
+            english: true,
+            opening_marks: false,
+        })
+    }
+
+    /// Another language, from a model file trained on its text (`nn`
+    /// example of gtscribe-punct; `models/` holds some). `locale` is the
+    /// recognition locale ("es_ES", "de-DE", "fr"): Spanish questions get
+    /// their opening mark. Sentence starts are capitalized; nothing else
+    /// about capitals is changed.
+    pub fn from_model(model: &[u8], locale: &str) -> Result<Language, &'static str> {
+        let mut model = gtscribe_punct::Model::from_bytes(model)?;
+        model.options.english_rules = false;
+        let language = locale.split(['_', '-']).next().unwrap_or("").to_lowercase();
+        Ok(Language {
+            model,
+            english: false,
+            opening_marks: language == "es",
+        })
+    }
+
+    /// Capitals and the marks that go with the sentence marks, for text
+    /// that has its sentence marks. `continues`: the text goes on in the
+    /// middle of a sentence begun before it.
+    fn finish(&self, punctuated: &str, continues: bool) -> String {
+        let formatted = gtscribe_text::format(punctuated, gtscribe_text::Format::default());
+        if self.english {
+            return fix_capitals(&interjection_commas(&formatted));
+        }
+        if self.opening_marks {
+            return opening_marks(&formatted, continues);
+        }
+        formatted
+    }
+}
+
+/// Put the inverted question mark in front of every sentence that ends
+/// with a question mark. `continues`: the first sentence began before this
+/// text, so its opening is not here to mark.
+fn opening_marks(text: &str, continues: bool) -> String {
+    let words: Vec<&str> = text.split(' ').collect();
+    let mut out: Vec<String> = Vec::with_capacity(words.len());
+    let mut start = 0;
+    let mut first = true;
+    for (i, word) in words.iter().enumerate() {
+        out.push((*word).to_owned());
+        let ends = word.ends_with(['.', '?', '!']);
+        if ends || i + 1 == words.len() {
+            if word.ends_with('?') && !(first && continues) && !words[start].starts_with('\u{bf}') {
+                out[start].insert(0, '\u{bf}');
+            }
+            start = i + 1;
+            first = false;
+        }
+    }
+    out.join(" ")
+}
+
+/// [`auto_format_timed`] in a language other than English.
+pub fn auto_format_in(raw: &str, pauses: &[f32], language: &Language) -> String {
+    format_part(raw, pauses, language, false)
+}
+
+/// `continues`: `raw` goes on in the middle of a sentence begun before it.
+fn format_part(raw: &str, pauses: &[f32], language: &Language, continues: bool) -> String {
     let plain = gtscribe_text::format(raw, gtscribe_text::Format::default());
     if left_alone(raw) {
         return plain;
     }
-    let punctuated = model().punctuate_timed(raw, Some(pauses));
-    let formatted = fix_capitals(&interjection_commas(&gtscribe_text::format(
-        &punctuated,
-        gtscribe_text::Format::default(),
-    )));
+    let punctuated = language.model.punctuate_timed(raw, Some(pauses));
+    let formatted = language.finish(&punctuated, continues);
     if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
         formatted
     } else {
@@ -253,11 +344,6 @@ pub fn auto_format_corrected(raw: &str) -> String {
     gtscribe_grammar::correct(&auto_format(raw)).0
 }
 
-fn model() -> &'static gtscribe_punct::Model {
-    static MODEL: OnceLock<gtscribe_punct::Model> = OnceLock::new();
-    MODEL.get_or_init(gtscribe_punct::english)
-}
-
 /// Words at the end of a partial result that get no punctuation yet: the
 /// model has seen nothing after them, so its guesses there flip as the
 /// speaker goes on.
@@ -298,6 +384,8 @@ pub struct LivePunctuator {
     frozen_raw: String,
     frozen_text: String,
     frozen_pauses: Vec<f32>,
+    /// `None`: English.
+    language: Option<std::sync::Arc<Language>>,
 }
 
 /// Words at the end that are always gone through again; a sentence end
@@ -331,7 +419,26 @@ impl LivePunctuator {
             frozen_raw: String::new(),
             frozen_text: String::new(),
             frozen_pauses: Vec::new(),
+            language: None,
         }
+    }
+
+    /// For speech in another language than English.
+    pub fn in_language(mut self, language: std::sync::Arc<Language>) -> Self {
+        self.language = Some(language);
+        self
+    }
+
+    fn language(&self) -> &Language {
+        match &self.language {
+            Some(language) => language,
+            None => Language::english(),
+        }
+    }
+
+    /// The settled beginning stops in the middle of a sentence.
+    fn mid_sentence(&self) -> bool {
+        !self.frozen_text.is_empty() && !self.frozen_text.ends_with(['.', '?', '!'])
     }
 
     /// The speaker paused for `seconds` and has gone on: the pause follows
@@ -501,7 +608,10 @@ impl LivePunctuator {
         if settled > self.marks.len() {
             let refs: Vec<&str> = words.iter().map(String::as_str).collect();
             // Only the marks not yet shown are worked out.
-            let predicted = model().predict_from(&refs, Some(&self.pauses), self.marks.len());
+            let predicted =
+                self.language()
+                    .model
+                    .predict_from(&refs, Some(&self.pauses), self.marks.len());
             self.marks
                 .extend_from_slice(&predicted[self.marks.len()..settled]);
         }
@@ -519,10 +629,7 @@ impl LivePunctuator {
                 _ => {}
             }
         }
-        let formatted = fix_capitals(&interjection_commas(&gtscribe_text::format(
-            &out,
-            gtscribe_text::Format::default(),
-        )));
+        let formatted = self.language().finish(&out, self.mid_sentence());
         if gtscribe_text::word_signature(&formatted) == gtscribe_text::word_signature(raw) {
             formatted
         } else {
@@ -587,7 +694,8 @@ impl LivePunctuator {
                     .take_while(|(a, b)| **a == b.to_lowercase())
                     .count();
                 let pauses: Vec<f32> = self.pauses[..same.min(self.pauses.len())].to_vec();
-                let text = self.continued(auto_format_timed(&open, &pauses), &open);
+                let text = format_part(&open, &pauses, self.language(), self.mid_sentence());
+                let text = self.continued(text, &open);
                 let all = self.after_frozen(&text);
                 self.words.clear();
                 self.marks.clear();
@@ -609,7 +717,7 @@ impl LivePunctuator {
         self.words.clear();
         self.marks.clear();
         self.pauses.clear();
-        auto_format_timed(raw, &pauses)
+        auto_format_in(raw, &pauses, self.language())
     }
 }
 
@@ -1005,6 +1113,63 @@ mod tests {
                 !packed.contains("") && !packed.contains("aaaaaa") && !packed.contains("zzzzzzzz")
             );
         }
+    }
+
+    #[test]
+    fn spanish_questions_get_their_opening_mark() {
+        assert_eq!(
+            super::opening_marks("Qué hora es? Creo que nos vamos. Vienes?", false),
+            "\u{bf}Qué hora es? Creo que nos vamos. \u{bf}Vienes?"
+        );
+        // A question that began before this text has its opening elsewhere;
+        // one already marked is not marked twice; an unfinished one waits.
+        assert_eq!(
+            super::opening_marks("hora es? \u{bf}Vienes? Y tú", true),
+            "hora es? \u{bf}Vienes? Y tú"
+        );
+    }
+
+    #[test]
+    fn another_language_uses_its_model_without_the_english_steps() {
+        // (The English model stands in for another language's here: what
+        // is tested is which steps run around it.)
+        let bytes = include_bytes!("../../gtscribe-punct/model/en.bin");
+        let spanish = std::sync::Arc::new(super::Language::from_model(bytes, "es_ES").unwrap());
+        let other = super::Language::from_model(bytes, "de-DE").unwrap();
+        let raw = "what time is it i think we should leave now";
+        assert_eq!(
+            super::auto_format_in(raw, &[], &spanish),
+            "\u{bf}What time is it? I think we should leave now."
+        );
+        assert_eq!(
+            super::auto_format_in(raw, &[], &other),
+            "What time is it? I think we should leave now."
+        );
+        // No English word lists: a capital the recognizer wrote stays.
+        assert_eq!(
+            super::auto_format_in("a cold Lucid indifference", &[], &other),
+            "A cold Lucid indifference."
+        );
+        assert_eq!(
+            auto_format("a cold Lucid indifference"),
+            "A cold lucid indifference."
+        );
+        assert!(super::Language::from_model(b"nothing", "fr").is_err());
+        // Live: the same, and the opening mark comes with the closing one.
+        let mut live = LivePunctuator::new().in_language(spanish);
+        let words: Vec<&str> = raw.split(' ').collect();
+        let mut shown = String::new();
+        for n in 1..=words.len() {
+            shown = live.partial(&words[..n].join(" "));
+        }
+        assert!(
+            shown.starts_with("\u{bf}What time is it? I think"),
+            "{shown}"
+        );
+        assert_eq!(
+            live.finish(raw),
+            "\u{bf}What time is it? I think we should leave now."
+        );
     }
 
     #[test]

@@ -233,6 +233,10 @@ pub struct Options {
     /// How a pause in speech after a word (see [`Model::predict_timed`])
     /// changes the decision there.
     pub pause: PauseWeights,
+    /// Apply the rules written for English after the model (commas in
+    /// lists, questions inside statements, no comma after words that go
+    /// on). Turn off for a model of another language.
+    pub english_rules: bool,
 }
 
 impl Default for Options {
@@ -241,6 +245,7 @@ impl Default for Options {
             beam: 4,
             end_bias: 0.0,
             pause: PauseWeights::default(),
+            english_rules: true,
         }
     }
 }
@@ -503,9 +508,11 @@ impl Model {
         }
         if let Some(model) = &self.recurrent {
             let mut marks = model.predict(words, pauses, &self.options, from.min(n));
-            list_commas(words, &mut marks);
-            embedded_questions(words, &mut marks, pauses);
-            phrases::no_comma_after_a_word_that_goes_on(words, &mut marks);
+            if self.options.english_rules {
+                list_commas(words, &mut marks);
+                embedded_questions(words, &mut marks, pauses);
+                phrases::no_comma_after_a_word_that_goes_on(words, &mut marks);
+            }
             return marks;
         }
         let beam = self.options.beam.clamp(1, MAX_BEAM);

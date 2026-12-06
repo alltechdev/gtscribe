@@ -1,4 +1,5 @@
-//! Clean raw English text into training lines for the punctuation model.
+//! Clean raw text into training lines for the punctuation model (written
+//! for English; Spanish, French and German text passes through it too).
 //!
 //!   cargo run --release -p gtscribe-punct --example prepare -- [--quotes] [--strict] < raw.txt > lines.txt
 //!
@@ -96,7 +97,17 @@ fn main() {
             .replace(['\u{201c}', '\u{201d}', '\u{201e}'], "\"")
             .replace(['\u{2018}', '\u{2019}'], "'")
             .replace('_', "")
-            .replace('\t', " ");
+            .replace('\t', " ")
+            // Other languages: Spanish opening marks say nothing that the
+            // closing one does not; French sets a space before ? ! ; : and
+            // quotes with guillemets.
+            .replace(['\u{bf}', '\u{a1}'], "")
+            .replace(['\u{a0}', '\u{202f}'], " ")
+            .replace(['\u{ab}', '\u{bb}'], "\"")
+            .replace(" ?", "?")
+            .replace(" !", "!")
+            .replace(" ;", ";")
+            .replace(" :", ":");
         for t in TITLES {
             p = p.replace(&format!(" {t} "), &format!(" {} ", &t[..t.len() - 1]));
             if p.starts_with(&format!("{t} ")) {
