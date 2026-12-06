@@ -1,5 +1,6 @@
 //! Clean raw text into training lines for the punctuation model (written
-//! for English; Spanish, French and German text passes through it too).
+//! for English; text in other languages passes through it too, with the
+//! marks of Hindi and Arabic turned into the plain ones).
 //!
 //!   cargo run --release -p gtscribe-punct --example prepare -- [--quotes] [--strict] < raw.txt > lines.txt
 //!
@@ -24,12 +25,17 @@ const TITLES: [&str; 12] = [
 
 fn ok_chars(s: &str) -> bool {
     s.chars().all(|c| {
-        c.is_alphanumeric()
+        gtscribe_punct::is_word_char(c)
             || matches!(
                 c,
                 ' ' | '.' | ',' | '?' | '!' | '\'' | '"' | '-' | ';' | ':' | '$' | '%' | '&'
             )
     })
+}
+
+/// A letter of the Indic scripts or of Arabic.
+fn without_capitals(c: char) -> bool {
+    c.is_alphabetic() && matches!(c, '\u{600}'..='\u{6ff}' | '\u{900}'..='\u{dff}')
 }
 
 /// Sentence ends inside a paragraph: after . ? ! (and closing quotes), when
@@ -45,7 +51,9 @@ fn split_sentences(p: &str) -> Vec<String> {
         let next_starts = words
             .get(k + 1)
             .and_then(|n| n.trim_start_matches(['"', '\'']).chars().next())
-            .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit());
+            // (Hindi and Arabic have no capitals: any of their letters
+            // starts a sentence.)
+            .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit() || without_capitals(c));
         if ends && next_starts {
             out.push(cur.join(" "));
             cur.clear();
@@ -103,11 +111,28 @@ fn main() {
             // quotes with guillemets.
             .replace(['\u{bf}', '\u{a1}'], "")
             .replace(['\u{a0}', '\u{202f}'], " ")
+            // Hindi ends a sentence with the danda, Arabic has its own
+            // comma, semicolon and question mark, and joiners that cannot
+            // be seen say nothing; the training lines carry the plain marks.
+            .replace(['\u{964}', '\u{965}', '\u{6d4}'], ".")
+            .replace('\u{60c}', ",")
+            .replace('\u{61b}', ";")
+            .replace('\u{61f}', "?")
+            .replace(
+                ['\u{200c}', '\u{200d}', '\u{200e}', '\u{200f}', '\u{640}'],
+                "",
+            )
+            // (nor do the vowel marks of Arabic, which the recognizer
+            // hardly ever writes)
+            .replace(|c| matches!(c, '\u{64b}'..='\u{65f}' | '\u{670}'), "")
             .replace(['\u{ab}', '\u{bb}'], "\"")
             .replace(" ?", "?")
             .replace(" !", "!")
             .replace(" ;", ";")
             .replace(" :", ":");
+        if p.chars().any(without_capitals) {
+            p = p.replace(" ,", ",").replace(" .", ".");
+        }
         for t in TITLES {
             p = p.replace(&format!(" {t} "), &format!(" {} ", &t[..t.len() - 1]));
             if p.starts_with(&format!("{t} ")) {

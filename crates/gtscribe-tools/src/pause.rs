@@ -186,11 +186,19 @@ pub fn prepare(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Letters, digits, and the vowel signs and combining marks that Indic
+/// words are written with (as in the punctuation crate; the vowel marks
+/// of Arabic are dropped, since the recognizer writes hardly any).
+fn word_char(c: char) -> bool {
+    c.is_alphanumeric()
+        || (matches!(c, '\u{900}'..='\u{dff}') && !matches!(c, '\u{964}' | '\u{965}' | '\u{970}'))
+}
+
 /// A token as a bare lower-case word; empty when it has no letters or digits.
 pub fn norm(token: &str) -> String {
     let kept: String = token
         .chars()
-        .filter(|c| c.is_alphanumeric() || matches!(c, '\'' | '-' | '’'))
+        .filter(|c| word_char(*c) || matches!(c, '\'' | '-' | '’'))
         .collect();
     kept.trim_matches(['\'', '-', '’'])
         .to_lowercase()
@@ -204,8 +212,10 @@ pub fn labelled(text: &str) -> (Vec<String>, Vec<char>) {
         let trailing = token.trim_end_matches(['"', '\'', ')', ']', '”', '’']);
         let mark = match trailing.chars().next_back() {
             Some('.' | '!' | ';' | ':') => '.',
-            Some('?') => '?',
-            Some(',') => ',',
+            // The danda, the Arabic semicolon and the Urdu full stop.
+            Some('\u{964}' | '\u{965}' | '\u{61b}' | '\u{6d4}') => '.',
+            Some('?' | '\u{61f}') => '?',
+            Some(',' | '\u{60c}') => ',',
             _ => '_',
         };
         let word = norm(token);

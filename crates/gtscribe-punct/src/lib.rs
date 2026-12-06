@@ -763,6 +763,17 @@ fn codebook_levels(sorted_mags: &[f32], clip: f32) -> [f32; 16] {
     out
 }
 
+/// A character that belongs to a word: letters and digits, and the vowel
+/// signs and other combining marks of the Indic scripts, which are not
+/// letters by themselves but are part of the word they are written in
+/// (the danda, a sentence mark, is not). The vowel marks of Arabic are
+/// left out: the recognizer writes hardly any, so words are compared
+/// without them.
+pub fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric()
+        || (matches!(c, '\u{900}'..='\u{dff}') && !matches!(c, '\u{964}' | '\u{965}' | '\u{970}'))
+}
+
 /// Split punctuated text into lower-case words and the mark after each.
 /// Used to build training and evaluation data from ordinary sentences.
 pub fn labelled_words(text: &str) -> (Vec<String>, Vec<Mark>) {
@@ -771,14 +782,17 @@ pub fn labelled_words(text: &str) -> (Vec<String>, Vec<Mark>) {
         let trailing = token.trim_end_matches(['"', '\'', ')', ']', '\u{201d}', '\u{2019}']);
         let mark = match trailing.chars().last() {
             Some('.') | Some('!') | Some(';') | Some(':') => Mark::Period,
-            Some('?') => Mark::Question,
-            Some(',') => Mark::Comma,
+            // The danda of Hindi and its neighbours, the Arabic semicolon
+            // and the Urdu full stop.
+            Some('\u{964}' | '\u{965}' | '\u{61b}' | '\u{6d4}') => Mark::Period,
+            Some('?' | '\u{61f}') => Mark::Question,
+            Some(',' | '\u{60c}') => Mark::Comma,
             _ => Mark::None,
         };
         let word: String = token
-            .trim_matches(|c: char| !c.is_alphanumeric())
+            .trim_matches(|c: char| !is_word_char(c))
             .chars()
-            .filter(|c| c.is_alphanumeric() || matches!(c, '\'' | '\u{2019}' | '-'))
+            .filter(|c| is_word_char(*c) || matches!(c, '\'' | '\u{2019}' | '-'))
             .collect::<String>()
             .to_lowercase()
             .replace('\u{2019}', "'");

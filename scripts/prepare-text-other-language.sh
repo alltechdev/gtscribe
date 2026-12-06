@@ -12,6 +12,8 @@
 #   scripts/prepare-text-other-language.sh pt por sentence-collector.txt work corpus-ml 4
 #   scripts/prepare-text-other-language.sh nl nld sentence-collector.txt work corpus-ml 4
 #   scripts/prepare-text-other-language.sh uk ukr sentence-collector.txt work corpus-ml 2
+#   scripts/prepare-text-other-language.sh hi hin sentence-collector.txt work corpus-ml 2
+#   scripts/prepare-text-other-language.sh ar ara sentence-collector.txt work corpus-ml 4
 #
 # The Common Voice file is one of those under server/data/<language>/ in
 # its repository; C4 has its held-out web text of a language in 16 files
@@ -42,7 +44,13 @@ for k in 0 1 2; do
   [ "$k" -lt "${6:-16}" ] || break
   dl "https://huggingface.co/datasets/allenai/c4/resolve/main/multilingual/c4-$lang-validation.tfrecord-0000$k-of-$shards.json.gz" "c4-$lang-$k.json.gz"
 done
-zcat "$work"/c4-"$lang"-[012].json.gz | jq -r '.text' | "$prepare" > "$out/$lang-c4.all.txt"
+# (The Hindi and Arabic web text has pages in other scripts among it.)
+case $lang in
+  hi) own() { LC_ALL=C.UTF-8 grep -aP '\p{Devanagari}' | LC_ALL=C.UTF-8 grep -avP '[\p{Hangul}\p{Han}\p{Cyrillic}\p{Arabic}]'; } ;;
+  ar) own() { LC_ALL=C.UTF-8 grep -aP '\p{Arabic}' | LC_ALL=C.UTF-8 grep -avP '[\p{Hangul}\p{Han}\p{Cyrillic}\p{Devanagari}]'; } ;;
+  *) own() { cat; } ;;
+esac
+zcat "$work"/c4-"$lang"-[012].json.gz | jq -r '.text' | own | "$prepare" > "$out/$lang-c4.all.txt"
 
 for source in tatoeba wiki c4; do
   f=$out/$lang-$source

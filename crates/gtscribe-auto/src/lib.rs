@@ -35,6 +35,8 @@ pub struct Language {
     space_before_marks: bool,
     /// The capital of "i" is "İ" (Turkish, Azerbaijani).
     dotted_capital: bool,
+    /// The sentence marks the script writes.
+    marks: Marks,
     /// Words the language all but never capitalizes inside a sentence,
     /// if the model file brought them: the recognizer's stray capitals
     /// on them are undone.
@@ -102,6 +104,7 @@ impl std::fmt::Debug for Language {
             .field("english", &self.english)
             .field("opening_marks", &self.opening_marks)
             .field("space_before_marks", &self.space_before_marks)
+            .field("marks", &self.marks)
             .finish_non_exhaustive()
     }
 }
@@ -116,6 +119,7 @@ impl Language {
             opening_marks: false,
             space_before_marks: false,
             dotted_capital: false,
+            marks: Marks::Plain,
             lower: None,
         })
     }
@@ -189,14 +193,22 @@ impl Language {
             opening_marks: language == "es",
             space_before_marks: language == "fr" && region != "CA",
             dotted_capital: language == "tr" || language == "az",
+            marks: match language.as_str() {
+                "hi" | "mr" | "ne" => Marks::Danda,
+                "ar" | "fa" | "ur" => Marks::Arabic,
+                _ => Marks::Plain,
+            },
             lower,
         })
     }
 
     /// The last step before text is handed out: spacing that belongs to
-    /// the language's marks. Not done earlier because the live punctuator
+    /// the language's marks, and the marks of its own that a script has. Not done earlier because the live punctuator
     /// lines up words by the spaces between them.
     fn spaced(&self, text: String) -> String {
+        if self.marks != Marks::Plain {
+            return self.marks.written(&text);
+        }
         if !self.space_before_marks || !text.contains('?') {
             return text;
         }
@@ -266,6 +278,43 @@ impl Language {
             return opening_marks(&formatted, continues);
         }
         formatted
+    }
+}
+
+/// The marks a script writes where the model, and everything up to the
+/// last step, has `.` `,` and `?`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Marks {
+    /// `.` `,` `?` as they are.
+    Plain,
+    /// Hindi, Marathi, Nepali: the danda ends a sentence.
+    Danda,
+    /// Arabic, Persian, Urdu: their own comma and question mark (and in
+    /// Urdu its own full stop, which this does not write).
+    Arabic,
+}
+
+impl Marks {
+    /// `text` with this script's marks: only marks that close a word, so
+    /// that a decimal point, a time or a web address stays as it is.
+    fn written(self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len() + 8);
+        let mut before = ' ';
+        let mut rest = text.chars().peekable();
+        while let Some(c) = rest.next() {
+            let closes = !before.is_whitespace()
+                && rest
+                    .peek()
+                    .is_none_or(|next| next.is_whitespace() || matches!(next, '"' | ')'));
+            out.push(match (self, c, closes) {
+                (Marks::Danda, '.', true) => '\u{964}',
+                (Marks::Arabic, ',', true) => '\u{60c}',
+                (Marks::Arabic, '?', true) => '\u{61f}',
+                _ => c,
+            });
+            before = c;
+        }
+        out
     }
 }
 
@@ -1386,6 +1435,52 @@ mod tests {
         let other = super::Language::from_model(bytes, "pl_PL").unwrap();
         assert_eq!(other.sentences("i tak. i nie"), "I tak. I nie");
         assert!(super::auto_format_in("istanbul is far", &[], &turkish).starts_with("İstanbul"));
+    }
+
+    #[test]
+    fn hindi_and_arabic_get_the_marks_of_their_script() {
+        // (The English model stands in for a Hindi and an Arabic one.)
+        let bytes = include_bytes!("../../gtscribe-punct/model/en.bin");
+        let raw = "what time is it i think we should leave now";
+        let hindi = std::sync::Arc::new(super::Language::from_model(bytes, "hi_IN").unwrap());
+        assert_eq!(
+            super::auto_format_in(raw, &[], &hindi),
+            "What time is it? I think we should leave now\u{964}"
+        );
+        let arabic = super::Language::from_model(bytes, "ar-EG").unwrap();
+        assert_eq!(
+            super::auto_format_in(raw, &[], &arabic),
+            "What time is it\u{61f} I think we should leave now."
+        );
+        // Only marks that close a word: numbers and addresses stay.
+        assert_eq!(
+            super::Marks::Danda.written("It costs 3.5 at example.com. Yes."),
+            "It costs 3.5 at example.com\u{964} Yes\u{964}"
+        );
+        assert_eq!(
+            super::Marks::Arabic.written("1,5 or 2, see a.com/p?x=1, ok? (No?)"),
+            "1,5 or 2\u{60c} see a.com/p?x=1\u{60c} ok\u{61f} (No\u{61f})"
+        );
+        assert_eq!(super::Marks::Plain.written("a, b? c."), "a, b? c.");
+        // Live: the marks come as the script writes them, the words stay
+        // lined up over a long dictation.
+        let mut live = LivePunctuator::new().in_language(hindi);
+        let mut said = String::new();
+        let mut shown = String::new();
+        for _ in 0..30 {
+            for word in raw.split(' ') {
+                if !said.is_empty() {
+                    said.push(' ');
+                }
+                said.push_str(word);
+                shown = live.partial(&said);
+                assert!(!shown.contains('.'), "{shown}");
+            }
+        }
+        assert!(shown.matches('\u{964}').count() >= 25, "{shown}");
+        let done = live.finish(&said);
+        assert!(done.ends_with('\u{964}') && !done.contains('.'), "{done}");
+        assert_eq!(word_signature(&done), word_signature(&said));
     }
 
     #[test]
