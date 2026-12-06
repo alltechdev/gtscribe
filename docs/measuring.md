@@ -125,6 +125,32 @@ references, `bench --paced --partials` records them, `gtscribe-tools
 pause-clips` joins the two and `cargo run --release -p gtscribe-punct
 --example pauses` fits and scores (the `pauses` workflow does all four).
 
+Spontaneous speech (since 6 December). Read speech alone cannot settle
+how pauses should count, since readers rarely stop in the middle of a
+sentence and people talking do. Two sets of real speech with punctuated
+transcripts, both from Hugging Face:
+
+- Earnings-22 (`distil-whisper/earnings22`, CC BY-SA 4.0): earnings calls
+  from companies in many countries, prepared remarks and questions. The
+  `full` files hold each call's audio, the `chunked` files its segments
+  with start and end times and punctuated text (four of the 38 chunked
+  files cover 16 calls). Stretches of consecutive segments, with gaps of
+  at most 1.5 s between them and 20 to 60 s long, are cut from the call's
+  own audio, so the pauses are the speaker's: 836 stretches, 11.2 hours
+  (680 from speakers the set calls "Other", 86 British, 70 North
+  American). Markup in angle and square brackets is taken out of the
+  references; fillers ("uh") stay, and count as deletions where the
+  recognizer leaves them out.
+- VoxPopuli English test (`facebook/voxpopuli`, CC0): European Parliament
+  speeches, one segment each (cut at pauses, without the audio around
+  it, so not joined into longer recordings): 1,646 segments of eight
+  words or more, 4.6 hours, 245 of them holding a sentence end inside.
+
+Both are read with a Parquet reader and `ffmpeg` (MP3 and WAV in the
+files) into the usual manifest (`id`, `pcm/id.pcm`, reference, the
+speaker's dialect or accent), then go through `bench --paced
+--partials`, `pause-levels` and `pause-clips` as above.
+
 ## Is the service still the same?
 
 ```bash
