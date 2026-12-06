@@ -338,7 +338,17 @@ at the price of 42 microseconds per word instead of 2.3. The finished run
 
 (Live clips: the recurrent models with the pause weights that are the
 default now, the linear model with weights fitted for it. No model takes
-a mark back in partial results.) The finished model also writes the JFK
+a mark back in partial results. The two rows on partial results are from
+every twentieth transcript.)
+
+On all 2,620 transcripts the picture for long dictation is less good
+than that sample says: with the finished model the final text contradicts
+11.1 % of the marks shown for single utterances (linear model 13.2 %) but
+18.3 % for four in a row (14.8 %), while more of the final marks are on
+screen before the end (74.7 % against 66.3 %, 80.3 % against 73.4 %). A
+mark in a partial result is decided with four words after it; the final
+text is read as a whole, and this model makes more of the whole than the
+linear one did. The finished model also writes the JFK
 sentence right from the text alone ("...can do for you. Ask what you can
 do for your country."). Every offline test of the workspace passes with
 it (`scripts/ci-local.sh`, all checks), and so do the relay's nine live
