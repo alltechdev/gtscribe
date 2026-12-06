@@ -98,7 +98,7 @@ using (var s = new Gtscribe.Session(text => Show(text))) {
 
 **Web** — browsers cannot call the endpoint directly, so run the relay and
 use `gtscribe.js` (served by it); a Discourse component is in
-`discourse-gtscribe/`
+`discourse-gtscribe/` (install it from git with branch `discourse-component`)
 
 ```bash
 gtscribe-server --listen 127.0.0.1:8787 --allow-origin https://your.site

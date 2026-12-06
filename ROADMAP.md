@@ -1282,6 +1282,12 @@ so the web path is a relay built from the same core.
       text and posted text "Quoting Kennedy: And so my fellow Americans.
       Ask not what your country can do for you. Ask what you can do for
       your country."
+- [x] Installing the component from git: Discourse reads `about.json` from
+      the repository root only, so installing `main` failed on a real forum
+      ("about.json does not exist"). The `discourse-component` branch holds
+      the folder at its root, kept equal to it by the `discourse-branch`
+      workflow; installed from GitHub into the test forum with that branch:
+      no errors
 
 ## 9. CI
 

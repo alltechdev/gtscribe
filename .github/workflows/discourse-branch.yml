@@ -1,0 +1,27 @@
+# Keeps the `discourse-component` branch equal to the discourse-gtscribe/
+# folder, with the component at the branch's root: Discourse installs a
+# theme component from a git repository only when about.json is at the root.
+name: discourse-branch
+on:
+  push:
+    branches: [main]
+    paths:
+      - discourse-gtscribe/**
+      - .github/workflows/discourse-branch.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Split the folder into the branch and push it
+        run: |
+          git subtree split --prefix discourse-gtscribe -b discourse-component
+          git ls-tree --name-only discourse-component | grep -qx about.json
+          git push --force origin discourse-component
