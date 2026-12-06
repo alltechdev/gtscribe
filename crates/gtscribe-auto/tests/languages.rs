@@ -193,6 +193,16 @@ fn ukrainian() {
 }
 
 #[test]
+fn vietnamese() {
+    both_ways(
+        "punct-vi.bin",
+        "vi_VN",
+        "bạn có thể giúp tôi không cảm ơn bạn tôi sẽ quay lại vào sáng mai",
+        "Bạn có thể giúp tôi không? Cảm ơn bạn. Tôi sẽ quay lại vào sáng mai.",
+    );
+}
+
+#[test]
 fn stray_capitals_are_undone_with_the_words_of_the_language() {
     // The recognizer writes capitals inside Polish sentences now and
     // then; the file brings the words that are all but never capitalized.

@@ -149,7 +149,7 @@ impl Language {
         let language = parts.next().unwrap_or("").to_lowercase();
         let region = parts.next().unwrap_or("").to_uppercase();
         model.options.dotted_capital = language == "tr" || language == "az";
-        if matches!(language.as_str(), "de" | "ru" | "uk" | "tr") {
+        if matches!(language.as_str(), "de" | "ru" | "uk" | "tr" | "vi") {
             // German commas follow the grammar, and the model finds most
             // of them in the words; pauses count for less than in English
             // (fitted on 363 German recordings and 59 long ones recognized

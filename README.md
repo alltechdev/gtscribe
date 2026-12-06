@@ -176,9 +176,9 @@ has `confidence`. C, Java and .NET return the same as one JSON object:
 
 Punctuation is built in for English and comes as a model file for
 Spanish, German, French, Italian, Portuguese, Dutch, Polish, Russian,
-Indonesian, Turkish and Ukrainian (`models/punct-es.bin`, `-de`, `-fr`,
-`-it`, `-pt`, `-nl`, `-pl`, `-ru`, `-id`, `-tr`, `-uk`, 0.6 to 1.3 MB
-each;
+Indonesian, Turkish, Ukrainian and Vietnamese (`models/punct-es.bin`,
+`-de`, `-fr`, `-it`, `-pt`, `-nl`, `-pl`, `-ru`, `-id`, `-tr`, `-uk`,
+`-vi`, 0.6 to 1.3 MB each;
 see below); grammar fixes are English only. Format mode 2
 (punctuation) or 3 (and grammar) in C and Java, `--text-mode auto
 [--grammar]` in the CLI, `--punctuate [--grammar]` on the relay. Partial results get punctuation that
@@ -205,7 +205,7 @@ space before the "?". On every FLEURS dev recording of each language
 recognized live, sentence end F1 is 90.6 % (Spanish), 93.5 % (German),
 87.1 % (French), 85.7 % (Italian), 91.8 % (Portuguese), 86.5 % (Dutch),
 91.1 % (Polish), 88.7 % (Russian), 82.6 % (Indonesian), 88.9 %
-(Turkish) and 91.7 % (Ukrainian), and 73 to
+(Turkish), 91.7 % (Ukrainian) and 84.1 % (Vietnamese), and 72 to
 89 % in long dictations of six recordings in a row. The files also undo
 the capitals the recognizer puts inside sentences ("po czym Rzucając"):
 half of them in the languages where it does so most; a model for a further language is its text and half an hour of
@@ -224,7 +224,7 @@ training (`scripts/prepare-text-other-language.sh`).
 | Punctuation added to speech recognized live (2,017 LibriSpeech utterances with punctuated references, pauses used) | sentence end F1 88.5 %, 59 % of commas written are right and 42 % of the reference's are found, 31.4 % of utterances exactly as the reference |
 | The same in long dictation (299 recordings of six utterances in a row, 118 words on average) | sentence end F1 63.8 % (56.2 % from the words alone), 44 % of commas written are right and 48 % found (51 % and 24 %) |
 | Stray capitals inside sentences on the same clips | 2.8 % of words as recognized, 1.4 % after the formatter |
-| Punctuation in eleven more languages (every FLEURS dev recording of each, recognized live) | sentence end F1 82.6 to 93.5 % on single recordings, 73 to 89 % in long dictations; exactly right 34 to 52 % of recordings |
+| Punctuation in twelve more languages (every FLEURS dev recording of each, recognized live) | sentence end F1 82.6 to 93.5 % on single recordings, 72 to 89 % in long dictations; exactly right 34 to 52 % of recordings |
 | Stray capitals in those languages | halved in Italian, Portuguese, Dutch, Polish, Russian, Indonesian and Turkish (1.3 to 3.6 % of words as recognized) |
 | A speaker 20 dB quieter than before in the same session | 85 % of the words kept; 98 % with `--steady-level` |
 | First partial result after starting | 0.4 s median |

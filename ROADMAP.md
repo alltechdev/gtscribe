@@ -440,6 +440,11 @@ reference transcripts, with every transcript retained as evidence.
       (325 recordings, 53 long): exactly right 40.9 %, sentence end F1
       91.7 %, long 77.4 %; the German pause weights; stray capitals
       73 → 39
+- [x] Vietnamese (`-vi`; held-out exactly right 14.4 %, the weakest).
+      FLEURS dev live (360 recordings, 57 long): exactly right 35.3 %,
+      sentence end F1 84.1 % (90.2 % from the words alone: pauses cost
+      here), long 71.5 % (33.2 %); the German pause weights; stray
+      capitals 139 → 82
 - [x] Tried and not adopted: a model that takes the pause after each word
       as an input (format `GTSPUNR3`, `nn --pauses [--hesitation K]`,
       pauses drawn from the lengths measured in long dictation). Long

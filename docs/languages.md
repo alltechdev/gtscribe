@@ -148,14 +148,15 @@ top of the first table about as well as English.
   for English.
 - Automatic punctuation is built in for English and comes as a model
   file for Spanish, German, French, Italian, Portuguese, Dutch, Polish,
-  Russian, Indonesian, Turkish and Ukrainian (`models/punct-es.bin`,
-  `-de`, `-fr`, `-it`, `-pt`, `-nl`, `-pl`, `-ru`, `-id`, `-tr`, `-uk`): `--punctuation-model` in the CLI and
+  Russian, Indonesian, Turkish, Ukrainian and Vietnamese
+  (`models/punct-es.bin`, `-de`, `-fr`, `-it`, `-pt`, `-nl`, `-pl`, `-ru`,
+  `-id`, `-tr`, `-uk`, `-vi`): `--punctuation-model` in the CLI and
   on the relay, `Language::from_model` in Rust, `gts_live_new_with_model`
   in C, `new LivePunctuation(model, locale)` in Java. Spanish questions
   get their opening mark, French ones outside Canada the no-break space
   before the question mark; the recognizer's own capitals stay (German
   nouns arrive capitalized). Measured on every FLEURS dev recording of
-  the eleven languages recognized live: [text-quality.md](text-quality.md),
+  the twelve languages recognized live: [text-quality.md](text-quality.md),
   "Other languages".
 - A further language is its text and a training run of half an hour:
   `scripts/prepare-text-other-language.sh` fetches Tatoeba sentences, the
