@@ -11,6 +11,7 @@
 #   scripts/prepare-text-other-language.sh it ita wiki.it.txt work corpus-ml 8
 #   scripts/prepare-text-other-language.sh pt por sentence-collector.txt work corpus-ml 4
 #   scripts/prepare-text-other-language.sh nl nld sentence-collector.txt work corpus-ml 4
+#   scripts/prepare-text-other-language.sh uk ukr sentence-collector.txt work corpus-ml 2
 #
 # The Common Voice file is one of those under server/data/<language>/ in
 # its repository; C4 has its held-out web text of a language in 16 files
@@ -38,6 +39,7 @@ bzcat "$work/$tatoeba.tsv.bz2" | cut -f3 | "$prepare" > "$out/$lang-tatoeba.all.
 dl "https://raw.githubusercontent.com/common-voice/common-voice/main/server/data/$lang/$cv" "cv-$lang.txt"
 "$prepare" < "$work/cv-$lang.txt" > "$out/$lang-wiki.all.txt"
 for k in 0 1 2; do
+  [ "$k" -lt "${6:-16}" ] || break
   dl "https://huggingface.co/datasets/allenai/c4/resolve/main/multilingual/c4-$lang-validation.tfrecord-0000$k-of-$shards.json.gz" "c4-$lang-$k.json.gz"
 done
 zcat "$work"/c4-"$lang"-[012].json.gz | jq -r '.text' | "$prepare" > "$out/$lang-c4.all.txt"
