@@ -1196,9 +1196,13 @@ fn admitted(c: &mut Client) -> bool {
 /// A fake upstream for any number of sessions: each gets one partial and
 /// is then held open.
 fn holding_upstream() -> gtscribe_core::Options {
+    holding_upstream_saying("hello")
+}
+
+fn holding_upstream_saying(text: &str) -> gtscribe_core::Options {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let event = partial_event("hello");
+    let event = partial_event(text);
     std::thread::spawn(move || {
         for sock in listener.incoming().flatten() {
             let event = event.clone();
@@ -1346,4 +1350,28 @@ fn each_session_may_choose_its_own_text_settings() {
         answer.starts_with("HTTP/1.1 400") && answer.contains("format must be 1 or 0"),
         "{answer}"
     );
+}
+
+#[test]
+fn a_question_gets_its_mark_once_the_speaker_stops() {
+    let port = start(Config {
+        upstream: holding_upstream_saying("what time is it"),
+        punctuate: true,
+        ..Config::default()
+    });
+    let mut c = upgrade_at(port, "", None).unwrap();
+    let first = first_record(&mut c, Duration::from_secs(5)).unwrap();
+    assert!(first.contains("\"text\":\"What time is it\""), "{first}");
+    // Two seconds of speech, then quiet: no finish is sent.
+    let speech = &pcm()[..64_000];
+    for chunk in speech
+        .chunks(3200)
+        .chain(std::iter::repeat_n(&[0u8; 3200][..], 15))
+    {
+        ws::write_frame(&mut c, 0x2, chunk, true).unwrap();
+    }
+    let rest = first_record(&mut c, Duration::from_secs(5)).unwrap_or_default();
+    assert!(rest.contains("\"text\":\"What time is it?\""), "{rest}");
+    assert!(rest.contains("\"raw_text\":\"what time is it\""), "{rest}");
+    ws::write_text(&mut c, "cancel", true).unwrap();
 }

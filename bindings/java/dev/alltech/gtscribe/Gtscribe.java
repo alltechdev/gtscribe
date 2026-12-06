@@ -138,7 +138,7 @@ public final class Gtscribe {
     /**
      * Punctuation for partial results that settles instead of flickering
      * (English): give it every partial, then the final text. A mark is shown
-     * once four words follow it and is not taken back while the recognizer
+     * once two words follow it and is not taken back while the recognizer
      * keeps the words around it. Words are never changed. One per session;
      * safe to call from the listener thread.
      */

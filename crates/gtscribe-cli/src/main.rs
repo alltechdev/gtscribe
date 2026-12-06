@@ -30,7 +30,7 @@ usage:
       --text-mode M  raw (default), sentences (capitalize), commands (also
                      turn spoken words like comma or new line into symbols),
                      or auto (add punctuation automatically; partials show
-                     marks once four words follow them and never take them
+                     marks once two words follow them and never take them
                      back, the final result is punctuated in full; pauses
                      in the audio help place commas and sentence ends, for
                      files at any speed and for live input)

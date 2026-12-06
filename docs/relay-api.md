@@ -79,7 +79,10 @@ cancels the session.
 ```
 
 Each partial replaces the one before (it is the whole text so far, not an
-addition).
+addition). With punctuation on, marks appear two words behind the speaker,
+and when the speaker stops for 0.8 s the relay sends the text once more with
+its last sentence ended (a question mark included), without waiting for the
+final result.
 
 | Field | Meaning |
 |---|---|

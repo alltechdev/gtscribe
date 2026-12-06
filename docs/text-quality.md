@@ -1238,8 +1238,8 @@ Spanish model. Grammar fixes stay English only.
 Punctuating every partial result from scratch makes marks flicker: the
 model has seen nothing after the newest words, so it ends each partial with
 a period and then takes it back when the speaker goes on.
-`gtscribe_auto::LivePunctuator` shows a mark only once four words follow it
-(`LIVE_HOLD_WORDS`) and keeps it while the recognizer keeps the words around
+`gtscribe_auto::LivePunctuator` shows a mark only once two words follow it
+(`LIVE_HOLD_WORDS`; four until 6 December, see below) and keeps it while the recognizer keeps the words around
 it. The final result is punctuated as before. It is used by the relay with
 `--punctuate`, by the CLI's partial lines with `--text-mode auto` and by the
 Android sample app, and is available as `gts_live_*` in C,
@@ -1266,6 +1266,32 @@ three, five or six words was also measured with the previous model
 (`-- 2 3 4 5 6`): fewer words
 gave more such disagreements (13 % with two), more words gave more
 retractions on long dictation and no better marks.
+
+**The end of a sentence at once.** The newest words of a partial result
+get no mark, so a question used to wait for its "?" until the speaker went
+on or stopped the session. The relay now watches the speaker's level: after
+0.8 s of quiet following speech it sends the last partial result once more,
+punctuated as if it were final (`LivePunctuator::at_rest`), so "What time is
+it" becomes "What time is it?" while the speaker waits. Nothing is kept: if
+the speaker goes on, the next partial result is shown as usual (relay test
+`a_question_gets_its_mark_once_the_speaker_stops`).
+
+**Two words since 6 December.** Measured again with the recurrent model
+(`flicker -- 1 2 3 4`) on the 2,620 LibriSpeech utterances: no mark is taken
+back whatever is held; what changes is how many of the marks shown differ
+in the final text and how many of the final marks were on screen before the
+end.
+
+| Held words | Shown marks the final text differs from | Final marks shown before the end |
+|---|---|---|
+| 1 | 25.7 % | 53.4 % |
+| 2 | 17.8 % | 59.8 % |
+| 3 | 14.1 % | 67.4 % |
+| 4 | 11.1 % | 73.1 % |
+
+Two halves the wait for a mark at a cost of 6.7 points; the final text is
+the same whichever is held. On the JFK recording, all four settings show no
+mark the final text differs from, except four (one of two).
 
 **Long dictation.** Going through the whole text for every partial result
 made each one cost more as the dictation grew: 1.6 ms at 500 words, 4.6 ms

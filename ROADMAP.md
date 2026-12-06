@@ -1317,6 +1317,14 @@ so the web path is a relay built from the same core.
       0.957); the WebSocket opens for the preview's own page and for
       jtechforums.org and is refused (403) for another origin
 - [x] API documented: [docs/relay-api.md](docs/relay-api.md)
+- [x] Punctuation sooner while dictating: marks on partial results wait
+      for two words after them instead of four (measured on 2,620
+      LibriSpeech utterances: none taken back; 17.8 % of the marks shown
+      differ in the final text, against 11.1 % with four), and after 0.8 s
+      of quiet following speech the relay sends the text with its last
+      sentence ended, a question mark included, without waiting for the
+      final result (`LivePunctuator::at_rest`; relay test
+      `a_question_gets_its_mark_once_the_speaker_stops`)
 - [x] Settings per session: `/ws` and `/transcribe` take `punctuate`,
       `grammar`, `format`, `auto_stop` and `steady_level` in the query
       string, over the relay's defaults; malformed values are refused with

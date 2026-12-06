@@ -590,9 +590,14 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize, visitors
     // by that, so it works however fast the audio arrives.
     let reach = Arc::new(std::sync::atomic::AtomicU64::new(0));
     upstream.audio_micros = Some(reach.clone());
+    // Whether the text at rest (the speaker quiet after the newest words)
+    // went out since the last partial result.
+    let rested = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let on_partial = {
         let (send, shown, live) = (send.clone(), shown.clone(), live.clone());
+        let rested = rested.clone();
         move |raw: &str| {
+            rested.store(false, Ordering::SeqCst);
             let settled = settled.load(Ordering::SeqCst);
             // How far into the audio this result reaches, when the service
             // says: a client that loses its connection to the relay can go
@@ -665,6 +670,23 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize, visitors
                     }
                     for c in cues {
                         live.cue_at(c.end.as_secs_f64(), c.value);
+                    }
+                    // The speaker stopped: end the last sentence on screen
+                    // now, a question mark included, not when the final
+                    // result comes.
+                    if detector.quiet_for().is_some_and(|q| q >= AT_REST)
+                        && !rested.swap(true, Ordering::SeqCst)
+                    {
+                        if let Some(text) = live.at_rest() {
+                            let words = text.split_whitespace().count();
+                            let record = format!(
+                                "{{\"type\":\"partial\",\"raw_text\":{},\"text\":{},\"settled_words\":{words}}}",
+                                json_str(live.last_raw()),
+                                json_str(&text)
+                            );
+                            *shown.lock().unwrap_or_else(|p| p.into_inner()) = Some(text);
+                            send(record);
+                        }
                     }
                 }
                 // The speaker stopped: deliver the final result unasked.
@@ -946,6 +968,9 @@ fn transcribe_post(
         Err(e) => fail(&mut stream, "502 Bad Gateway", &e.to_string()),
     }
 }
+
+/// Quiet after speech that ends the last sentence on screen.
+const AT_REST: Duration = Duration::from_millis(800);
 
 /// Serve connections from `listener` until the process exits.
 pub fn serve(listener: TcpListener, config: Config) {

@@ -611,8 +611,11 @@ pub fn auto_format_corrected(raw: &str) -> String {
 
 /// Words at the end of a partial result that get no punctuation yet: the
 /// model has seen nothing after them, so its guesses there flip as the
-/// speaker goes on.
-pub const LIVE_HOLD_WORDS: usize = 4;
+/// speaker goes on. Two: marks come soon after the word they follow, and of
+/// those shown, 17.8 % differ in the final text on single LibriSpeech
+/// utterances (14.1 % holding three, 11.1 % holding four); none is taken back
+/// while the words stay, whichever is held (docs/text-quality.md).
+pub const LIVE_HOLD_WORDS: usize = 2;
 
 /// A partial result is from before a pause if it reaches no further into
 /// the audio than the pause's end plus this many seconds. Negative: the
@@ -658,6 +661,8 @@ pub struct LivePunctuator {
     frozen_ends: Vec<f64>,
     /// `None`: English.
     language: Option<std::sync::Arc<Language>>,
+    /// The last partial result given, as the recognizer wrote it.
+    last_raw: String,
 }
 
 /// Words at the end that are always gone through again; a sentence end
@@ -696,6 +701,7 @@ impl LivePunctuator {
             frozen_cues: Vec::new(),
             frozen_ends: Vec::new(),
             language: None,
+            last_raw: String::new(),
         }
     }
 
@@ -834,6 +840,7 @@ impl LivePunctuator {
     }
 
     fn show(&mut self, whole: &str) -> String {
+        whole.clone_into(&mut self.last_raw);
         let raw = match self.open_part(whole) {
             Some(rest) => rest,
             None => {
@@ -999,7 +1006,21 @@ impl LivePunctuator {
     /// Text to show for the final result ([`auto_format_timed`] with the
     /// pauses reported so far); the punctuator is then ready for the next
     /// utterance.
+    /// Text to show while the speaker is quiet after the newest words: the
+    /// last partial result punctuated as if it were the final one, its last
+    /// sentence's end (a question mark too) included. Nothing is kept: the
+    /// next partial result is shown as usual. `None` before any words.
+    pub fn at_rest(&self) -> Option<String> {
+        (!self.last_raw.trim().is_empty()).then(|| self.clone().finish(&self.last_raw))
+    }
+
+    /// The last partial result given, as the recognizer wrote it.
+    pub fn last_raw(&self) -> &str {
+        &self.last_raw
+    }
+
     pub fn finish(&mut self, raw: &str) -> String {
+        self.last_raw.clear();
         // Pauses carry over to the final text as far as its words are the
         // same as the last partial's.
         // The final text covers all the audio: a pause still waiting was
@@ -1260,11 +1281,25 @@ mod tests {
     }
 
     #[test]
+    fn at_rest_ends_the_sentence_without_keeping_it() {
+        let mut live = LivePunctuator::new();
+        assert_eq!(live.at_rest(), None);
+        let shown = live.partial("what time is it");
+        assert!(!shown.ends_with('?'), "{shown}");
+        assert_eq!(live.at_rest().as_deref(), Some("What time is it?"));
+        // The speaker goes on: shown as usual, nothing carried over.
+        let more = live.partial("what time is it going to be when we get there");
+        assert!(!more.contains("it?"), "{more}");
+        live.finish("what time is it going to be when we get there");
+        assert_eq!(live.at_rest(), None);
+    }
+
+    #[test]
     fn live_leaves_punctuated_or_structured_partials_alone_and_resets() {
         let mut live = LivePunctuator::new();
         live.partial("what time is it i think we should leave now");
         for raw in [
-            "it costs 3,000 dollars i think we",
+            "it costs 3,000 dollars. i think we",
             "mail me at john@example.com now please ok",
         ] {
             assert_eq!(
