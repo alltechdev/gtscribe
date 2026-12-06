@@ -102,8 +102,12 @@ impl Language {
         }
         let mut out = String::with_capacity(text.len() + 4);
         let mut before = ' ';
-        for c in text.chars() {
-            if c == '?' && before.is_alphanumeric() {
+        let mut rest = text.chars().peekable();
+        while let Some(c) = rest.next() {
+            // Only a mark that closes a word: not the "?" inside a web
+            // address.
+            let closes = rest.peek().is_none_or(|next| next.is_whitespace());
+            if c == '?' && before.is_alphanumeric() && closes {
                 out.push('\u{a0}');
             }
             out.push(c);
@@ -1218,6 +1222,11 @@ mod tests {
         assert_eq!(
             super::auto_format_in(raw, &[], &french),
             "What time is it\u{a0}? I think we should leave now."
+        );
+        // A "?" inside a web address is not a question mark.
+        assert_eq!(
+            super::auto_format_in("regarde example.com/page?id=3 ce soir", &[], &french),
+            "Regarde example.com/page?id=3 ce soir"
         );
         for canadian in ["fr_CA", "fr-ca"] {
             let language = super::Language::from_model(bytes, canadian).unwrap();

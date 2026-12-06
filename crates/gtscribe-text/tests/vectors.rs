@@ -130,3 +130,14 @@ fn arbitrary_input_never_panics() {
         let _ = word_signature(&s);
     }
 }
+
+#[test]
+fn a_question_mark_inside_an_address_starts_no_sentence() {
+    let plain = Format::default();
+    assert_eq!(
+        format("look at example.com/page?id=3 tonight", plain),
+        "Look at example.com/page?id=3 tonight"
+    );
+    assert_eq!(format("really?! yes", plain), "Really?! Yes");
+    assert_eq!(format("what? no", plain), "What? No");
+}

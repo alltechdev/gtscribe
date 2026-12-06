@@ -636,7 +636,8 @@ reports each pause inside speech when the speaker goes on, from the same
 audio level meter as end-of-speech detection; `LivePunctuator::pause` gives
 it to the last word of the latest partial result, and the decoder adds a
 logit for it (`Model::predict_timed`, `PauseWeights`): a pause of 0.15 s or
-more makes a comma much more likely, and no pause after a word makes a
+more makes a comma more likely, a long one a sentence end (since 6
+December; "Long dictation" below), and no pause after a word makes a
 sentence end there much less likely. Timing is used only if at least one
 pause was found, so noisy audio falls back to text alone.
 

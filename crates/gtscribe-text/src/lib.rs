@@ -227,8 +227,14 @@ fn capitalize(text: &[char], mut sentence_start: bool) -> String {
             sentence_start = false;
         } else {
             first.push(c);
-            if matches!(c, '\n' | '?' | '!') {
+            if matches!(c, '\n' | '!') {
                 sentence_start = true;
+            } else if c == '?' {
+                // Not the "?" inside a web address written without its
+                // scheme ("example.com/page?id=3").
+                if text.get(i + 1).is_none_or(|&n| !is_word(n)) {
+                    sentence_start = true;
+                }
             } else if c == '.' && text.get(i + 1).is_none_or(|&n| is_space(n)) {
                 let mut begin = i;
                 while begin > 0 && (is_word(text[begin - 1]) || text[begin - 1] == '.') {
