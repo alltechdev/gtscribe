@@ -1498,8 +1498,12 @@ quickly, capture evidence, and make most fixes shippable as data.
 - [~] iOS: XCFramework (`scripts/build-apple.sh`: iPhone, iPhone simulator
       arm64 + x86_64, macOS arm64 + x86_64) and a Swift package
       (`bindings/swift`: recordings, live sessions, settling punctuation,
-      formatting), tested live on macOS and in the iPhone simulator by the
-      `ios` job (first runs in progress)
+      formatting), tested live by the `ios` job. First run (47712889363):
+      the XCFramework built for all five targets; on macOS all 6 Swift
+      tests passed live (a recording, a session at speaking speed with 24
+      partial results and settled punctuation, cancel, formatting); in the
+      iPhone 17 Pro simulator (iOS 26.4.1) the tests passed, with the
+      per-test output now printed and live tests required to have run
 - [ ] Microphone capture helper (optional `cpal` feature)
 - [x] Minimum Rust version checked: the workspace builds with Rust 1.85
       (`cargo +1.85.0 check --workspace`; 1.75, declared before, fails on a

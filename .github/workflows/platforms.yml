@@ -187,7 +187,11 @@ jobs:
           scheme=$(xcodebuild -list -json | jq -r '.workspace.schemes // .project.schemes | map(select(endswith("-Package"))) | .[0] // "Gtscribe"')
           device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
           xcrun simctl list devices available | grep "$device"
-          TEST_RUNNER_GTSCRIBE_LIVE=1 xcodebuild test -scheme "$scheme" -destination "id=$device" -quiet
+          TEST_RUNNER_GTSCRIBE_LIVE=1 xcodebuild test -scheme "$scheme" -destination "id=$device" 2>&1 | tee simulator.log | grep -E "Test Case|Executed|recognized:|final:|TEST (SUCCEEDED|FAILED)"
+          # Every test ran, the live ones included, and passed.
+          grep -q "TEST SUCCEEDED" simulator.log
+          ! grep -q "skipped" simulator.log
+          grep -q "testLiveSessionAtSpeakingSpeed\]' passed" simulator.log
       - name: Footprint
         run: du -sh bindings/swift/GtscribeFFI.xcframework/*/
 
