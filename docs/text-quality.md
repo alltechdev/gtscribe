@@ -641,6 +641,44 @@ December; "Long dictation" below), and no pause after a word makes a
 sentence end there much less likely. Timing is used only if at least one
 pause was found, so noisy audio falls back to text alone.
 
+**What the voice does at a pause** (since 6 December). Pause length
+alone cannot tell a sentence end from a comma: of the pauses of 0.8 s or
+more in the long LibriSpeech dictations, 56 % come before a sentence end
+and 19 % before a comma. Readers also end a sentence more quietly than
+they speak, and start the next one higher than they stopped (by 4.6
+semitones after a sentence end, 2.2 after a comma, in the median). On
+the 1,885 pauses of 0.5 s or more before a sentence end or a comma there,
+cross-validated: pause length alone separates the two with an AUC of
+0.66, with loudness before the pause 0.71, with pitch after against
+before as well 0.73. `PauseDetector` therefore gives every pause of 0.3 s
+or more a cue (`Cue`, `take_cues`) once 0.36 s of speech has followed
+it: how much louder than the speaker's median so far the last 0.24 s
+before the pause were, and how many semitones higher the 0.36 s after it
+start than the 0.36 s before it ended (autocorrelation pitch of the
+voiced 40 ms windows, every 20 ms). `LivePunctuator::cue_at` gives it to
+the word that pause went to, and it moves the sentence end there (not
+the comma: measured both ways, the same sentence ends and more precise
+commas). Weights fitted on half the readers of the 299 long recordings
+and scored on the other half, both ways:
+
+| | Without | With the cue |
+|---|---|---|
+| Long, readers B (fitted on A) | 60.3 % | 63.4 % |
+| Long, readers A (fitted on B) | 66.6 % | 68.1 % |
+| LibriSpeech, 2,017 single | 88.5 % | 88.7 % |
+| FLEURS, 647 single (other readers) | 85.6 % | 85.8 % |
+
+(Sentence end F1.) Fitted on the whole set, as shipped: −0.090 logits
+per dB louder, +0.080 per semitone higher, ×1.5. Measured offline first
+with the whole recording's level as the reference, the gain was larger
+(60.3 → 67.0 on readers B); what the detector can know while the speech
+goes on is less. Tried and left out: each pause measured against the
+speaker's median pause (62.7 % against 63.8 %), and the cue on FLEURS
+long dictations, which join different readers at different levels (pitch
+and loudness jump at exactly the places judged). Other languages leave
+the cue out (`Options::cue_weight`) until it is measured on them. On the
+test recording the text stays as it was.
+
 The meter follows the background level on frames that are not speech.
 Two cases used to stop it for good (since 6 December they do not):
 digital silence, through which the level fell to nothing so that the

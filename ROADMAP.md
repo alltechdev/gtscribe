@@ -506,6 +506,15 @@ reference transcripts, with every transcript retained as evidence.
       the marks of each script
 - [x] Swahili trained and left out: 25,000 sentences of text are too
       few (sentence end F1 58 % in long dictations)
+- [x] What the voice does at a pause, besides its length: loudness of
+      the speech before it against the speaker's median, and pitch after
+      it against before it (`PauseDetector` cues, `LivePunctuator::cue_at`;
+      CLI, relay, C, Java, .NET). Fitted on half the readers of the long
+      LibriSpeech set, scored on the other half: sentence end F1 60.3 →
+      63.4 % and 66.6 → 68.1 %; single sentences 88.5 → 88.7 % and FLEURS
+      85.6 → 85.8 %. The detector's cues equal the measurement script's
+      to the third decimal (unit test on the test recording, fed in three
+      piece sizes); the test recording's text is unchanged, live
 - [x] Tried and not adopted (6 December): each pause measured against
       the speaker's own median pause in the recording, since readers
       differ in how long they stop. Sentence end F1 on the 299 long
