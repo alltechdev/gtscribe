@@ -869,9 +869,11 @@ one sentence of 179 words).
 | 2,017 LibriSpeech utterances | 86.1 % (58 / 19) | 91.6 % (59 / 40) | 86.9 % (59 / 40) | **88.5 %** (59 / 42) |
 | 647 FLEURS utterances | 86.9 % (62 / 27) | 88.1 % (56 / 35) | | **85.6 %** (56 / 34) |
 
-The weights now (`PauseWeights::default`): a comma gains 6 per second of
-pause from 0.15 s, up to 0.75 s; a sentence end gains 4 per second from
-0.3 s, up to 2 s; no pause after a word takes 3 off a sentence end there.
+The weights chosen then: a comma gains 6 per second of pause from 0.15 s,
+up to 0.75 s; a sentence end gains 4 per second from 0.3 s, up to 2 s; no
+pause after a word takes 3 off a sentence end there. (Since measured on
+spontaneous speech, the sentence end gains 6 per second from 0.4 s to
+1.35 s instead: "Pause weights measured on spontaneous speech" below.)
 Fitting long and single recordings together (each set counting the same;
 `pauses a.tsv,b.tsv`) gives the sentence end 6 per second up to 1.25 s
 (the column in the table, with the shortest pause kept at 0.15 s), and
@@ -882,10 +884,11 @@ sentence gets a comma at most, unless the words themselves end a sentence
 there. Read speech has few such stops; dictation and speeches have many.
 The JFK recording has two (1.16 s after "Americans", 1.12 s after "ask
 not"): the fitted weights write "And so my fellow Americans. Ask not. What
-your country can do for you.", the weights now "And so my fellow
+your country can do for you.", the weights chosen then "And so my fellow
 Americans, ask not what your country can do for you. Ask what you can do
 for your country." (live, at speaking speed and at full speed; before the
-change there was a comma after "ask not" as well).
+change there was a comma after "ask not" as well). The weights now, set on
+spontaneous speech, write it as the fitted ones did.
 
 The 71 seconds from above, live at speaking speed, now have five of their
 six sentence ends and three that the reader's long pauses put in the
