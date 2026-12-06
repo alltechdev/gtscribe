@@ -353,6 +353,9 @@ fn open_page_through_forwarder(
     };
     let mut page = DevTools::connect(devtools_port, &page_path);
     page.wait_for("status", "idle", Duration::from_secs(15));
+    // These tests are about capture and transport: the words as heard, with
+    // capitals (the page asks for punctuation and grammar by default).
+    page.eval("document.getElementById('punctuate').checked = false; document.getElementById('grammar').checked = false; true");
     Some((chrome, page, forwarder))
 }
 

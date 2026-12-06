@@ -10,6 +10,9 @@
 //     onFinal: (record) => { ... },                 // optional: the whole final
 //                                                   // record (text, raw_text,
 //                                                   // confidence from 0 to 1)
+//     settings: { punctuate: true, grammar: false,  // optional: this session's
+//                 format: true, auto_stop: 2,       // text options, instead of
+//                 steady_level: false },            // the relay's (docs/relay-api.md)
 //   });
 //   const text = await session.finish();            // or session.cancel()
 //
@@ -117,6 +120,19 @@
   // front of its text, and it is sent the audio that no result had
   // covered yet. `open()` resolves with a connected WebSocket; `fail`
   // makes the error for a message and the text shown so far.
+  // The relay's address with the session's language and settings.
+  function sessionUrl(options) {
+    const query = [];
+    if (options.locale) query.push("locale=" + encodeURIComponent(options.locale));
+    for (const [name, value] of Object.entries(options.settings || {})) {
+      if (value === undefined || value === null) continue;
+      const v = value === true ? "1" : value === false ? "0" : String(value);
+      query.push(encodeURIComponent(name) + "=" + encodeURIComponent(v));
+    }
+    const url = options.url;
+    return query.length ? url + (url.includes("?") ? "&" : "?") + query.join("&") : url;
+  }
+
   function relaySession(open, onPartial, onFinal, onEnd, fail) {
     const RECONNECT_FOR_MS = 20000;    // how long it keeps trying
     const KEEP_SAMPLES = 30 * 16000;   // audio kept for the next session
@@ -255,8 +271,7 @@
     const stream = options.stream || await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
-    let url = options.url;
-    if (options.locale) url += (url.includes("?") ? "&" : "?") + "locale=" + encodeURIComponent(options.locale);
+    const url = sessionUrl(options);
     const open = () => new Promise((resolve, reject) => {
       const socket = new WebSocket(url);
       socket.binaryType = "arraybuffer";
@@ -365,8 +380,7 @@
     add(new Float32Array(Math.ceil(audio.sampleRate / 50)));
     pcm = pcm.subarray(0, Math.min(filled, Math.round(mono.length * 16000 / audio.sampleRate)));
 
-    let url = options.url;
-    if (options.locale) url += (url.includes("?") ? "&" : "?") + "locale=" + encodeURIComponent(options.locale);
+    const url = sessionUrl(options);
     const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
     await new Promise((resolve, reject) => {

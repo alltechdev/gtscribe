@@ -1305,6 +1305,13 @@ so the web path is a relay built from the same core.
       0.957); the WebSocket opens for the preview's own page and for
       jtechforums.org and is refused (403) for another origin
 - [x] API documented: [docs/relay-api.md](docs/relay-api.md)
+- [x] Settings per session: `/ws` and `/transcribe` take `punctuate`,
+      `grammar`, `format`, `auto_stop` and `steady_level` in the query
+      string, over the relay's defaults; malformed values are refused with
+      400 (relay `each_session_may_choose_its_own_text_settings`). The
+      browser client passes them as `settings`; the relay's page has a
+      language picker (23 locales) and a switch for each, kept between
+      visits. The preview runs with all 17 punctuation models
 
 ## 9. CI
 

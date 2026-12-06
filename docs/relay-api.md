@@ -41,9 +41,25 @@ language the relay was given a model for (`--punctuation-model`), grammar
 fixes for English only; any other language gets capitals at sentence
 starts. See [languages.md](languages.md) for what each language gets.
 
+## Settings per session
+
+The relay's command line sets the defaults. A client may choose its own for
+one session, in the query string of `/ws` or `/transcribe`:
+
+| Name | Values | What it does |
+|---|---|---|
+| `punctuate` | `1` / `0` | punctuation (for languages with a model; capitals for the rest) |
+| `grammar` | `1` / `0` | grammar fixes in the final text (English) |
+| `format` | `1` / `0` | capitals at sentence starts |
+| `auto_stop` | `0`, or seconds from `0.2` to `30` | end the session by itself after that much quiet following speech |
+| `steady_level` | `1` / `0` | raise speech that falls far below the loudest so far (a second speaker further from the microphone); not for noisy places |
+
+For example `wss://HOST/ws?locale=de_DE&auto_stop=2&grammar=0`. A value
+that is not one of these is refused with `400`, before the session starts.
+
 ## Live dictation: `/ws`
 
-Open a WebSocket to `wss://HOST/ws[?locale=…]`.
+Open a WebSocket to `wss://HOST/ws[?locale=…&setting=…]`.
 
 **You send:**
 
@@ -105,6 +121,7 @@ so that a page can show the reason.
     url: "wss://HOST/ws",
     onPartial: (text) => { box.value = text; },
     locale: "en_US",                       // optional
+    settings: { punctuate: true, auto_stop: 2 },   // optional, as above
   });
   // … later, when the user is done:
   const text = await session.finish();     // or session.cancel()
@@ -184,8 +201,12 @@ so that visitors are told apart by the address the proxy forwards
 
 ## The public preview
 
-`https://gtscribe.alltech.dev` runs this relay with English punctuation and
-grammar fixes, and these limits:
+`https://gtscribe.alltech.dev` runs this relay with everything on:
+punctuation for all 17 languages that have a model (English, Arabic, Dutch,
+French, German, Hebrew, Hindi, Indonesian, Italian, Korean, Polish,
+Portuguese, Russian, Spanish, Turkish, Ukrainian, Vietnamese), grammar fixes
+and capitals. Its page has every setting above to switch, a language
+picker, and a file picker for recordings. Its limits:
 
 - 2 sessions at once per visitor, 32 in all;
 - 15 minutes of dictation per visitor per hour;

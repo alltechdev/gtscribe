@@ -1304,3 +1304,46 @@ fn behind_a_proxy_visitors_are_told_apart_by_forwarded_address() {
     let mut b = upgrade_with_headers(port, "X-Forwarded-For: 198.51.100.2\r\n");
     assert!(!admitted(&mut b));
 }
+
+#[test]
+fn each_session_may_choose_its_own_text_settings() {
+    let port = start(Config {
+        upstream: holding_upstream(),
+        ..Config::default()
+    });
+    // The relay's own settings: the words as recognized.
+    let partial = |query: &str| {
+        let mut c = upgrade_at(port, query, None).unwrap();
+        let r = first_record(&mut c, Duration::from_secs(5)).unwrap_or_default();
+        let _ = ws::write_text(&mut c, "cancel", true);
+        r
+    };
+    assert!(
+        partial("").contains("\"text\":\"hello\""),
+        "{}",
+        partial("")
+    );
+    // Capitals asked for by the session.
+    let capitals = partial("?format=1");
+    assert!(capitals.contains("\"text\":\"Hello\""), "{capitals}");
+    assert!(capitals.contains("\"raw_text\":\"hello\""), "{capitals}");
+    assert!(
+        partial("?locale=en_GB&format=on&auto_stop=2&steady_level=1")
+            .contains("\"text\":\"Hello\"")
+    );
+    // Malformed settings are refused before the session starts.
+    for bad in [
+        "?punctuate=yes",
+        "?auto_stop=99",
+        "?auto_stop=0.1",
+        "?grammar",
+    ] {
+        let refused = upgrade_at(port, bad, None).unwrap_err();
+        assert!(refused.starts_with("HTTP/1.1 400"), "{bad}: {refused}");
+    }
+    let answer = post(port, "/transcribe?format=maybe", "", &[0u8; 320]);
+    assert!(
+        answer.starts_with("HTTP/1.1 400") && answer.contains("format must be 1 or 0"),
+        "{answer}"
+    );
+}

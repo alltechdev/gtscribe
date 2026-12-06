@@ -5,24 +5,120 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gtscribe test page</title>
 <style>
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1 { margin-bottom: .25rem; }
+  .lead { margin-top: 0; color: #555; }
   button { font: inherit; padding: .5rem 1rem; }
+  select, input { font: inherit; }
+  fieldset { border: 1px solid #ccc; border-radius: .25rem; margin: 1rem 0; padding: .5rem 1rem .75rem; }
+  fieldset label { display: inline-block; margin: .25rem 1.25rem .25rem 0; }
   #text { min-height: 6rem; border: 1px solid #999; border-radius: .25rem; padding: .75rem; margin-top: 1rem; white-space: pre-wrap; }
   #text .open { color: #888; }
   #status { color: #555; margin-left: .75rem; }
+  #details { color: #555; font-size: .9rem; margin-top: .5rem; white-space: pre-wrap; }
+  .note { color: #666; font-size: .9rem; }
 </style>
 </head>
 <body>
 <h1>gtscribe</h1>
+<p class="lead">Speech to text, live as you speak, with punctuation. Pick a
+language, press the button and talk; or choose a recording.</p>
+
+<fieldset>
+  <legend>Settings</legend>
+  <label>Language
+    <select id="locale">
+      <option value="en_US" selected>English (US)</option>
+      <option value="en_GB">English (UK)</option>
+      <option value="es_ES">Spanish</option>
+      <option value="fr_FR">French</option>
+      <option value="de_DE">German</option>
+      <option value="it_IT">Italian</option>
+      <option value="pt_BR">Portuguese (Brazil)</option>
+      <option value="nl_NL">Dutch</option>
+      <option value="pl_PL">Polish</option>
+      <option value="ru_RU">Russian</option>
+      <option value="uk_UA">Ukrainian</option>
+      <option value="tr_TR">Turkish</option>
+      <option value="id_ID">Indonesian</option>
+      <option value="vi_VN">Vietnamese</option>
+      <option value="ko_KR">Korean</option>
+      <option value="hi_IN">Hindi</option>
+      <option value="he_IL">Hebrew</option>
+      <option value="ar_EG">Arabic (Egypt)</option>
+      <option value="sw_KE">Swahili</option>
+      <option value="th_TH">Thai</option>
+      <option value="ja_JP">Japanese</option>
+      <option value="yue_HK">Cantonese</option>
+      <option value="cmn_Hans_CN">Mandarin (simplified)</option>
+    </select>
+  </label>
+  <br>
+  <label><input type="checkbox" id="punctuate" checked> Punctuation</label>
+  <label><input type="checkbox" id="grammar" checked> Grammar fixes (English)</label>
+  <label><input type="checkbox" id="format" checked> Capitals</label>
+  <br>
+  <label>Stop by itself after
+    <select id="auto_stop">
+      <option value="0" selected>never (press Stop)</option>
+      <option value="1.5">1.5 s of quiet</option>
+      <option value="2">2 s of quiet</option>
+      <option value="3">3 s of quiet</option>
+    </select>
+  </label>
+  <label><input type="checkbox" id="steady_level"> Steady level (a second, quieter speaker)</label>
+  <br>
+  <label><input type="checkbox" id="raw"> Also show the words as recognized, before any changes</label>
+</fieldset>
+
 <button id="toggle">Start dictation</button><span id="status" role="status">idle</span>
 <p><label>or a recording: <input type="file" id="file" accept="audio/*,video/*"></label></p>
-<div id="text" aria-live="polite"></div>
+<div id="text" aria-live="polite" dir="auto"></div>
+<div id="details"></div>
+<p class="note">Words shown lighter may still change. Audio goes to this
+relay and on to Google's speech service; nothing is kept here.
+<a href="https://github.com/alltechdev/gtscribe">Source</a> ·
+<a href="https://github.com/alltechdev/gtscribe/blob/main/docs/relay-api.md">API</a></p>
 <script src="/gtscribe.js"></script>
 <script>
   const toggle = document.getElementById("toggle");
   const text = document.getElementById("text");
   const status = document.getElementById("status");
+  const details = document.getElementById("details");
+  const $ = (id) => document.getElementById(id);
   let session = null;
+
+  // The page's settings, kept for the next visit.
+  const fields = ["locale", "punctuate", "grammar", "format", "auto_stop", "steady_level", "raw"];
+  try {
+    const saved = JSON.parse(localStorage.getItem("gtscribe-settings") || "{}");
+    for (const id of fields) {
+      if (!(id in saved)) continue;
+      if ($(id).type === "checkbox") $(id).checked = saved[id]; else $(id).value = saved[id];
+    }
+  } catch (e) {}
+  function save() {
+    const out = {};
+    for (const id of fields) out[id] = $(id).type === "checkbox" ? $(id).checked : $(id).value;
+    try { localStorage.setItem("gtscribe-settings", JSON.stringify(out)); } catch (e) {}
+  }
+  for (const id of fields) $(id).addEventListener("change", save);
+
+  function options(extra) {
+    return Object.assign({
+      url: (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws",
+      locale: $("locale").value,
+      settings: {
+        punctuate: $("punctuate").checked,
+        grammar: $("grammar").checked,
+        format: $("format").checked,
+        auto_stop: $("auto_stop").value,
+        steady_level: $("steady_level").checked,
+      },
+      onFinal: showFinal,
+    }, extra);
+  }
+
   // The words the service still may change are shown lighter.
   function showPartial(t, record) {
     const settled = record && typeof record.settled_words === "number" ? record.settled_words : 0;
@@ -33,7 +129,19 @@
     open.className = "open";
     open.textContent = t.slice(end);
     text.replaceChildren(t.slice(0, end), open);
+    details.textContent = $("raw").checked && record && record.raw_text ? "recognized: " + record.raw_text : "";
   }
+  function showFinal(record) {
+    const lines = [];
+    if (typeof record.confidence === "number") lines.push("confidence " + Math.round(record.confidence * 100) + " %");
+    if ($("raw").checked && record.raw_text) lines.push("recognized: " + record.raw_text);
+    details.textContent = lines.join("\n");
+  }
+  function showError(error) {
+    // The last partial stays on screen, marked as unconfirmed.
+    status.textContent = "error: " + error.message + (error.partial ? " (the text shown is unconfirmed)" : "");
+  }
+
   toggle.onclick = async () => {
     if (session) {
       const current = session;
@@ -41,18 +149,15 @@
       toggle.disabled = true;
       status.textContent = "finishing";
       try { text.textContent = await current.finish(); status.textContent = "done"; }
-      catch (error) {
-        // The last partial stays on screen, marked as unconfirmed.
-        status.textContent = "error: " + error.message + (error.partial ? " (the text shown is unconfirmed)" : "");
-      }
+      catch (error) { showError(error); }
       toggle.disabled = false;
       toggle.textContent = "Start dictation";
       return;
     }
     try {
       status.textContent = "starting";
-      const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
-      const started = await Gtscribe.start({ url, onPartial: showPartial });
+      details.textContent = "";
+      const started = await Gtscribe.start(options({ onPartial: showPartial }));
       session = started;
       status.textContent = "listening";
       toggle.textContent = "Stop";
@@ -66,13 +171,14 @@
       }, (error) => {
         if (session !== started) return;
         session = null;
-        status.textContent = "error: " + error.message + (error.partial ? " (the text shown is unconfirmed)" : "");
+        showError(error);
         toggle.textContent = "Start dictation";
       });
     } catch (error) {
       status.textContent = "error: " + error.message;
     }
   };
+
   // A recording instead of the microphone.
   const picker = document.getElementById("file");
   picker.onchange = async () => {
@@ -80,12 +186,14 @@
     if (!file || session) return;
     toggle.disabled = true;
     status.textContent = "reading " + file.name;
+    details.textContent = "";
     try {
-      const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
-      text.textContent = await Gtscribe.transcribeFile(file, { url, onPartial: (t, record) => { status.textContent = "transcribing"; showPartial(t, record); } });
+      text.textContent = await Gtscribe.transcribeFile(file, options({
+        onPartial: (t, record) => { status.textContent = "transcribing"; showPartial(t, record); },
+      }));
       status.textContent = "done";
     } catch (error) {
-      status.textContent = "error: " + error.message + (error.partial ? " (the text shown is unconfirmed)" : "");
+      showError(error);
     }
     toggle.disabled = false;
     picker.value = "";

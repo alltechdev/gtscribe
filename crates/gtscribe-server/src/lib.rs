@@ -179,6 +179,42 @@ fn record(
     }
 }
 
+/// The settings of one session: the relay's own, with what the client asked
+/// for in the query string (`/ws?punctuate=0&auto_stop=2`):
+///
+/// - `punctuate`, `grammar`, `format` (capitals): `1` or `0`
+/// - `auto_stop`: seconds of quiet after speech that end the session (0.2
+///   to 30), or `0` for none
+/// - `steady_level`: `1` or `0`
+///
+/// Unknown names are left alone (`locale` is read elsewhere).
+fn session_config(config: &Config, query: &str) -> Result<Config, String> {
+    let mut session = config.clone();
+    for pair in query.split('&').filter(|p| !p.is_empty()) {
+        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let switch = || match value {
+            "1" | "true" | "on" => Ok(true),
+            "0" | "false" | "off" => Ok(false),
+            _ => Err(format!("{name} must be 1 or 0")),
+        };
+        match name {
+            "punctuate" => session.punctuate = switch()?,
+            "grammar" => session.grammar = switch()?,
+            "format" => session.format = switch()?,
+            "steady_level" => session.upstream.steady_level = switch()?,
+            "auto_stop" => {
+                session.auto_stop_seconds = match value.parse::<f64>() {
+                    Ok(0.0) => 0.0,
+                    Ok(s) if (0.2..=30.0).contains(&s) => s,
+                    _ => return Err("auto_stop must be 0, or seconds from 0.2 to 30".into()),
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(session)
+}
+
 /// A locale as the service takes it: `en`, `en_GB`, `zh_Hant_TW` (or with `-`).
 fn valid_locale(l: &str) -> bool {
     let mut parts = l.split(['_', '-']);
@@ -372,6 +408,26 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize, visitors
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
     let visitor = visitor_address(peer, forwarded.as_deref(), config.behind_proxy);
+    let session_settings = match session_config(config, query) {
+        Ok(c) => c,
+        Err(message) if method == "POST" => {
+            return respond(
+                &mut stream,
+                "400 Bad Request",
+                "application/json; charset=utf-8",
+                &(error_record(&message, None) + "\n"),
+            )
+        }
+        Err(message) => {
+            return respond(
+                &mut stream,
+                "400 Bad Request",
+                "text/plain",
+                &(message + "\n"),
+            )
+        }
+    };
+    let config = &session_settings;
     if method == "OPTIONS" && path == "/transcribe" {
         // A browser asking whether its page may post a recording here.
         let allowed = config.allowed_origins.is_empty()
