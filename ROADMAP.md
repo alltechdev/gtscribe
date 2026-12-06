@@ -917,6 +917,25 @@ Measured live, reported as median and worst case over repeated runs.
       real speech ends, never during the recording, never on silence or
       steady noise alone, works over background hiss (5 tests on the real
       fixture)
+- [x] The level meter of both detectors no longer gets stuck. Seen
+      live: the test recording, 25 s of digital silence, the recording
+      again, in one session: the second reading came out without a mark
+      ("And so my fellow Americans ask not what your country can do for
+      you ask what you can do for your country."). Through the zeros the
+      background level fell to nothing; the room then counted as speech,
+      and since the level only moves on quiet frames, for good: no pause
+      and no end of speech after it. The same happened when the room
+      grew louder than three times its level. Now the room's level comes
+      back with the sound after half a second of digital silence, and
+      three seconds without one quiet frame set the level to the
+      quietest of them (that run is not counted as speech). Live after:
+      "... for your country. And so my fellow Americans. Ask not what
+      your country can do for you. Ask what you can do for your
+      country." Tests: pauses after 25 s of zeros as in the recording
+      alone, pauses and the end of speech under a hiss that starts at
+      four times the starting level. Pauses found in the 304 long
+      LibriSpeech recordings change in 64 (21 of 28,000 pauses differ in
+      length class), sentence end F1 63.8 → 63.6 and FLEURS 61.1 → 61.1
 - [x] End-of-speech detection in the streaming session
       (`detect_end_of_speech`), verified live: a microphone left running
       after the 11 s recording is noticed at 12.15 s and the final text

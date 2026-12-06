@@ -641,6 +641,15 @@ December; "Long dictation" below), and no pause after a word makes a
 sentence end there much less likely. Timing is used only if at least one
 pause was found, so noisy audio falls back to text alone.
 
+The meter follows the background level on frames that are not speech.
+Two cases used to stop it for good (since 6 December they do not):
+digital silence, through which the level fell to nothing so that the
+room counted as speech afterwards (two readings with silence between
+them, in one session: the second got no marks), and a room that grows
+louder than three times its level. The level the room had now comes back
+with the sound after half a second of digital silence, and three seconds
+without one quiet frame set it to the quietest of them.
+
 Measured live (`pauses` workflow, run 47417318134): 400 LibriSpeech
 test-clean utterances with punctuated references (LibriSpeech-PC), sent at
 recording speed, with every partial result and its arrival time. Weights
