@@ -316,7 +316,28 @@ own punctuation), recognized live at full speed. From the text alone the
 new model gets 31.1 % of them exactly right, sentence end F1 82.2 %,
 comma precision 62.6 % and recall 24.0 %; the linear model 20.7 %, 72.5 %,
 56.5 % and 16.0 %. (`gtscribe-tools pause-levels` makes the level file
-for a manifest of one's own.) The run goes on, and a later state of it
+for a manifest of one's own.)
+
+Those clips also showed that the weight a pause gives a comma, fitted
+for the linear model on LibriSpeech alone (16 per second of pause), was
+too much for a model that already places commas from the text: readers
+pause where no comma is written. The new model on both sets, for several
+weights:
+
+| Comma weight per second of pause | LibriSpeech: exactly right | comma precision / recall | sentence end F1 | FLEURS: exactly right | comma precision / recall | sentence end F1 |
+|---|---|---|---|---|---|---|
+| 0 | 27.5 % | 46.3 % / 8.4 % | 89.5 % | 32.8 % | 63.6 % / 23.6 % | 84.0 % |
+| 4 | 28.0 % | 52.5 % / 19.3 % | 90.2 % | 31.4 % | 56.2 % / 29.3 % | 84.0 % |
+| **6 (now)** | 29.0 % | 49.3 % / 23.7 % | 90.4 % | 30.0 % | 52.4 % / 32.1 % | 84.0 % |
+| 8 | 29.5 % | 48.2 % / 29.4 % | 91.5 % | 28.4 % | 49.2 % / 34.3 % | 84.0 % |
+| 12 | 27.8 % | 44.1 % / 37.0 % | 93.2 % | 27.5 % | 44.2 % / 37.1 % | 84.0 % |
+| 16 (before) | 27.2 % | 41.9 % / 40.8 % | 93.8 % | 26.6 % | 41.1 % / 38.7 % | 84.0 % |
+
+No weight is best on everything: a larger one finds more commas, writes
+more wrong ones, and on LibriSpeech turns some wrong sentence ends into
+commas. Six is where about half the commas written are right on both
+sets and the share exactly right is near its best on both
+(`PauseWeights::default`). The run goes on, and a later state of it
 replaces this one if it scores better the same way
 (`scripts/eval-punctuation.sh`).
 

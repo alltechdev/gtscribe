@@ -25,3 +25,8 @@ strip = true
 # setting turns into vector instructions.
 [profile.release.package.gtscribe-punct]
 opt-level = 3
+
+# The same in test builds: unoptimized, the tests that run the model take
+# a minute and a half.
+[profile.dev.package.gtscribe-punct]
+opt-level = 3

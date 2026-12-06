@@ -259,17 +259,19 @@ pub struct PauseWeights {
 }
 
 impl Default for PauseWeights {
-    /// Fitted on live sessions of 200 LibriSpeech utterances and checked on
-    /// 200 others (the `pauses` workflow, docs/text-quality.md): a pause
-    /// makes a comma much more likely, and no pause after a word makes a
-    /// sentence end there much less likely.
+    /// From live sessions of 400 LibriSpeech utterances and 647 FLEURS
+    /// ones (the `pauses` workflow, docs/text-quality.md): a pause makes a
+    /// comma more likely, and no pause after a word makes a sentence end
+    /// there much less likely. The comma weight is the one at which about
+    /// half the commas written are right on both sets; a larger one finds
+    /// more commas and writes more wrong ones.
     fn default() -> Self {
         PauseWeights {
             min: 0.15,
             cap: 1.0,
             end_per_second: 0.0,
             end_below: -4.0,
-            comma_per_second: 16.0,
+            comma_per_second: 6.0,
             comma_below: -0.5,
         }
     }
