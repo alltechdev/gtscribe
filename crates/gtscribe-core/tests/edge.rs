@@ -1984,6 +1984,28 @@ fn live_session_waits_out_a_moment_without_network() {
     assert!(replayed[16_000..] == data[3200..]);
 }
 
+/// The network goes away before the first result (a phone that changes
+/// networks as dictation begins): the session waits it out as well, and
+/// the upstream session that works gets all the audio.
+#[test]
+fn live_session_waits_out_a_moment_without_network_before_any_result() {
+    let drops = Arc::new(std::sync::atomic::AtomicUsize::new(4));
+    let (mut o, _) = serve(empty(), Act::Flaky(drops.clone(), Box::new(hello())));
+    o.retries = 1;
+    let data = sample(64_000);
+    let mut s = StreamingSession::start(o, |_| {}).unwrap();
+    let start = Instant::now();
+    for (i, piece) in data.chunks(1600).enumerate() {
+        std::thread::sleep(
+            (start + Duration::from_millis(50 * i as u64))
+                .saturating_duration_since(Instant::now()),
+        );
+        s.write(piece).unwrap();
+    }
+    assert_eq!(s.finish().unwrap().text, "hello");
+    assert_eq!(drops.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
 /// It does not try for ever: after `reconnect_for` the error is returned.
 #[test]
 fn live_session_gives_up_when_the_network_stays_away() {

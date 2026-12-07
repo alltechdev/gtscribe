@@ -1687,20 +1687,18 @@ impl StreamingSession {
         }
     }
 
-    /// The current upstream session was lost after its results had begun
-    /// (before that, it is started again by itself). What it had shown
-    /// stays; a new one takes over from the audio its results had not yet
-    /// covered. A successor that is lost before any result of its own is
-    /// replaced as well, for as long as [`Options::reconnect_for`] allows:
-    /// the network may be away for a moment. Returns the error if the
-    /// session cannot go on.
+    /// The current upstream session was lost. What it had shown stays; a
+    /// new one takes over from the audio its results had not yet covered.
+    /// One lost before any result of its own (the first included, once its
+    /// own retries are spent) is replaced as well, for as long as
+    /// [`Options::reconnect_for`] allows: the network may be away for a
+    /// moment. Returns the error if the session cannot go on.
     fn recover(&mut self, error: Error) -> Result<()> {
         let shown = self.part_reach.load(std::sync::atomic::Ordering::SeqCst) > 0;
         if shown {
             self.outage_since = None;
         }
         let waiting = !shown
-            && !self.earlier.is_empty()
             && !matches!(error, Error::Http { .. } | Error::Timeout(_))
             && self.outage_since.get_or_insert_with(Instant::now).elapsed()
                 < self.options.reconnect_for;
