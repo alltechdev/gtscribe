@@ -829,10 +829,13 @@ comma 0.5 s):
 
 | All clips | LibriSpeech | Long dictation | Parliament | Earnings calls |
 |---|---|---|---|---|
-| Sentence end F1, before / after | 88.2 / **89.7** | 69.1 / 69.1 | 88.1 / **90.0** | 55.9 / 55.9 |
+| Sentence end F1, before / after | 88.2 / **89.2** | 69.1 / 69.2 | 88.1 / **89.9** | 55.9 / 55.9 |
 | Comma F1, before / after | 53.0 / 53.0 | 49.1 / 49.2 | 45.4 / **46.4** | 40.1 / **41.2** |
 
-These are its settings since 6 December (`gtscribe_punct::english`).
+The end bias counts only where the pauses around a word are known
+(`Options::timed_end_bias`), so text without timing is punctuated as
+before. These are its settings since 6 December (`gtscribe_punct::english`),
+on the preview relay.
 
 ### Recordings get the pauses too
 
