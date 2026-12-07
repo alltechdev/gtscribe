@@ -461,10 +461,11 @@ fn live_long_leading_silence_does_not_trigger_a_restart() {
     };
     let r = recognize(&audio[..], true, &o, |_| {}).unwrap();
     assert_eq!(r.text, EXPECTED);
+    let c = capture.lock().unwrap();
     assert_eq!(
-        capture.lock().unwrap().attempts,
-        1,
-        "a healthy session was restarted"
+        c.attempts, 1,
+        "a healthy session was restarted: {:?}",
+        c.retried_after
     );
 }
 

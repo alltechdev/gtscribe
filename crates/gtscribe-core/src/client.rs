@@ -1580,6 +1580,10 @@ impl StreamingSession {
         }
         if self.pauses.speaking() {
             self.speech_since_progress += pcm.len() as u64;
+        } else if self.speech_since_progress == 0 {
+            // Silence with nothing said since the last result is not a
+            // stall: the time spent in it does not count.
+            self.progress_at = Instant::now();
         }
         if self.stalled_twice
             || self.speech_since_progress < (after.as_millis() as u64 / 2) * 32
@@ -1595,6 +1599,11 @@ impl StreamingSession {
         let mut state = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
         state.left.push(stalled);
         drop(state);
+        let quiet = self.progress_at.elapsed();
+        with_capture(&self.options.capture, |c| {
+            c.retried_after
+                .push(format!("stalled: no new result for {quiet:.1?}"))
+        });
         if self.take_over(Duration::ZERO) {
             self.stalled_twice = twice;
         } else {
@@ -1717,6 +1726,10 @@ impl StreamingSession {
         } else {
             BETWEEN_ATTEMPTS.saturating_sub(self.part_started.elapsed())
         };
+        with_capture(&self.options.capture, |c| {
+            c.retried_after
+                .push(format!("{}: {error}", error.drift_class()))
+        });
         if !self.take_over(wait) {
             return Err(error);
         }
