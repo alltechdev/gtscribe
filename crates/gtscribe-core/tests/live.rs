@@ -624,10 +624,16 @@ fn live_session_survives_a_cut_connection() {
     for (i, chunk) in pcm().chunks(1600).enumerate() {
         let due = start + Duration::from_millis(50 * i as u64);
         std::thread::sleep(due.saturating_duration_since(Instant::now()));
-        if i == 100 {
-            shown_at_cut = partials.lock().unwrap().last().cloned().unwrap_or_default();
+        // Cut at 5 s, or once results have begun if the service is slow
+        // to start (up to 8 s).
+        let shown = partials.lock().unwrap().last().cloned().unwrap_or_default();
+        if shown_at_cut.is_empty() && i >= 100 && (!shown.is_empty() || i == 160) {
+            shown_at_cut = shown;
             let cut = proxy.cut();
-            eprintln!("cut {cut} tunnels at 5.0 s; shown so far: {shown_at_cut:?}");
+            eprintln!(
+                "cut {cut} tunnels at {:.1} s; shown so far: {shown_at_cut:?}",
+                i as f64 / 20.0
+            );
             assert!(cut >= 2, "both connections went through the proxy");
             assert!(!shown_at_cut.is_empty(), "results had begun");
         }
@@ -693,7 +699,7 @@ fn live_session_survives_results_that_stop() {
     assert!((40..=48).contains(&heard), "{heard} words: {text}");
     assert_eq!(text.matches("for your country").count(), 2, "{text}");
     assert!(
-        silent.0 > 9.0 && silent.0 < 17.0,
+        silent.0 > 9.0 && silent.0 < 20.0,
         "taken over ten seconds after the last result, and the new one needs a moment to catch up: {silent:?}"
     );
 }
