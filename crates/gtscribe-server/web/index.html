@@ -57,6 +57,7 @@ language, press the button and talk; or choose a recording.</p>
   <label><input type="checkbox" id="punctuate" checked> Punctuation</label>
   <label><input type="checkbox" id="grammar" checked> Grammar fixes (English)</label>
   <label><input type="checkbox" id="format" checked> Capitals</label>
+  <label><input type="checkbox" id="clean"> Leave out stutters and fillers (English)</label>
   <br>
   <label>Stop by itself after
     <select id="auto_stop">
@@ -89,7 +90,7 @@ relay and on to Google's speech service; nothing is kept here.
   let session = null;
 
   // The page's settings, kept for the next visit.
-  const fields = ["locale", "punctuate", "grammar", "format", "auto_stop", "steady_level", "raw"];
+  const fields = ["locale", "punctuate", "grammar", "clean", "format", "auto_stop", "steady_level", "raw"];
   try {
     const saved = JSON.parse(localStorage.getItem("gtscribe-settings") || "{}");
     for (const id of fields) {
@@ -111,6 +112,7 @@ relay and on to Google's speech service; nothing is kept here.
       settings: {
         punctuate: $("punctuate").checked,
         grammar: $("grammar").checked,
+        clean: $("clean").checked,
         format: $("format").checked,
         auto_stop: $("auto_stop").value,
         steady_level: $("steady_level").checked,
