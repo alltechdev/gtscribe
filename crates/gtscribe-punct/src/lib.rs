@@ -809,6 +809,8 @@ pub fn is_word_char(c: char) -> bool {
 
 /// Split punctuated text into lower-case words and the mark after each.
 /// Used to build training and evaluation data from ordinary sentences.
+const TITLES: [&str; 8] = ["mr", "mrs", "ms", "dr", "prof", "jr", "sr", "st"];
+
 pub fn labelled_words(text: &str) -> (Vec<String>, Vec<Mark>) {
     let (mut words, mut marks) = (Vec::new(), Vec::new());
     for token in text.split_whitespace() {
@@ -829,6 +831,12 @@ pub fn labelled_words(text: &str) -> (Vec<String>, Vec<Mark>) {
             .collect::<String>()
             .to_lowercase()
             .replace('\u{2019}', "'");
+        // The full stop of a title ("Dr. Smith") ends no sentence.
+        let mark = if trailing.ends_with('.') && TITLES.contains(&word.as_str()) {
+            Mark::None
+        } else {
+            mark
+        };
         if word.is_empty() {
             // Punctuation standing alone attaches to the previous word.
             if let (Some(last), true) = (marks.last_mut(), mark != Mark::None) {

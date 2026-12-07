@@ -653,6 +653,17 @@ Must run on low-end phones and old desktops, so it is tiered:
 - [~] Commas: with the recurrent model 94 % precision and 76 % recall on
       the category set, 62.6 % and 35.1 % on held-out text (the linear
       model: 82 % / 73 % and 62.1 % / 28.1 %): still few on running text
+- [x] Comma lean (6 December): a comma where no sentence end was chosen
+      gets +0.75 on its logit in English, sentence ends untouched. Comma F1
+      on speech recognized live: LibriSpeech 48.7 → 53.0 %, long dictation
+      46.8 → 49.1 %, parliament 44.7 → 45.4 %, earnings calls 34.2 →
+      40.1 %. Each other language has its own, measured the same way (up
+      to +19 points; German and Ukrainian keep 0). On the preview relay
+- [~] Commas taught by the large model (6 December): its commas added
+      where ours put none would reach 61.1 / 56.6 / 55.0 / 47.4 % comma F1
+      on the same four sets. Not shipped: our models stay the default.
+      Instead the large model labels the training text (`teach.rs`, the
+      `teach` workflow); our model is being trained on it
 - [x] The weight a pause gives a comma measured again with the recurrent
       model on two kinds of live clips (400 LibriSpeech, 647 FLEURS
       recognized live on 5 December): 16 per second, fitted for the linear
@@ -757,15 +768,17 @@ Must run on low-end phones and old desktops, so it is tiered:
 - [x] Formatter and automatic punctuation available in the CLI
       (`--text-mode`), C (`gts_format`) and Java (`Gtscribe.format`);
       each verified by its live test
-- [ ] Punctuation model in Rust (sherpa-onnx CT-Transformer through its C
-      API), with the word-sequence guard. Not pursued so far: sherpa-onnx is
-      C++, against the Rust-only rule; the large model candidate above uses
-      a pure-Rust ONNX runtime instead
-- [~] Punctuation test set: statements, questions, exclamations, lists,
+- [x] Punctuation model in Rust: sherpa-onnx (C++) dropped for the
+      Rust-only rule; the large model runs on a pure-Rust ONNX runtime, and
+      our own models are Rust end to end
+- [x] Punctuation test set: statements, questions, exclamations, lists,
       quotes, abbreviations (`i.e.`, `e.g.`, `Dr.`), numbers, run-ons,
       fragments, slang, contractions; scored per mark (precision/recall).
-      The 154-case set covers these and is scored per mark, except
-      exclamations, quotes and abbreviations, which have no cases yet
+      176 cases, every category above included (6 December: 8
+      exclamations, 6 quotes, 8 abbreviations). Abbreviations all right
+      (a title's full stop no longer counts as a sentence end, in training
+      text too); exclamations 7 of 8; quotes 1 of 6: the comma before
+      quoted speech ("She said, "I'll call"") is missed
 - [x] Compare candidate models and pick by score, not by assumption: on
       the same 16,000 held-out utterances the linear model 30.9 % exactly
       right, the large one 32.5 %, the recurrent one 37.6 % (sentence end
@@ -938,8 +951,7 @@ Must run on low-end phones and old desktops, so it is tiered:
       weights of that day: 40 % of commas found, not 30 %; 31.8 % exactly
       right, not 31.2 %; sentence end F1 91.6 %, not 92.5 %). Corrected in
       docs/text-quality.md; slacks of −0.2, −0.1 and 0 score the same
-- [ ] Spontaneous speech to measure punctuation on (in progress, 6
-      December): 836 stretches of 16 earnings calls (Earnings-22, 11.2
+- [x] Spontaneous speech to measure punctuation on (6 December): 836 stretches of 16 earnings calls (Earnings-22, 11.2
       hours, real pauses from the calls' own audio) and 1,646 VoxPopuli
       parliament segments (4.6 hours), being recognized live at speaking
       speed (docs/measuring.md). All 832 call stretches (word error rate
