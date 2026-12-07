@@ -317,11 +317,18 @@ fn live_tls_resumption_between_sessions() {
             capture: Some(capture.clone()),
             ..opts()
         };
-        assert_eq!(
-            recognize(&audio[..], false, &o, |_| {}).unwrap().text,
-            EXPECTED,
-            "session {i}"
-        );
+        // A network hiccup on a CI runner is not what this test is about:
+        // the session is tried again.
+        let text = (0..3)
+            .find_map(|_| match recognize(&audio[..], false, &o, |_| {}) {
+                Ok(t) => Some(t.text),
+                Err(e) => {
+                    eprintln!("session {i}: {e}; again");
+                    None
+                }
+            })
+            .expect("a session in three tries");
+        assert_eq!(text, EXPECTED, "session {i}");
         let c = capture.lock().unwrap();
         seen.push((c.down_tls_resumed, c.up_tls_resumed));
     }
