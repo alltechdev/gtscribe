@@ -19,14 +19,30 @@
 use gtscribe_punct::is_word_char;
 use std::io::{BufRead, Write};
 
-/// The words of a line, lower-cased; None if a token holds anything but
-/// word characters and edge punctuation (numbers with a point, symbols).
+/// A token as the punctuation trainer reads it, case kept: edge
+/// punctuation off, and inside it only word characters, apostrophes and
+/// hyphens ("$758.8," -> "7588", "non-recurring" stays).
+fn word(token: &str) -> String {
+    token
+        .trim_matches(|c: char| !is_word_char(c))
+        .chars()
+        .filter(|c| is_word_char(*c) || matches!(c, '\'' | '\u{2019}' | '-'))
+        .collect()
+}
+
+/// The mark at the end of a token, if any.
+fn mark(token: &str) -> Option<char> {
+    token
+        .trim_end_matches(['"', '\'', ')', ']', '\u{201d}', '\u{2019}'])
+        .chars()
+        .last()
+        .filter(|c| matches!(c, '.' | '?' | '!' | ',' | ';' | ':'))
+}
+
+/// The words of a line, lower-cased; None if a token has no word in it.
 fn plain_words(line: &str) -> Option<Vec<String>> {
     line.split_whitespace()
-        .map(|t| {
-            let w = t.trim_matches(|c: char| !is_word_char(c));
-            (!w.is_empty() && w.chars().all(is_word_char)).then(|| w.to_lowercase())
-        })
+        .map(|t| Some(word(t).to_lowercase()).filter(|w| !w.is_empty()))
         .collect()
 }
 
@@ -89,18 +105,22 @@ fn main() {
             let mut clean_tokens = clean.split_whitespace();
             let mut sentence = String::new();
             let mut opens = true;
-            for ((word, said), &k) in raw_words.iter().zip(raw.split_whitespace()).zip(&keep) {
+            for ((lower, said), &k) in raw_words.iter().zip(raw.split_whitespace()).zip(&keep) {
                 if !sentence.is_empty() {
                     sentence.push(' ');
                 }
                 if !k {
-                    sentence.push_str(word);
+                    sentence.push_str(lower);
                     continue;
                 }
                 let token = clean_tokens.next().expect("one token per kept word");
-                let ends = token.ends_with(['.', '?', '!']);
-                let bang = token.ends_with('!');
-                let token = token.trim_end_matches('!');
+                let m = mark(token);
+                let ends = matches!(m, Some('.' | '?' | '!'));
+                let bang = m == Some('!');
+                let token = &match m {
+                    Some(c) if c != '!' => format!("{}{c}", word(token)),
+                    _ => word(token),
+                };
                 let named = said.starts_with(char::is_uppercase);
                 if opens && !named && !sentence.trim().is_empty() {
                     // The teacher began its sentence here, but the sentence
