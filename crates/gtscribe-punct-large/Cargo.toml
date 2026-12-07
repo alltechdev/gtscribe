@@ -14,6 +14,12 @@ rust-version = "1.85"
 
 [dependencies]
 tract-onnx = "0.23"
+ort = { version = "=2.0.0-rc.15", features = ["cuda"], optional = true }
+
+[features]
+# ONNX Runtime with CUDA (`LargeModel::load_gpu`), for labelling training
+# text in bulk on an NVIDIA GPU. Needs the CUDA 12 runtime and cuDNN 9.
+gpu = ["dep:ort"]
 
 [dev-dependencies]
 gtscribe-punct = { path = "../gtscribe-punct" }

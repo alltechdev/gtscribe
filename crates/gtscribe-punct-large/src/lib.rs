@@ -24,10 +24,7 @@ type Plan = Arc<TypedRunnableModel>;
 
 pub struct LargeModel {
     spm: spm::Spm,
-    /// One plan for every length: the input's length is a symbol, so the
-    /// weights are held once (a plan per length held a copy each, 5.5 GB
-    /// after a few dozen lengths).
-    plan: Plan,
+    backend: Backend,
     /// Punctuation classes after a token, in the model's order.
     post: Vec<String>,
     /// Start and end token ids, where the vocabulary file's own are not the
@@ -35,11 +32,30 @@ pub struct LargeModel {
     ends: Option<(u32, u32)>,
 }
 
+enum Backend {
+    /// One plan for every length: the input's length is a symbol, so the
+    /// weights are held once (a plan per length held a copy each, 5.5 GB
+    /// after a few dozen lengths).
+    Tract(Plan),
+    /// ONNX Runtime on an NVIDIA GPU (feature `gpu`), for labelling
+    /// training text in bulk.
+    #[cfg(feature = "gpu")]
+    Gpu(std::sync::Mutex<ort::session::Session>),
+}
+
+/// What the model says about each token of a batch of equally long inputs:
+/// the class after it, and per character whether it is a capital.
+struct Labels {
+    post: Vec<i64>,
+    cap: Vec<bool>,
+    length: usize,
+    max_chars: usize,
+}
+
 impl LargeModel {
     /// Load the ONNX model and its SentencePiece vocabulary.
     pub fn load(onnx: &std::path::Path, vocabulary: &std::path::Path) -> Result<LargeModel, String> {
-        let bytes = std::fs::read(vocabulary).map_err(|e| format!("{}: {e}", vocabulary.display()))?;
-        let spm = spm::Spm::load(&bytes)?;
+        let spm = Self::vocabulary(vocabulary)?;
         let model = tract_onnx::onnx().model_for_path(onnx).map_err(|e| format!("{}: {e}", onnx.display()))?;
         let length = model.sym("S");
         let plan = model
@@ -50,7 +66,29 @@ impl LargeModel {
             .and_then(|m| m.into_optimized())
             .and_then(|m| m.into_runnable())
             .map_err(|e| e.to_string())?;
-        Ok(LargeModel { spm, plan, post: POST.iter().map(|&p| p.to_owned()).collect(), ends: None })
+        Ok(Self::with_backend(spm, Backend::Tract(plan)))
+    }
+
+    /// Load it to run on the GPU through ONNX Runtime with CUDA; fails if
+    /// there is no usable GPU.
+    #[cfg(feature = "gpu")]
+    pub fn load_gpu(onnx: &std::path::Path, vocabulary: &std::path::Path) -> Result<LargeModel, String> {
+        use ort::execution_providers::CUDAExecutionProvider;
+        let spm = Self::vocabulary(vocabulary)?;
+        let session = ort::session::Session::builder()
+            .and_then(|b| b.with_execution_providers([CUDAExecutionProvider::default().build().error_on_failure()]))
+            .and_then(|b| b.commit_from_file(onnx))
+            .map_err(|e| format!("{}: {e}", onnx.display()))?;
+        Ok(Self::with_backend(spm, Backend::Gpu(std::sync::Mutex::new(session))))
+    }
+
+    fn vocabulary(path: &std::path::Path) -> Result<spm::Spm, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        spm::Spm::load(&bytes)
+    }
+
+    fn with_backend(spm: spm::Spm, backend: Backend) -> LargeModel {
+        LargeModel { spm, backend, post: POST.iter().map(|&p| p.to_owned()).collect(), ends: None }
     }
 
     /// Take the classes after a token from the model's `config.yaml`
@@ -77,21 +115,49 @@ impl LargeModel {
         Ok(self)
     }
 
-    fn run(&self, pieces: &[(u32, String)], out: &mut String) -> Result<(), String> {
-        let mut ids: Vec<i64> = Vec::with_capacity(pieces.len() + 2);
+    /// Run the model on `batch` inputs of the same number of pieces.
+    fn infer(&self, inputs: &[&[(u32, String)]]) -> Result<Labels, String> {
         let (bos, eos) = self.ends.unwrap_or((self.spm.bos, self.spm.eos));
-        ids.push(i64::from(bos));
-        ids.extend(pieces.iter().map(|p| i64::from(p.0)));
-        ids.push(i64::from(eos));
-        let n = ids.len();
-        let input: Tensor = tract_ndarray::Array2::from_shape_vec((1, n), ids).map_err(|e| e.to_string())?.into();
-        let result = self.plan.run(tvec!(input.into())).map_err(|e| e.to_string())?;
-        let post = result[1].to_plain_array_view::<i64>().map_err(|e| e.to_string())?;
-        let cap = result[2].to_plain_array_view::<bool>().map_err(|e| e.to_string())?;
-        let max_chars = cap.shape()[2];
+        let length = inputs[0].len() + 2;
+        let mut ids: Vec<i64> = Vec::with_capacity(inputs.len() * length);
+        for pieces in inputs {
+            ids.push(i64::from(bos));
+            ids.extend(pieces.iter().map(|p| i64::from(p.0)));
+            ids.push(i64::from(eos));
+        }
+        match &self.backend {
+            Backend::Tract(plan) => {
+                let mut labels = Labels { post: Vec::new(), cap: Vec::new(), length, max_chars: 0 };
+                for row in ids.chunks(length) {
+                    let input: Tensor = tract_ndarray::Array2::from_shape_vec((1, length), row.to_vec())
+                        .map_err(|e| e.to_string())?
+                        .into();
+                    let result = plan.run(tvec!(input.into())).map_err(|e| e.to_string())?;
+                    let post = result[1].to_plain_array_view::<i64>().map_err(|e| e.to_string())?;
+                    let cap = result[2].to_plain_array_view::<bool>().map_err(|e| e.to_string())?;
+                    labels.max_chars = cap.shape()[2];
+                    labels.post.extend(post.iter());
+                    labels.cap.extend(cap.iter());
+                }
+                Ok(labels)
+            }
+            #[cfg(feature = "gpu")]
+            Backend::Gpu(session) => {
+                let input = ort::value::Tensor::from_array(([inputs.len(), length], ids)).map_err(|e| e.to_string())?;
+                let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
+                let out = session.run(ort::inputs![input]).map_err(|e| e.to_string())?;
+                let (_, post) = out[1].try_extract_tensor::<i64>().map_err(|e| e.to_string())?;
+                let (shape, cap) = out[2].try_extract_tensor::<bool>().map_err(|e| e.to_string())?;
+                Ok(Labels { post: post.to_vec(), cap: cap.to_vec(), length, max_chars: shape[2] as usize })
+            }
+        }
+    }
+
+    /// Write the `row`th input of a batch with its labels after `out`.
+    fn write(&self, pieces: &[(u32, String)], labels: &Labels, row: usize, out: &mut String) {
         for (k, (_, piece)) in pieces.iter().enumerate() {
-            let i = k + 1; // position 0 is the start token
-            let label = self.post.get(post[[0, i]] as usize).map_or("", String::as_str);
+            let i = row * labels.length + k + 1; // position 0 is the start token
+            let label = self.post.get(labels.post[i] as usize).map_or("", String::as_str);
             for (j, c) in piece.chars().enumerate() {
                 if c == '\u{2581}' {
                     if !out.is_empty() {
@@ -99,7 +165,7 @@ impl LargeModel {
                     }
                     continue;
                 }
-                if j < max_chars && cap[[0, i, j]] {
+                if j < labels.max_chars && labels.cap[i * labels.max_chars + j] {
                     out.extend(c.to_uppercase());
                 } else {
                     out.push(c);
@@ -112,25 +178,61 @@ impl LargeModel {
                 out.push_str(label);
             }
         }
-        Ok(())
+    }
+
+    /// The pieces of a text, in runs short enough for the model.
+    fn chunks(&self, text: &str) -> Vec<Vec<(u32, String)>> {
+        let mut chunks = vec![Vec::new()];
+        for word in text.to_lowercase().split_whitespace() {
+            let pieces = self.spm.encode(word);
+            let last = chunks.last_mut().expect("one chunk");
+            if last.len() + pieces.len() > MAX_TOKENS - 2 && !last.is_empty() {
+                chunks.push(pieces);
+            } else {
+                last.extend(pieces);
+            }
+        }
+        chunks.retain(|c| !c.is_empty());
+        chunks
     }
 
     /// Punctuate and capitalize unpunctuated text. Input is lower-cased
     /// first, as the model expects; long input is processed in pieces.
     pub fn punctuate(&self, text: &str) -> Result<String, String> {
-        let lower = text.to_lowercase();
         let mut out = String::with_capacity(text.len() + 16);
-        let mut batch: Vec<(u32, String)> = Vec::new();
-        for word in lower.split_whitespace() {
-            let pieces = self.spm.encode(word);
-            if batch.len() + pieces.len() > MAX_TOKENS - 2 && !batch.is_empty() {
-                self.run(&batch, &mut out)?;
-                batch.clear();
-            }
-            batch.extend(pieces);
+        for chunk in self.chunks(text) {
+            let labels = self.infer(&[&chunk])?;
+            self.write(&chunk, &labels, 0, &mut out);
         }
-        if !batch.is_empty() {
-            self.run(&batch, &mut out)?;
+        Ok(out)
+    }
+
+    /// [`punctuate`](Self::punctuate) for many texts at once: inputs of the
+    /// same length go through the model together (on the GPU, up to
+    /// `batch` at a time), which is much faster there.
+    pub fn punctuate_all(&self, texts: &[String], batch: usize) -> Result<Vec<String>, String> {
+        let mut out = vec![String::new(); texts.len()];
+        let chunked: Vec<Vec<Vec<(u32, String)>>> = texts.iter().map(|t| self.chunks(t)).collect();
+        // Texts of one chunk, by length; longer ones one at a time.
+        let mut by_length: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+        for (t, chunks) in chunked.iter().enumerate() {
+            if chunks.len() == 1 {
+                by_length.entry(chunks[0].len()).or_default().push(t);
+            } else {
+                for chunk in chunks {
+                    let labels = self.infer(&[chunk])?;
+                    self.write(chunk, &labels, 0, &mut out[t]);
+                }
+            }
+        }
+        for group in by_length.values() {
+            for part in group.chunks(batch.max(1)) {
+                let inputs: Vec<&[(u32, String)]> = part.iter().map(|&t| &chunked[t][0][..]).collect();
+                let labels = self.infer(&inputs)?;
+                for (row, &t) in part.iter().enumerate() {
+                    self.write(&chunked[t][0], &labels, row, &mut out[t]);
+                }
+            }
         }
         Ok(out)
     }
