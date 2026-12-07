@@ -1541,6 +1541,10 @@ quickly, capture evidence, and make most fixes shippable as data.
       dependency). Built again with 1.85 at the end of 4 December
       (`cargo +1.85.0 build --workspace`), after WAV input, the relay's
       POST endpoint and the scorer's additions
-- [ ] Packaging: crates.io, Maven/AAR, Swift Package
+- [~] Packaging: crates.io, Maven/AAR, Swift Package. crates.io ready (6
+      December): all nine crates package and build on their own
+      (`cargo publish --workspace --dry-run`); the `publish` workflow
+      uploads them once the repository has a CARGO_REGISTRY_TOKEN secret.
+      Maven/AAR and a Swift package with a downloadable XCFramework: to do
 - [x] Licence texts in the repository (`LICENSE-APACHE`, `LICENSE-MIT`), as
       the manifests say (MIT OR Apache-2.0)

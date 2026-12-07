@@ -8,9 +8,9 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-gtscribe-text = { path = "../gtscribe-text" }
-gtscribe-grammar = { path = "../gtscribe-grammar" }
-gtscribe-punct = { path = "../gtscribe-punct" }
+gtscribe-text = { version = "0.1.0", path = "../gtscribe-text" }
+gtscribe-grammar = { version = "0.1.0", path = "../gtscribe-grammar" }
+gtscribe-punct = { version = "0.1.0", path = "../gtscribe-punct" }
 
 [dev-dependencies]
-gtscribe-core = { path = "../gtscribe-core" }
+gtscribe-core = { version = "0.1.0", path = "../gtscribe-core" }

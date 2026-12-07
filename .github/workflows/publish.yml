@@ -1,0 +1,23 @@
+# Publish the crates to crates.io, in dependency order. Started by hand
+# only ("Run workflow"); a dry run unless told otherwise. A real run needs
+# the repository secret CARGO_REGISTRY_TOKEN (a crates.io API token).
+name: publish
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Package and build every crate without uploading
+        type: boolean
+        default: true
+
+jobs:
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --workspace --exclude gtscribe-tools ${{ inputs.dry_run && '--dry-run' || '' }}

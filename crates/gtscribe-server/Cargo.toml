@@ -12,10 +12,10 @@ name = "gtscribe-server"
 path = "src/main.rs"
 
 [dependencies]
-gtscribe-core = { path = "../gtscribe-core" }
-gtscribe-text = { path = "../gtscribe-text" }
-gtscribe-grammar = { path = "../gtscribe-grammar" }
-gtscribe-auto = { path = "../gtscribe-auto" }
+gtscribe-core = { version = "0.1.0", path = "../gtscribe-core" }
+gtscribe-text = { version = "0.1.0", path = "../gtscribe-text" }
+gtscribe-grammar = { version = "0.1.0", path = "../gtscribe-grammar" }
+gtscribe-auto = { version = "0.1.0", path = "../gtscribe-auto" }
 
 [dev-dependencies]
 serde_json = "1"

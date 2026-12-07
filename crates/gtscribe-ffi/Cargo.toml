@@ -12,10 +12,10 @@ name = "gtscribe"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-gtscribe-core = { path = "../gtscribe-core" }
-gtscribe-text = { path = "../gtscribe-text" }
-gtscribe-grammar = { path = "../gtscribe-grammar" }
-gtscribe-auto = { path = "../gtscribe-auto", optional = true }
+gtscribe-core = { version = "0.1.0", path = "../gtscribe-core" }
+gtscribe-text = { version = "0.1.0", path = "../gtscribe-text" }
+gtscribe-grammar = { version = "0.1.0", path = "../gtscribe-grammar" }
+gtscribe-auto = { version = "0.1.0", path = "../gtscribe-auto", optional = true }
 
 [features]
 # The built-in punctuation model adds about 0.8 MB.
