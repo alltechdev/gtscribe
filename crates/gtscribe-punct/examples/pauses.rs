@@ -1,6 +1,6 @@
 //! Measure pauses in live speech as a punctuation signal.
 //!
-//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below [end_from end_cap [cap]]] [--model FILE] [--other-language] [--show]
+//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below [end_from end_cap [cap]]] [--model FILE] [--other-language] [--comma-lean X] [--show]
 //!
 //! Each line: id, the recognizer's words, the silence in seconds after each
 //! word, and the reference mark after each word (`_` none, `,` `.` `?`),
@@ -25,11 +25,14 @@ struct Clip {
     /// Optional fifth column: what the voice says at each pause besides
     /// its length, in logits (positive: a sentence end).
     cues: Vec<f32>,
+    /// Optional sixth column: 1 where another model puts a comma; added
+    /// where this one puts no mark.
+    hints: Vec<bool>,
 }
 
 fn parse(line: &str) -> Option<Clip> {
     let f: Vec<&str> = line.split('\t').collect();
-    if f.len() != 4 && f.len() != 5 {
+    if !(4..=6).contains(&f.len()) {
         return None;
     }
     let cues: Vec<f32> = match f.get(4) {
@@ -39,6 +42,7 @@ fn parse(line: &str) -> Option<Clip> {
             .collect::<Option<_>>()?,
         None => Vec::new(),
     };
+    let hints: Vec<bool> = f.get(5).map(|h| h.split(' ').map(|x| x == "1").collect()).unwrap_or_default();
     let words: Vec<String> = f[1].split(' ').map(str::to_owned).collect();
     let pauses: Vec<f32> = f[2]
         .split(' ')
@@ -60,6 +64,7 @@ fn parse(line: &str) -> Option<Clip> {
             pauses,
             gold,
             cues,
+            hints,
         },
     )
 }
@@ -73,11 +78,18 @@ fn run(model: &Model, clips: &[&Clip], timed: bool) -> Stats {
         .iter()
         .map(|c| {
             let refs: Vec<&str> = c.words.iter().map(String::as_str).collect();
-            if timed {
+            let mut marks = if timed {
                 model.predict_cued_from(&refs, Some(&c.pauses[..]), &c.cues, 0)
             } else {
                 model.predict_timed(&refs, None)
+            };
+            let last = marks.len().saturating_sub(1);
+            for (i, m) in marks.iter_mut().enumerate().take(last) {
+                if c.hints.get(i) == Some(&true) && *m == Mark::None {
+                    *m = Mark::Comma;
+                }
             }
+            marks
         })
         .collect();
     score(&test, &predicted)
@@ -125,6 +137,10 @@ fn main() {
         .collect();
     let mut model = other.unwrap_or_else(english);
     model.options.english_rules = !other_language;
+    if let Some(i) = args.iter().position(|a| a == "--comma-lean") {
+        model.options.comma_lean = args[i + 1].parse().expect("--comma-lean <number>");
+        args.drain(i..=i + 1);
+    }
     println!(
         "{} clips, {} words",
         clips.len(),

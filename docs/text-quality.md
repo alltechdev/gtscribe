@@ -191,7 +191,7 @@ utterances of each source (run 47415921322):
 | Question mark F1 | 69.2 % | 76.9 % | **79.6 %** |
 | Comma F1 | 31.5 % | **55.1 %** | 44.7 % |
 | Category set, exactly right | 73 % | 81 % | **87 %** |
-| Peak memory | a few MB | 5.5 GB | a few MB |
+| Peak memory | a few MB | 5.5 GB (430 MB since 6 December) | a few MB |
 | Time per utterance | under 0.1 ms | about 37 ms (CI runner) | about 1 ms |
 
 (The last column was measured on 5 December on the same 16,000

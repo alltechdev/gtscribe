@@ -739,11 +739,12 @@ Must run on low-end phones and old desktops, so it is tiered:
       (run 47415921322) on the first 2,000 utterances of every source:
       32.5 % exact against 30.9 % for the built-in model, sentence end F1
       82.6 against 76.9 %, comma F1 55.1 against 31.5 %; category set 81 %
-      exact against 73 %. But 5.5 GB peak memory and about 37 ms per
-      utterance: an option for desktops and the relay, not phones. Not yet
-      selectable in the CLI or relay. Since 5 December the built-in model
-      is ahead of it on all of these but commas (37.6 % exact, sentence end
-      F1 84.8 %, comma F1 44.7 %, category set 87 %)
+      exact against 73 %. 430 MB peak memory (5.5 GB before one plan
+      served every input length) and about 17 ms per utterance. Since 5
+      December the built-in model is ahead of it on all of these but commas
+      (37.6 % exact, sentence end F1 84.8 %, comma F1 44.7 %, category set
+      87 %). Our own models stay the default; the large one is used as a
+      teacher for their commas (`examples/teach.rs`)
 
 - [x] Deterministic formatter in Rust (`gtscribe-text`): capitalization,
       pronoun "I", spoken commands, literal-word prefix, protected spans

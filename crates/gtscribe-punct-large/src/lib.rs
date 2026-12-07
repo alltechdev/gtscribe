@@ -11,8 +11,7 @@
 
 mod spm;
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tract_onnx::prelude::*;
 
 /// Longest input the model was trained on, in tokens, including the two
@@ -25,9 +24,10 @@ type Plan = Arc<TypedRunnableModel>;
 
 pub struct LargeModel {
     spm: spm::Spm,
-    model: InferenceModel,
-    /// One optimized plan per input length; building one takes ~0.1 s.
-    plans: Mutex<HashMap<usize, Plan>>,
+    /// One plan for every length: the input's length is a symbol, so the
+    /// weights are held once (a plan per length held a copy each, 5.5 GB
+    /// after a few dozen lengths).
+    plan: Plan,
 }
 
 impl LargeModel {
@@ -36,27 +36,16 @@ impl LargeModel {
         let bytes = std::fs::read(vocabulary).map_err(|e| format!("{}: {e}", vocabulary.display()))?;
         let spm = spm::Spm::load(&bytes)?;
         let model = tract_onnx::onnx().model_for_path(onnx).map_err(|e| format!("{}: {e}", onnx.display()))?;
-        Ok(LargeModel { spm, model, plans: Mutex::new(HashMap::new()) })
-    }
-
-    fn plan(&self, tokens: usize) -> Result<Plan, String> {
-        let mut plans = self.plans.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(p) = plans.get(&tokens) {
-            return Ok(p.clone());
-        }
-        let plan = self
-            .model
-            .clone()
-            .with_input_fact(0, InferenceFact::dt_shape(i64::datum_type(), tvec!(1, tokens)))
+        let length = model.sym("S");
+        let plan = model
+            .with_input_fact(
+                0,
+                InferenceFact::dt_shape(i64::datum_type(), tvec!(1.to_dim(), length.to_dim())),
+            )
             .and_then(|m| m.into_optimized())
             .and_then(|m| m.into_runnable())
             .map_err(|e| e.to_string())?;
-        // Lengths vary with every utterance; keep the cache bounded.
-        if plans.len() >= 64 {
-            plans.clear();
-        }
-        plans.insert(tokens, plan.clone());
-        Ok(plan)
+        Ok(LargeModel { spm, plan })
     }
 
     fn run(&self, pieces: &[(u32, String)], out: &mut String) -> Result<(), String> {
@@ -66,7 +55,7 @@ impl LargeModel {
         ids.push(i64::from(self.spm.eos));
         let n = ids.len();
         let input: Tensor = tract_ndarray::Array2::from_shape_vec((1, n), ids).map_err(|e| e.to_string())?.into();
-        let result = self.plan(n)?.run(tvec!(input.into())).map_err(|e| e.to_string())?;
+        let result = self.plan.run(tvec!(input.into())).map_err(|e| e.to_string())?;
         let post = result[1].to_plain_array_view::<i64>().map_err(|e| e.to_string())?;
         let cap = result[2].to_plain_array_view::<bool>().map_err(|e| e.to_string())?;
         let max_chars = cap.shape()[2];
