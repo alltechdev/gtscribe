@@ -1,6 +1,6 @@
 //! Measure pauses in live speech as a punctuation signal.
 //!
-//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below [end_from end_cap [cap]]] [--model FILE] [--other-language] [--comma-lean X] [--end-bias X] [--show]
+//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below [end_from end_cap [cap]]] [--model FILE] [--other-language] [--comma-lean X] [--end-bias X] [--fit-all] [--show]
 //!
 //! Each line: id, the recognizer's words, the silence in seconds after each
 //! word, and the reference mark after each word (`_` none, `,` `.` `?`),
@@ -206,7 +206,11 @@ fn main() {
                 / fits.len() as f64
         };
         let mut best_score = together(&model);
-        let grids: [&[f32]; 8] = [
+        // `--fit-all`: the comma lean and the sentence end bias are fitted
+        // too, so that models trained differently are compared each at
+        // its best.
+        let fit_all = args.iter().any(|a| a == "--fit-all");
+        let grids: [&[f32]; 10] = [
             &[0.1, 0.15, 0.2, 0.25, 0.3, 0.4],
             &[0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0],
             &[0.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0],
@@ -215,10 +219,31 @@ fn main() {
             &[0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8],
             &[0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0],
             &[0.5, 0.75, 1.0, 1.5],
+            &[-1.0, -0.5, 0.0, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0],
+            &[-1.5, -1.0, -0.5, -0.25, 0.0, 0.25, 0.5, 1.0],
         ];
         for _round in 0..3 {
             for (k, grid) in grids.iter().enumerate() {
+                if k >= 8 && !fit_all {
+                    continue;
+                }
                 for &v in grid.iter() {
+                    if k >= 8 {
+                        let keep = (model.options.comma_lean, model.options.end_bias);
+                        if k == 8 {
+                            model.options.comma_lean = v;
+                        } else {
+                            model.options.end_bias = v;
+                        }
+                        model.options.pause = best;
+                        let s = together(&model);
+                        if s > best_score + 1e-9 {
+                            best_score = s;
+                        } else {
+                            (model.options.comma_lean, model.options.end_bias) = keep;
+                        }
+                        continue;
+                    }
                     let mut w = best;
                     match k {
                         0 => w.min = v,
@@ -240,7 +265,10 @@ fn main() {
         }
         best
     };
-    println!("weights: {weights:?}");
+    println!(
+        "weights: {weights:?}, comma lean {}, end bias {}",
+        model.options.comma_lean, model.options.end_bias
+    );
     model.options.pause = weights;
     if show {
         for clip in &clips {
