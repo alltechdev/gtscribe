@@ -1,6 +1,8 @@
 import { apiInitializer } from "discourse/lib/api";
 import I18n, { i18n } from "discourse-i18n";
+import GtscribeEditorMic from "../components/gtscribe-editor-mic";
 import { MicrophoneError, RelayError, startDictation } from "../lib/gtscribe-client";
+import state from "../lib/gtscribe-state";
 
 // Characters that Markdown would read as formatting, escaped so that dictated
 // text stays as spoken; and the starts of lists, headings and quotes.
@@ -67,6 +69,7 @@ export default apiInitializer((api) => {
   }
 
   function setListening(on) {
+    state.listening = on;
     const button = document.querySelector(".d-editor-button-bar .gtscribe-button");
     button?.classList.toggle("gtscribe-listening", on);
     button?.setAttribute("aria-pressed", String(on));
@@ -113,13 +116,17 @@ export default apiInitializer((api) => {
     };
   }
 
+  state.icon = settings.button_icon?.trim() || "microphone-lines";
+  state.available = true;
+  api.renderInOutlet("after-d-editor", GtscribeEditorMic);
+
   api.onToolbarCreate((toolbar) => {
     toolbar.addButton({
       id: "gtscribe-dictate",
       // First in the toolbar, where it is seen.
       group: "fontStyles",
       unshift: true,
-      icon: settings.button_icon?.trim() || "microphone-lines",
+      icon: state.icon,
       className: "gtscribe-button",
       title: themePrefix("gtscribe.start"),
       perform: async (toolbarEvent) => {
@@ -155,5 +162,6 @@ export default apiInitializer((api) => {
   api.onAppEvent("composer:closed", () => {
     session?.dictation.cancel();
     session = null;
+    state.listening = false;
   });
 });
