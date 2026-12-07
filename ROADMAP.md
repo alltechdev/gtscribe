@@ -664,6 +664,19 @@ Must run on low-end phones and old desktops, so it is tiered:
       on the same four sets. Not shipped: our models stay the default.
       Instead the large model labels the training text (`teach.rs`, the
       `teach` workflow); our model is being trained on it
+- [~] Training at scale (6 December): the large models run on an NVIDIA
+      GPU through ONNX Runtime (`gtscribe-punct-large` feature `gpu`,
+      `teach --gpu`), 11,600 lines a second against about 30 on one CPU
+      core, labels the same as on the CPU for 2,993 of 3,000 lines. The
+      whole English training text (10 million lines) is taught; the
+      47-language model of the same kind (`--config`) teaches 14 of the 16
+      other languages (not Hebrew or Vietnamese). One more pass of the
+      shipped English model over 1.6 million taught lines was not better
+      than the shipped model on live speech (it also moved its sentence
+      ends); models trained from the start on all of it, at four sizes,
+      are next. More speech to measure and fit on: LibriSpeech-PC
+      train-clean-100, VoxPopuli in English, German, French, Spanish,
+      Italian, Polish and Dutch, and all of Earnings-22, recognized live
 - [x] The weight a pause gives a comma measured again with the recurrent
       model on two kinds of live clips (400 LibriSpeech, 647 FLEURS
       recognized live on 5 December): 16 per second, fitted for the linear
