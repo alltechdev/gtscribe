@@ -197,10 +197,32 @@ Set when the relay starts (`gtscribe-server --help`):
 | `--max-sessions-per-visitor N` | none | sessions at once from one visitor |
 | `--minutes-per-visitor-per-hour N` | none | minutes of sessions one visitor may use in any hour; a session is cut to what is left |
 
+| `--pass-secret FILE` | none | a secret shared with a site whose members get passes: their sessions skip the per-visitor limits |
+
 A visitor is one IPv4 address, or one IPv6 /64. Behind a reverse proxy
 (nginx, Caddy, a Cloudflare tunnel), start the relay with `--behind-proxy`
 so that visitors are told apart by the address the proxy forwards
 (`X-Forwarded-For`) rather than all counted as the proxy.
+
+## Passes for a site's members
+
+A site can let its own members dictate without the per-visitor limits
+while everyone else keeps them. The site and the relay share a secret
+(`--pass-secret FILE`, 16 characters or more); the site's server gives a
+signed-in member a pass and the page adds it to the session URL
+(`/ws?pass=…` or `/transcribe?pass=…`). A pass is
+`<expiry>.<signature>`: the expiry in Unix seconds, at most a day ahead,
+and the signature HMAC-SHA256 of `gtscribe-pass:<expiry>` under the
+secret, in lower-case hex. In Ruby:
+
+```ruby
+expiry = 1.hour.from_now.to_i
+pass = "#{expiry}.#{OpenSSL::HMAC.hexdigest("SHA256", secret, "gtscribe-pass:#{expiry}")}"
+```
+
+A missing, expired or wrongly signed pass is not an error: the session
+simply counts against the visitor's limits. The limit on sessions at once
+for everyone (`--max-sessions`) applies to members too.
 
 ## The public preview
 
@@ -213,7 +235,9 @@ picker, and a file picker for recordings. Its limits:
 
 - 2 sessions at once per visitor, 32 in all;
 - 15 minutes of dictation per visitor per hour;
-- 120 seconds per session.
+- 120 seconds per session;
+- JTech Forums members (with the forum's pass) without the per-visitor
+  limits.
 
 It accepts pages from `https://gtscribe.alltech.dev` (its own test page) and
 `https://jtechforums.org`. It is a preview: it can change or go away, and

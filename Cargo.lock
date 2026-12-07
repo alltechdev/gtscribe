@@ -329,6 +329,7 @@ dependencies = [
  "gtscribe-core",
  "gtscribe-grammar",
  "gtscribe-text",
+ "ring",
  "serde_json",
 ]
 

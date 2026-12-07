@@ -7,6 +7,7 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
                        [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--punctuation-model LANG=FILE]... [--grammar] [--auto-stop S] [--steady-level] [--locale L] [--profile FILE]
                        [--max-upload-mb N] [--max-sessions-per-visitor N]
                        [--minutes-per-visitor-per-hour N] [--behind-proxy]
+                       [--pass-secret FILE]
 
   --listen ADDR        address to bind (default 127.0.0.1:8787)
   --allow-origin O     allow pages from this origin, e.g. https://forum.example
@@ -27,6 +28,9 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
                        each by the last X-Forwarded-For address of
                        connections from this machine or a private address,
                        not as one visitor
+  --pass-secret FILE   a secret shared with a site that gives its members
+                       passes (docs/relay-api.md): a session whose URL has a
+                       valid pass= skips the per-visitor limits
   --format             capitalize sentences in results
   --punctuate          also add punctuation: in full to the final result, and
                        to partials once settled (never taken back)
@@ -88,6 +92,20 @@ fn main() -> ExitCode {
             "--behind-proxy" => {
                 config.behind_proxy = true;
                 Ok(())
+            }
+            "--pass-secret" => {
+                args.next()
+                    .ok_or("--pass-secret needs a file".to_owned())
+                    .and_then(|f| std::fs::read(&f).map_err(|e| format!("{f}: {e}")))
+                    .and_then(|bytes| {
+                        let secret = String::from_utf8_lossy(&bytes).trim().as_bytes().to_vec();
+                        if secret.len() < 16 {
+                            return Err("--pass-secret: the secret must be 16 characters or more"
+                                .to_owned());
+                        }
+                        config.pass_secret = Some(secret);
+                        Ok(())
+                    })
             }
             "--max-upload-mb" => number("--max-upload-mb")
                 .map(|n| config.max_upload_bytes = n.saturating_mul(1 << 20)),

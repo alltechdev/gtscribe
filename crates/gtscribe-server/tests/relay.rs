@@ -1145,12 +1145,16 @@ fn post_from_a_page() {
 
 /// Upgrade on `/ws` with extra header lines (each ending in \r\n).
 fn upgrade_with_headers(port: u16, headers: &str) -> Client {
+    upgrade_to(port, "/ws", headers)
+}
+
+fn upgrade_to(port: u16, target: &str, headers: &str) -> Client {
     let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
     let mut reader = BufReader::new(s);
     write!(
         reader.get_mut(),
-        "GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{headers}\r\n"
+        "GET {target} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{headers}\r\n"
     )
     .unwrap();
     let mut head = String::new();
@@ -1267,6 +1271,50 @@ fn one_visitor_may_hold_only_so_many_sessions_at_once() {
         assert!(t.elapsed() < Duration::from_secs(5), "slot never released");
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+#[test]
+fn a_members_pass_skips_the_visitor_limits() {
+    let secret = b"a secret of the forum and the relay";
+    let mut config = visitor_config(1, 0, false);
+    config.pass_secret = Some(secret.to_vec());
+    let port = start(config);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let pass = gtscribe_server::make_pass(secret, now + 600);
+    let mut first = upgrade_with_headers(port, "");
+    assert!(admitted(&mut first));
+    // Without a pass a second session is refused; with one, any number run.
+    let mut second = upgrade_with_headers(port, "");
+    let refused = first_record(&mut second, Duration::from_secs(5)).unwrap();
+    assert!(
+        refused.contains("too many sessions from your address"),
+        "{refused}"
+    );
+    let mut members: Vec<Client> = (0..3)
+        .map(|_| upgrade_to(port, &format!("/ws?pass={pass}"), ""))
+        .collect();
+    for m in &mut members {
+        assert!(admitted(m));
+    }
+    // A wrong, expired or foreign pass counts for nothing.
+    let forged = gtscribe_server::make_pass(b"another secret, not the forum's", now + 600);
+    let expired = gtscribe_server::make_pass(secret, now - 1);
+    for bad in [forged, expired, format!("{}.00", now + 600)] {
+        let mut s = upgrade_to(port, &format!("/ws?pass={bad}"), "");
+        let refused = first_record(&mut s, Duration::from_secs(5)).unwrap();
+        assert!(
+            refused.contains("too many sessions from your address"),
+            "{bad}: {refused}"
+        );
+    }
+    assert!(!gtscribe_server::pass_valid(
+        secret,
+        &gtscribe_server::make_pass(secret, now + 2 * 86400),
+        now
+    ));
 }
 
 #[test]

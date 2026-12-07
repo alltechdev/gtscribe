@@ -49,6 +49,10 @@ pub struct Config {
     /// reverse proxy here, or in a container, in front of the relay). Off, every visitor behind such a proxy would
     /// share the proxy's address.
     pub behind_proxy: bool,
+    /// Secret shared with a site that hands its members passes (`pass=` in
+    /// the session URL; see [`pass_valid`]): a session with a valid pass
+    /// skips the per-visitor limits.
+    pub pass_secret: Option<Vec<u8>>,
     /// Longest session, in seconds.
     pub max_seconds: u64,
     /// Close a session that sends nothing for this long.
@@ -83,6 +87,7 @@ impl Default for Config {
             max_sessions: 16,
             max_sessions_per_visitor: 0,
             seconds_per_visitor_per_hour: 0,
+            pass_secret: None,
             behind_proxy: false,
             max_seconds: 120,
             idle_seconds: 30,
@@ -213,6 +218,61 @@ fn session_config(config: &Config, query: &str) -> Result<Config, String> {
         }
     }
     Ok(session)
+}
+
+/// Longest a pass may be valid for.
+const PASS_LIFETIME: u64 = 24 * 3600;
+
+/// A pass for one site's members: `<expiry>.<signature>`, the expiry in
+/// Unix seconds and the signature HMAC-SHA256 of `gtscribe-pass:<expiry>`
+/// under the shared secret, in lower-case hex. Valid until it expires, for
+/// a day at most.
+pub fn pass_valid(secret: &[u8], pass: &str, now: u64) -> bool {
+    let Some((expiry, signature)) = pass.split_once('.') else {
+        return false;
+    };
+    let Ok(until) = expiry.parse::<u64>() else {
+        return false;
+    };
+    if until <= now || until > now + PASS_LIFETIME || signature.len() != 64 {
+        return false;
+    }
+    let Some(signature): Option<Vec<u8>> = (0..32)
+        .map(|i| u8::from_str_radix(signature.get(2 * i..2 * i + 2)?, 16).ok())
+        .collect()
+    else {
+        return false;
+    };
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret);
+    ring::hmac::verify(
+        &key,
+        format!("gtscribe-pass:{until}").as_bytes(),
+        &signature,
+    )
+    .is_ok()
+}
+
+/// A pass for `secret` valid until `until` (for tests and for sites that
+/// hand them out from Rust).
+pub fn make_pass(secret: &[u8], until: u64) -> String {
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret);
+    let tag = ring::hmac::sign(&key, format!("gtscribe-pass:{until}").as_bytes());
+    let hex: String = tag.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    format!("{until}.{hex}")
+}
+
+/// Whether the query carries a valid pass for this relay.
+fn has_pass(config: &Config, query: &str) -> bool {
+    let Some(secret) = &config.pass_secret else {
+        return false;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    query
+        .split('&')
+        .find_map(|p| p.strip_prefix("pass="))
+        .is_some_and(|pass| pass_valid(secret, pass, now))
 }
 
 /// A locale as the service takes it: `en`, `en_GB`, `zh_Hant_TW` (or with `-`).
@@ -519,7 +579,14 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize, visitors
     let _slot = Slot(active);
     // A visitor over its limits gets a session that only says so, which a
     // page shows (a refused upgrade only tells it the relay is unreachable).
-    let admitted = visitors.admit(visitor, config);
+    // A member's pass skips the visitor limits.
+    let admitted = if has_pass(config, query) {
+        Ok((None, None))
+    } else {
+        visitors
+            .admit(visitor, config)
+            .map(|(slot, left)| (Some(slot), left))
+    };
     if write!(
         stream,
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
@@ -858,7 +925,14 @@ fn transcribe_post(
         return fail(&mut stream, "503 Service Unavailable", "too many sessions");
     }
     let _slot = Slot(active);
-    let (_visitor_slot, left) = match visitors.admit(visitor, config) {
+    let admitted = if has_pass(config, query) {
+        Ok((None, None))
+    } else {
+        visitors
+            .admit(visitor, config)
+            .map(|(slot, left)| (Some(slot), left))
+    };
+    let (_visitor_slot, left) = match admitted {
         Ok(admitted) => admitted,
         Err(message) => return fail(&mut stream, "429 Too Many Requests", &message),
     };

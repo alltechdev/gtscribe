@@ -421,8 +421,8 @@ fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
     // service may still hear one word differently ("America" for
     // "Americans" on macOS); sound folded into the band costs several.
     let (got, want) = (words(&text), words(EXPECTED));
-    let differ = got.len().abs_diff(want.len())
-        + got.iter().zip(&want).filter(|(a, b)| a != b).count();
+    let differ =
+        got.len().abs_diff(want.len()) + got.iter().zip(&want).filter(|(a, b)| a != b).count();
     if high_band {
         assert!(differ <= 1, "{differ} words differ: {got:?}");
     } else {
