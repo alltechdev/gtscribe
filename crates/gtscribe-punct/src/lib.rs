@@ -244,7 +244,8 @@ pub struct Options {
     pub cue_weight: f32,
     /// Added to the comma's logit where no sentence end was chosen: more
     /// commas, sentence ends as they were. 0.75 for English, measured on
-    /// speech recognized live (docs/text-quality.md); 0 for other languages.
+    /// speech recognized live (docs/text-quality.md). `gtscribe-auto` sets
+    /// each other language's own.
     pub comma_lean: f32,
 }
 

@@ -155,7 +155,16 @@ impl Language {
         model.options.dotted_capital = language == "tr" || language == "az";
         // The voice cues are fitted on English speech; untried elsewhere.
         model.options.cue_weight = 0.0;
-        model.options.comma_lean = 0.0;
+        // Measured per language on recordings recognized live, alone and
+        // in long dictation (docs/text-quality.md): the most comma F1 with
+        // at least about half the commas written right; sentence ends
+        // never change.
+        model.options.comma_lean = match language.as_str() {
+            "fr" | "id" | "vi" | "ar" | "hi" | "ko" => 1.0,
+            "es" | "it" | "nl" | "tr" | "he" => 0.75,
+            "pl" | "pt" | "ru" => 0.5,
+            _ => 0.0,
+        };
         if matches!(
             language.as_str(),
             "de" | "ru" | "uk" | "tr" | "vi" | "ko" | "hi"

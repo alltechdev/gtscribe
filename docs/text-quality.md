@@ -1257,6 +1257,37 @@ commas; a 64 second German one; French recordings), the relay
 comes back capitalized only), and the C and Java test programs with the
 Spanish model. Grammar fixes stay English only.
 
+### More commas (6 December)
+
+The comma lean of English (see [Leaning toward
+commas](#leaning-toward-commas-6-december)), measured on every language's
+recordings recognized live, alone and in long dictation, with each
+language's own pause weights. Comma F1 alone / long; sentence ends do not
+change. The lean chosen gives the most F1 with about half or more of the
+commas written right.
+
+| Language | Lean | Comma F1 before | After |
+|---|---|---|---|
+| Arabic | 1 | 22.1 / 26.0 | 40.2 / 42.5 |
+| French | 1 | 45.8 / 45.9 | 53.4 / 54.6 |
+| Hindi | 1 | 20.2 / 31.2 | 33.6 / 43.7 |
+| Indonesian | 1 | 43.0 / 37.1 | 51.7 / 49.5 |
+| Korean | 1 | 7.7 / 9.3 | 18.2 / 24.0 |
+| Vietnamese | 1 | 19.9 / 22.0 | 39.4 / 39.2 |
+| Dutch | 0.75 | 38.7 / 44.9 | 47.4 / 46.5 |
+| Hebrew | 0.75 | 16.8 / 17.7 | 26.3 / 33.1 |
+| Italian | 0.75 | 48.7 / 53.4 | 54.4 / 56.2 |
+| Spanish | 0.75 | 53.4 / 54.7 | 60.2 / 59.1 |
+| Turkish | 0.75 | 3.2 / 4.6 | 12.0 / 13.4 |
+| Polish | 0.5 | 73.6 / 70.7 | 74.8 / 70.1 |
+| Portuguese | 0.5 | 59.2 / 59.1 | 60.3 / 58.5 |
+| Russian | 0.5 | 68.9 / 69.5 | 69.4 / 69.4 |
+| German | 0 | 70.7 / 66.4 | (0.5: 72.1 / 64.4) |
+| Ukrainian | 0 | 72.4 / 72.9 | (0.5: 72.8 / 71.4) |
+
+German, Polish, Russian and Ukrainian commas follow the grammar and the
+models already find most of them; elsewhere they were too cautious.
+
 ## Partial results
 
 Punctuating every partial result from scratch makes marks flicker: the
