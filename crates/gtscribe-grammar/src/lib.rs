@@ -17,11 +17,17 @@
 //! All offsets are **byte offsets** into the input `&str`, always on
 //! character boundaries, so `&text[s.start..s.end] == s.original`.
 //!
+//! [`clean`], separate and opt-in, leaves out words said but not meant:
+//! stutters, restarts, and "you know" or "I mean" as fillers.
+//!
 //! Pure Rust, no data files, no allocation-heavy models: about 70 KB of
 //! code and tables, a few microseconds per sentence.
 
+mod clean;
 mod lexicon;
 mod rules;
+
+pub use clean::{clean, unmeant};
 
 /// What kind of problem a suggestion fixes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

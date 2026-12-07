@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-sessions N]
-                       [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--punctuation-model LANG=FILE]... [--grammar] [--auto-stop S] [--steady-level] [--locale L] [--profile FILE]
+                       [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--punctuation-model LANG=FILE]... [--grammar] [--clean] [--auto-stop S] [--steady-level] [--locale L] [--profile FILE]
                        [--max-upload-mb N] [--max-sessions-per-visitor N]
                        [--minutes-per-visitor-per-hour N] [--behind-proxy]
                        [--pass-secret FILE] [--block-member ID]... [--max-sessions-per-member N]
@@ -44,6 +44,8 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
                        client asks for it (es=models/punct-es.bin; may be
                        given several times). Other languages get capitals only
   --grammar            also fix certain grammar slips in the final result
+  --clean              leave out of the final result stutters, restarts and
+                       you know or I mean as fillers (English)
   --auto-stop S        finish a session by itself after S seconds of quiet
                        following speech
   --steady-level       raise speech that falls far below the loudest so far
@@ -169,6 +171,10 @@ fn main() -> ExitCode {
             }
             "--grammar" => {
                 config.grammar = true;
+                Ok(())
+            }
+            "--clean" => {
+                config.clean = true;
                 Ok(())
             }
             "--punctuation-model" => {

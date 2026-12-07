@@ -50,6 +50,7 @@ one session, in the query string of `/ws` or `/transcribe`:
 |---|---|---|
 | `punctuate` | `1` / `0` | punctuation (for languages with a model; capitals for the rest) |
 | `grammar` | `1` / `0` | grammar fixes in the final text (English) |
+| `clean` | `1` / `0` | the final text without stutters, restarts and "you know" or "I mean" as fillers (English; off unless the relay or the page turns it on) |
 | `format` | `1` / `0` | capitals at sentence starts |
 | `auto_stop` | `0`, or seconds from `0.2` to `30` | end the session by itself after that much quiet following speech |
 | `steady_level` | `1` / `0` | raise speech that falls far below the loudest so far (a second speaker further from the microphone); not for noisy places |

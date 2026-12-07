@@ -142,3 +142,30 @@ something to apply to dictation by itself.
 
 Each of these is covered by a check: C and Java in their live test
 programs, the relay in its unit tests.
+
+## Cleanup
+
+`gtscribe_grammar::clean(text)` leaves out words that were said but not
+meant: stutters and restarts ("the the dog", "that you that you
+highlighted"), and "you know" or "I mean" used as fillers. It is separate
+from the grammar fixes and off unless asked for, because the words left
+out were said: a dictation of exact words keeps them all. A repeat across
+a sentence end is not a stutter; words often doubled on purpose ("very
+very", "no no", "thank you, thank you") stay; "you know" and "I mean" stay
+where they mean something ("do you know", "as you know", "by which I
+mean", "I mean it"). A sentence end on a word left out moves to the word
+before it, and a sentence that began with one begins with a capital.
+
+Measured against an open-weight model (Qwen4-35B-A3B, Apache-2.0) asked to
+remove only such words from 5,862 Earnings-22 call clips, on the calls held
+out by recording (`cargo run --release -p gtscribe-grammar --example
+clean_eval -- drop.dev.txt drop.test.txt`): the words left out here agree
+with the model's 80 % of the time, and cover 60 % of what it left out.
+Most of the rest are fillers the model itself kept in some places and
+removed in others ("you know" mid-sentence) and stutters it missed ("we we
+are"); the clear mistakes are repeats meant in written prose ("I pray for
+you, for you see").
+
+- Rust: `gtscribe_grammar::clean(text)`, after punctuation.
+- CLI: `gtscribe transcribe FILE --text-mode auto --clean` (final result).
+- Relay: `gtscribe-server --clean`, or `clean=1` per session (final result).

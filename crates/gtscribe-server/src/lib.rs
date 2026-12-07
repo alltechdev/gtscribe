@@ -70,6 +70,10 @@ pub struct Config {
     /// Apply certain grammar fixes to the final result ("they was" becomes
     /// "they were"). Can change words.
     pub grammar: bool,
+    /// Leave out of the final result words said but not meant: stutters,
+    /// restarts, "you know" and "I mean" as fillers
+    /// (`gtscribe_grammar::clean`). English only; changes words.
+    pub clean: bool,
     /// Finish a session by itself once speech is followed by this many
     /// seconds of quiet (0 disables; the page then has to send `finish`).
     pub auto_stop_seconds: f64,
@@ -100,6 +104,7 @@ impl Default for Config {
             format: false,
             punctuate: false,
             grammar: false,
+            clean: false,
             auto_stop_seconds: 0.0,
             max_upload_bytes: 64 << 20,
             languages: std::collections::HashMap::new(),
@@ -163,11 +168,15 @@ fn record(
     format: bool,
     punctuate: bool,
     grammar: bool,
+    clean: bool,
     capitals: gtscribe_text::Capitals,
 ) -> String {
     let english = capitals == gtscribe_text::Capitals::English;
-    if format || punctuate || grammar {
-        let text = if kind != "final" || !(punctuate || grammar) || !english {
+    let clean = clean && english && kind == "final";
+    if format || punctuate || grammar || clean {
+        let text = if !(format || punctuate || grammar) {
+            raw.to_owned()
+        } else if kind != "final" || !(punctuate || grammar) || !english {
             sentences(raw, capitals)
         } else if !grammar {
             gtscribe_auto::auto_format(raw)
@@ -179,6 +188,11 @@ fn record(
                 gtscribe_text::Format::default(),
             ))
             .0
+        };
+        let text = if clean {
+            gtscribe_grammar::clean(&text)
+        } else {
+            text
         };
         format!(
             "{{\"type\":\"{kind}\",\"raw_text\":{},\"text\":{}}}",
@@ -193,7 +207,7 @@ fn record(
 /// The settings of one session: the relay's own, with what the client asked
 /// for in the query string (`/ws?punctuate=0&auto_stop=2`):
 ///
-/// - `punctuate`, `grammar`, `format` (capitals): `1` or `0`
+/// - `punctuate`, `grammar`, `clean`, `format` (capitals): `1` or `0`
 /// - `auto_stop`: seconds of quiet after speech that end the session (0.2
 ///   to 30), or `0` for none
 /// - `steady_level`: `1` or `0`
@@ -211,6 +225,7 @@ fn session_config(config: &Config, query: &str) -> Result<Config, String> {
         match name {
             "punctuate" => session.punctuate = switch()?,
             "grammar" => session.grammar = switch()?,
+            "clean" => session.clean = switch()?,
             "format" => session.format = switch()?,
             "steady_level" => session.upstream.steady_level = switch()?,
             "auto_stop" => {
@@ -763,6 +778,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize, visitors
         config.punctuate && (english || language.is_some()),
         config.grammar && english,
     );
+    let clean = config.clean && english;
     let format = config.format || ((config.punctuate || config.grammar) && !punctuate);
     let punctuator = || match &language {
         Some(language) => gtscribe_auto::LivePunctuator::new().in_language(language.clone()),
@@ -913,6 +929,11 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize, visitors
             } else {
                 text
             };
+            let text = if clean {
+                gtscribe_grammar::clean(&text)
+            } else {
+                text
+            };
             let record = format!(
                 "{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}",
                 json_str(&t.text),
@@ -921,7 +942,9 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize, visitors
             send(with_confidence(record, &t))
         }
         Ok(t) => send(with_confidence(
-            record("final", &t.text, format, punctuate, grammar, capitals),
+            record(
+                "final", &t.text, format, punctuate, grammar, clean, capitals,
+            ),
             &t,
         )),
         Err(message) => {
@@ -1078,6 +1101,7 @@ fn transcribe_post(
         config.punctuate && (english || language.is_some()),
         config.grammar && english,
     );
+    let clean = config.clean && english;
     let format = config.format || ((config.punctuate || config.grammar) && !punctuate);
     let punctuator = || match &language {
         Some(language) => gtscribe_auto::LivePunctuator::new().in_language(language.clone()),
@@ -1134,13 +1158,20 @@ fn transcribe_post(
                 } else {
                     text
                 };
+                let text = if clean {
+                    gtscribe_grammar::clean(&text)
+                } else {
+                    text
+                };
                 format!(
                     "{{\"type\":\"final\",\"raw_text\":{},\"text\":{}}}",
                     json_str(&t.text),
                     json_str(&text)
                 )
             } else {
-                record("final", &t.text, format, punctuate, grammar, capitals)
+                record(
+                    "final", &t.text, format, punctuate, grammar, clean, capitals,
+                )
             };
             if let Some(c) = t.confidence() {
                 body.pop();
@@ -1223,6 +1254,7 @@ mod tests {
                 false,
                 false,
                 false,
+                false,
                 gtscribe_text::Capitals::English
             ),
             format!("{{\"type\":\"final\",\"text\":\"{RAW}\"}}")
@@ -1242,12 +1274,42 @@ mod tests {
     }
 
     #[test]
+    fn clean_leaves_out_unmeant_words_in_the_final_result_only() {
+        let raw = "so you know we we sold it";
+        let english = gtscribe_text::Capitals::English;
+        let cleaned = record("final", raw, false, true, false, true, english);
+        assert!(cleaned.contains("\"text\":\"So, we sold it.\""), "{cleaned}");
+        assert!(
+            cleaned.contains(&format!("\"raw_text\":\"{raw}\"")),
+            "{cleaned}"
+        );
+        let only = record("final", raw, false, false, false, true, english);
+        assert!(only.contains("\"text\":\"so we sold it\""), "{only}");
+        let partial = record("partial", raw, false, false, false, true, english);
+        assert_eq!(
+            partial,
+            format!("{{\"type\":\"partial\",\"text\":\"{raw}\"}}")
+        );
+        let other = record(
+            "final",
+            raw,
+            false,
+            false,
+            false,
+            true,
+            gtscribe_text::Capitals::Plain,
+        );
+        assert_eq!(other, format!("{{\"type\":\"final\",\"text\":\"{raw}\"}}"));
+    }
+
+    #[test]
     fn final_text_follows_the_options() {
         let punctuated = record(
             "final",
             RAW,
             false,
             true,
+            false,
             false,
             gtscribe_text::Capitals::English,
         );
@@ -1261,6 +1323,7 @@ mod tests {
             false,
             true,
             true,
+            false,
             gtscribe_text::Capitals::English,
         );
         assert!(
@@ -1273,6 +1336,7 @@ mod tests {
             false,
             false,
             true,
+            false,
             gtscribe_text::Capitals::English,
         );
         assert!(

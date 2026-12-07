@@ -33,6 +33,9 @@ a WebSocket relay for browsers, and a command-line tool.
   Korean, Hindi, Hebrew and Arabic (0.6 to 1.8 MB each, in `models/`).
 - **Grammar fixes** for English that change text only when the fix is
   certain ("they was" → "they were"); see [docs/grammar.md](docs/grammar.md).
+- **Cleanup**, off unless asked for: the final result without stutters
+  ("the the"), restarts and "you know" or "I mean" as fillers
+  (`--clean`; [docs/grammar.md](docs/grammar.md#cleanup)).
 - **Any audio:** raw 16 kHz PCM, or WAV of any usual kind (any rate,
   channels and sample format), converted with a proper filter.
 - **Confidence and alternatives** for each stretch of speech, settled-word

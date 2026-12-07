@@ -45,6 +45,9 @@ usage:
                      capital and grammar steps are left out
       --grammar      also fix certain grammar slips in the final result
                      (they was -> they were); needs a --text-mode
+      --clean        leave out of the final result words said but not meant:
+                     stutters (the the), restarts, and you know or I mean
+                     as fillers (English; off by default)
       --details      add the segments to the final record: where each is in
                      the audio, its confidence and the other readings
       --identifier   never rewrite the text (codes, identifiers)
@@ -154,9 +157,18 @@ fn text_fields(
     mode: TextMode,
     identifier: bool,
     grammar: bool,
+    clean: bool,
     capitals: gtscribe_text::Capitals,
 ) -> String {
     let english = capitals == gtscribe_text::Capitals::English;
+    let clean = clean && english && !identifier;
+    let tidy = |text: String| {
+        if clean {
+            gtscribe_grammar::clean(&text)
+        } else {
+            text
+        }
+    };
     // Punctuation and grammar are for English (another language's
     // punctuation goes through its model, not through here), and so is
     // the capital of the pronoun "I".
@@ -179,7 +191,14 @@ fn text_fields(
         return format!(
             "\"raw_text\": {}, \"text\": {}",
             json_str(raw),
-            json_str(&text)
+            json_str(&tidy(text))
+        );
+    }
+    if mode == TextMode::Raw && clean {
+        return format!(
+            "\"raw_text\": {}, \"text\": {}",
+            json_str(raw),
+            json_str(&tidy(raw.to_owned()))
         );
     }
     if mode == TextMode::Raw {
@@ -189,7 +208,7 @@ fn text_fields(
         return format!(
             "\"raw_text\": {}, \"text\": {}",
             json_str(raw),
-            json_str(&gtscribe_auto::auto_format(raw))
+            json_str(&tidy(gtscribe_auto::auto_format(raw)))
         );
     }
     let options = gtscribe_text::Format {
@@ -200,7 +219,7 @@ fn text_fields(
     format!(
         "\"raw_text\": {}, \"text\": {}",
         json_str(raw),
-        json_str(&sentences(options))
+        json_str(&tidy(sentences(options)))
     )
 }
 
@@ -283,6 +302,7 @@ fn decode(path: &str) -> ExitCode {
                     TextMode::Raw,
                     false,
                     false,
+                    false,
                     gtscribe_text::Capitals::English,
                 ),
                 None
@@ -340,6 +360,7 @@ fn transcribe(args: &[String]) -> ExitCode {
     let (mut mode, mut identifier) = (TextMode::Raw, false);
     let mut stats = false;
     let mut grammar = false;
+    let mut clean = false;
     let mut profiles = vec![wire::Profile::default()];
     let mut locale = None;
     let mut auto_stop = None;
@@ -416,6 +437,7 @@ fn transcribe(args: &[String]) -> ExitCode {
                 _ => return usage_error("--text-mode needs raw, sentences, commands or auto"),
             },
             "--grammar" => grammar = true,
+            "--clean" => clean = true,
             "--details" => details = true,
             "--timeout" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
                 Some(s) if s.is_finite() && s > 0.0 => timeout = Some(Duration::from_secs_f64(s)),
@@ -523,7 +545,7 @@ fn transcribe(args: &[String]) -> ExitCode {
                     json_str(text),
                     json_str(shown)
                 ),
-                None => text_fields(text, mode, identifier, false, capitals),
+                None => text_fields(text, mode, identifier, false, false, capitals),
             };
             let fields = format!(
                 "{fields}, \"settled_words\": {}",
@@ -687,13 +709,18 @@ fn transcribe(args: &[String]) -> ExitCode {
                 } else {
                     text
                 };
+                let text = if clean && english {
+                    gtscribe_grammar::clean(&text)
+                } else {
+                    text
+                };
                 format!(
                     "\"raw_text\": {}, \"text\": {}",
                     json_str(&t.text),
                     json_str(&text)
                 )
             } else {
-                text_fields(&t.text, mode, identifier, grammar, capitals)
+                text_fields(&t.text, mode, identifier, grammar, clean, capitals)
             };
             let confidence = t
                 .confidence()
