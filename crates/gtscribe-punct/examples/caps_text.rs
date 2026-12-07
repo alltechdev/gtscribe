@@ -6,7 +6,7 @@
 //! is a name. A sentence's first word and "I" say nothing and are left out
 //! of the question.
 //!
-//!   capitals < punctuated.txt > capitals.txt
+//!   caps_text < punctuated.txt > capitals.txt
 use gtscribe_punct::{is_word_char, labelled_words, Mark};
 use std::io::{BufRead, Write};
 
@@ -31,7 +31,11 @@ fn main() {
                 && words[i + 1] != "i"
                 && !words[i + 1].starts_with("i'")
                 && !matches!(marks[i], Mark::Period | Mark::Question);
-            sentence.push(if next_capital { format!("{},", words[i]) } else { words[i].clone() });
+            sentence.push(if next_capital {
+                format!("{},", words[i])
+            } else {
+                words[i].clone()
+            });
             if matches!(marks[i], Mark::Period | Mark::Question) || i + 1 == words.len() {
                 if sentence.len() > 1 {
                     writeln!(out, "{}.", sentence.join(" ")).expect("write");

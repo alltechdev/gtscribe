@@ -41,6 +41,8 @@ pub struct Language {
     /// if the model file brought them: the recognizer's stray capitals
     /// on them are undone.
     lower: Option<Words>,
+    /// A capitals model for names inside sentences (English).
+    names: Option<gtscribe_punct::Model>,
 }
 
 /// A sorted list of words, one to a line, as it came in a file.
@@ -121,7 +123,23 @@ impl Language {
             dotted_capital: false,
             marks: Marks::Plain,
             lower: None,
+            names: None,
         })
+    }
+
+    /// English with a capitals model for names inside sentences (see
+    /// [`fix_capitals_with`]).
+    pub fn english_with_names(names: gtscribe_punct::Model) -> Language {
+        Language {
+            model: gtscribe_punct::english(),
+            english: true,
+            opening_marks: false,
+            space_before_marks: false,
+            dotted_capital: false,
+            marks: Marks::Plain,
+            lower: None,
+            names: Some(names),
+        }
     }
 
     /// Another language, from a model file trained on its text (`nn`
@@ -218,6 +236,7 @@ impl Language {
                 _ => Marks::Plain,
             },
             lower,
+            names: None,
         })
     }
 
@@ -281,7 +300,11 @@ impl Language {
     fn finish(&self, punctuated: &str, continues: bool) -> String {
         let formatted = self.sentences(punctuated);
         if self.english {
-            return fix_capitals(&interjection_commas(&formatted));
+            let formatted = interjection_commas(&formatted);
+            return match &self.names {
+                Some(names) => fix_capitals_with(&formatted, names),
+                None => fix_capitals(&formatted),
+            };
         }
         let formatted = match &self.lower {
             // (With a dotted capital, a word in "I" or "İ" is left as it
@@ -290,6 +313,7 @@ impl Language {
                 &formatted,
                 |w| lower.contains(w) && !(self.dotted_capital && w.starts_with('i')),
                 |_| false,
+                None,
             ),
             None => formatted,
         };
@@ -536,6 +560,20 @@ pub fn fix_capitals(text: &str) -> String {
         text,
         |w| LOWER_CASE_WORDS.contains(w),
         |w| UPPER_CASE_WORDS.contains(w),
+        None,
+    )
+}
+
+/// [`fix_capitals`] that also asks a capitals model which words inside a
+/// sentence are names (one trained from `caps_text` output): an ordinary
+/// word it calls a name keeps its capital ("said Grace"), and a word it
+/// calls a name gets one.
+pub fn fix_capitals_with(text: &str, names: &gtscribe_punct::Model) -> String {
+    fix_capitals_by(
+        text,
+        |w| LOWER_CASE_WORDS.contains(w),
+        |w| UPPER_CASE_WORDS.contains(w),
+        Some(names),
     )
 }
 
@@ -546,6 +584,7 @@ fn fix_capitals_by(
     text: &str,
     lower_case: impl Fn(&str) -> bool,
     upper_case: impl Fn(&str) -> bool,
+    names: Option<&gtscribe_punct::Model>,
 ) -> String {
     // Word spans with whether each starts a sentence.
     let mut spans: Vec<(usize, usize, bool)> = Vec::new();
@@ -565,6 +604,31 @@ fn fix_capitals_by(
         }
         if matches!(c, '.' | '?' | '!' | '\n') {
             sentence_start = true;
+        }
+    }
+    // Which words a capitals model calls names: its "comma" after a word
+    // says the next one is, sentence by sentence.
+    let mut name = vec![false; spans.len()];
+    if let Some(model) = names {
+        let mut from = 0;
+        for k in 1..=spans.len() {
+            if k < spans.len() && !spans[k].2 {
+                continue;
+            }
+            let words: Vec<String> = spans[from..k]
+                .iter()
+                .map(|&(s, e, _)| text[s..e].to_lowercase())
+                .collect();
+            let refs: Vec<&str> = words.iter().map(String::as_str).collect();
+            for (i, mark) in model
+                .predict_timed(&refs, None)
+                .iter()
+                .enumerate()
+                .take(k - from - 1)
+            {
+                name[from + i + 1] = *mark == gtscribe_punct::Mark::Comma;
+            }
+            from = k;
         }
     }
     let capital = |k: usize| -> bool {
@@ -594,12 +658,12 @@ fn fix_capitals_by(
                 continue;
             }
             let lower = w.to_lowercase();
-            if !lower_case(&lower) {
+            if !lower_case(&lower) || name[k] {
                 continue;
             }
             lower
         } else {
-            if !upper_case(w) {
+            if !upper_case(w) && !name[k] {
                 continue;
             }
             first.to_uppercase().chain(rest.chars()).collect()

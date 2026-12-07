@@ -3,7 +3,7 @@
 //! ```text
 //! gtscribe-tools case-words lower|lower-any|upper <min count> <min share> <text files...>
 //! gtscribe-tools language-file <punctuation model> <lower-case words> <out>
-//! gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>
+//! gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count> [subset]
 //! gtscribe-tools pause-levels <manifest.tsv>
 //! gtscribe-tools pause-clips <results.jsonl> <manifest.tsv> <levels.jsonl> [lag seconds]
 //! gtscribe-tools segment-clips <results.jsonl> <references.jsonl>
@@ -22,9 +22,10 @@ const USAGE: &str = "usage:
   gtscribe-tools case-words lower|lower-any|upper <min count> <min share> <text files...>
   gtscribe-tools language-file <punctuation model> <lower-case words> <out>
       Word lists for fixing the recognizer's capitals, on stdout.
-  gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>
-      Pick utterances with punctuated references, convert them to PCM
-      (needs ffmpeg) and record the level of every 20 ms frame.
+  gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count> [subset]
+      Pick utterances with punctuated references (of the subset, test-clean
+      by default), convert them to PCM (needs ffmpeg) and record the level
+      of every 20 ms frame.
   gtscribe-tools pause-levels <manifest.tsv>
       The level of every 20 ms frame of each recording in a manifest of
       your own (id, PCM file, punctuated reference), on stdout: what

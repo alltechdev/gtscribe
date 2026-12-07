@@ -90,9 +90,11 @@ pub fn manifest_levels(args: &[String]) -> Result<(), String> {
 /// punctuated reference) for `gtscribe bench` and `<out>/levels.jsonl`
 /// (`{"id": ..., "rms": [...]}` per clip).
 pub fn prepare(args: &[String]) -> Result<(), String> {
-    let usage = "usage: gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count>";
-    let [pc_dir, ls_dir, out, count] = args else {
-        return Err(usage.into());
+    let usage = "usage: gtscribe-tools pause-data <LibriSpeech-PC manifests dir> <LibriSpeech dir> <out dir> <count> [subset]";
+    let (pc_dir, ls_dir, out, count, subset) = match args {
+        [a, b, c, d] => (a, b, c, d, "test-clean"),
+        [a, b, c, d, e] => (a, b, c, d, e.as_str()),
+        _ => return Err(usage.into()),
     };
     let count: usize = count.parse().map_err(|_| usage.to_string())?;
 
@@ -100,7 +102,7 @@ pub fn prepare(args: &[String]) -> Result<(), String> {
     let mut manifests = Vec::new();
     walk(Path::new(pc_dir), &mut |p| {
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name.contains("test-clean") && name.ends_with(".json") {
+        if name.contains(subset) && name.ends_with(".json") {
             manifests.push(p.to_path_buf());
         }
     })?;

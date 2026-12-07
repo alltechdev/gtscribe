@@ -42,7 +42,10 @@ fn parse(line: &str) -> Option<Clip> {
             .collect::<Option<_>>()?,
         None => Vec::new(),
     };
-    let hints: Vec<bool> = f.get(5).map(|h| h.split(' ').map(|x| x == "1").collect()).unwrap_or_default();
+    let hints: Vec<bool> = f
+        .get(5)
+        .map(|h| h.split(' ').map(|x| x == "1").collect())
+        .unwrap_or_default();
     let words: Vec<String> = f[1].split(' ').map(str::to_owned).collect();
     let pauses: Vec<f32> = f[2]
         .split(' ')
