@@ -1,4 +1,4 @@
-//! usage: teach <model.onnx> <vocabulary.model> [--union] < punctuated.txt > taught.txt
+//! usage: teach <model.onnx> <vocabulary.model> [--config config.yaml] [--union] < punctuated.txt > taught.txt
 //!
 //! Training text for the small models with the large model as teacher:
 //! each punctuated line keeps its own sentence ends and question marks and
@@ -14,6 +14,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let union = args.iter().any(|a| a == "--union");
     let model = gtscribe_punct_large::LargeModel::load(Path::new(&args[1]), Path::new(&args[2]))
+        .and_then(|m| match args.iter().position(|a| a == "--config") {
+            Some(i) => m.with_config(Path::new(&args[i + 1])),
+            None => Ok(m),
+        })
         .expect("load model");
     let (mut out, mut kept, mut lines) = (std::io::stdout().lock(), 0u64, 0u64);
     for line in std::io::stdin().lock().lines() {

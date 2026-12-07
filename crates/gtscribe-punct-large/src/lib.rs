@@ -28,6 +28,8 @@ pub struct LargeModel {
     /// weights are held once (a plan per length held a copy each, 5.5 GB
     /// after a few dozen lengths).
     plan: Plan,
+    /// Punctuation classes after a token, in the model's order.
+    post: Vec<String>,
 }
 
 impl LargeModel {
@@ -45,7 +47,26 @@ impl LargeModel {
             .and_then(|m| m.into_optimized())
             .and_then(|m| m.into_runnable())
             .map_err(|e| e.to_string())?;
-        Ok(LargeModel { spm, plan })
+        Ok(LargeModel { spm, plan, post: POST.iter().map(|&p| p.to_owned()).collect() })
+    }
+
+    /// Take the classes after a token from the model's `config.yaml`
+    /// (`post_labels`), for models of the same kind with other marks, such
+    /// as the 47-language `xlm-roberta_punctuation_fullstop_truecase`.
+    pub fn with_config(mut self, config: &std::path::Path) -> Result<LargeModel, String> {
+        let text = std::fs::read_to_string(config).map_err(|e| format!("{}: {e}", config.display()))?;
+        let list = text
+            .split_once("post_labels:")
+            .and_then(|(_, rest)| rest.split_once('[').and_then(|(_, rest)| rest.split_once(']')))
+            .ok_or("config has no post_labels list")?
+            .0;
+        self.post = list
+            .split(',')
+            .map(|l| l.trim().trim_matches('"'))
+            .filter(|l| !l.is_empty())
+            .map(|l| if l == "<NULL>" { String::new() } else { l.to_owned() })
+            .collect();
+        Ok(self)
     }
 
     fn run(&self, pieces: &[(u32, String)], out: &mut String) -> Result<(), String> {
@@ -61,7 +82,7 @@ impl LargeModel {
         let max_chars = cap.shape()[2];
         for (k, (_, piece)) in pieces.iter().enumerate() {
             let i = k + 1; // position 0 is the start token
-            let label = POST.get(post[[0, i]] as usize).copied().unwrap_or("");
+            let label = self.post.get(post[[0, i]] as usize).map_or("", String::as_str);
             for (j, c) in piece.chars().enumerate() {
                 if c == '\u{2581}' {
                     if !out.is_empty() {
