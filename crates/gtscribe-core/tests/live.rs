@@ -680,34 +680,46 @@ fn live_session_survives_results_that_stop() {
     .unwrap();
     let twice = [pcm(), pcm()].concat();
     let begun = Instant::now();
+    let mut muted_at = 0.0;
     for (i, chunk) in twice.chunks(1600).enumerate() {
         let due = begun + Duration::from_millis(50 * i as u64);
         std::thread::sleep(due.saturating_duration_since(Instant::now()));
         if i == 100 {
             eprintln!("muted {} tunnels at 5.0 s", proxy.mute());
-            // The stretch without results counts from here, whether or not
-            // any had come yet (the service is sometimes slow to start).
-            partials
-                .lock()
-                .unwrap()
-                .push((start.elapsed().as_secs_f64(), String::new()));
+            muted_at = start.elapsed().as_secs_f64();
         }
         s.write(chunk).unwrap();
     }
     let r = s.finish().unwrap();
     let partials = partials.lock().unwrap();
-    let silent = partials
-        .windows(2)
-        .map(|w| (w[1].0 - w[0].0, w[0].0))
-        .fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a });
-    eprintln!("after results stopped: {:?} in {:?}; longest stretch without a result {:.1} s from {:.1} s", r.text, begun.elapsed(), silent.0, silent.1);
+    // Progress is counted from the last result before the mute, or from the
+    // start when none had come yet (the service is sometimes slow to start).
+    let last = partials
+        .iter()
+        .map(|p| p.0)
+        .filter(|&t| t <= muted_at)
+        .fold(0.0, f64::max);
+    let next = partials
+        .iter()
+        .map(|p| p.0)
+        .find(|&t| t > muted_at)
+        .unwrap_or(f64::INFINITY);
+    eprintln!(
+        "after results stopped: {:?} in {:?}; last result before the mute at {last:.1} s, next at {next:.1} s",
+        r.text,
+        begun.elapsed()
+    );
     let text = r.text.to_lowercase();
     let heard = text.split_whitespace().count();
     assert!((40..=48).contains(&heard), "{heard} words: {text}");
     assert_eq!(text.matches("for your country").count(), 2, "{text}");
     assert!(
-        silent.0 > 9.0 && silent.0 < 20.0,
-        "taken over ten seconds after the last result, and the new one needs a moment to catch up: {silent:?}"
+        next - last > 9.0,
+        "taken over only after ten seconds without progress: {last:.1} s to {next:.1} s"
+    );
+    assert!(
+        next - muted_at < 20.0,
+        "the new session catches up soon after: muted at {muted_at:.1} s, next result at {next:.1} s"
     );
 }
 
