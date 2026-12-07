@@ -1278,7 +1278,10 @@ mod tests {
         let raw = "so you know we we sold it";
         let english = gtscribe_text::Capitals::English;
         let cleaned = record("final", raw, false, true, false, true, english);
-        assert!(cleaned.contains("\"text\":\"So, we sold it.\""), "{cleaned}");
+        assert!(
+            cleaned.contains("\"text\":\"So, we sold it.\""),
+            "{cleaned}"
+        );
         assert!(
             cleaned.contains(&format!("\"raw_text\":\"{raw}\"")),
             "{cleaned}"
