@@ -417,7 +417,17 @@ fn dictate_in_chrome(without_worklet: bool, high_band: bool) {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    assert_eq!(words(&text), words(EXPECTED));
+    // Exact without added sound. With loud sound above the speech band the
+    // service may still hear one word differently ("America" for
+    // "Americans" on macOS); sound folded into the band costs several.
+    let (got, want) = (words(&text), words(EXPECTED));
+    let differ = got.len().abs_diff(want.len())
+        + got.iter().zip(&want).filter(|(a, b)| a != b).count();
+    if high_band {
+        assert!(differ <= 1, "{differ} words differ: {got:?}");
+    } else {
+        assert_eq!(got, want);
+    }
     assert!(text.starts_with("And so"));
     let fallbacks = page.eval("window.__fallback").as_u64();
     assert_eq!(fallbacks, Some(u64::from(without_worklet)), "capture path");

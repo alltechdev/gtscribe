@@ -512,7 +512,7 @@ impl Recurrent {
             let comma = logit(p[1]) + comma_bias + pause_comma;
             marks[i] = if end > 0.0 && end >= comma {
                 end_mark
-            } else if comma > 0.0 {
+            } else if comma + options.comma_lean > 0.0 {
                 Mark::Comma
             } else {
                 Mark::None

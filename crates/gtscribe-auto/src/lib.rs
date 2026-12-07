@@ -155,6 +155,7 @@ impl Language {
         model.options.dotted_capital = language == "tr" || language == "az";
         // The voice cues are fitted on English speech; untried elsewhere.
         model.options.cue_weight = 0.0;
+        model.options.comma_lean = 0.0;
         if matches!(
             language.as_str(),
             "de" | "ru" | "uk" | "tr" | "vi" | "ko" | "hi"

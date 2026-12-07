@@ -242,6 +242,10 @@ pub struct Options {
     /// How much the voice cues at pauses count ([`Model::predict_cued_from`];
     /// 1 as fitted on English speech, 0 to leave them out).
     pub cue_weight: f32,
+    /// Added to the comma's logit where no sentence end was chosen: more
+    /// commas, sentence ends as they were. 0.75 for English, measured on
+    /// speech recognized live (docs/text-quality.md); 0 for other languages.
+    pub comma_lean: f32,
 }
 
 impl Default for Options {
@@ -253,6 +257,7 @@ impl Default for Options {
             english_rules: true,
             dotted_capital: false,
             cue_weight: 1.0,
+            comma_lean: 0.75,
         }
     }
 }

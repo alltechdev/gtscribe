@@ -17,10 +17,10 @@ that need no network and no runtime dependencies: built in for English
 
   | Speech | Sentence ends (F1) | Commas |
   |---|---|---|
-  | Single read sentences (2,017 LibriSpeech utterances) | 88.5 % | 59 % of those written right, 42 % of the reference's found |
-  | Long read dictation (299 recordings, ~120 words each) | 69.1 % (56.2 % from the words alone) | 46 % right, 47 % found |
+  | Single read sentences (2,017 LibriSpeech utterances) | 88.5 % | 53 % of those written right, 53 % of the reference's found |
+  | Long read dictation (299 recordings, ~120 words each) | 69.1 % (56.2 % from the words alone) | 42 % right, 59 % found |
   | Parliament speeches (1,645 VoxPopuli segments) | 89.5 % | 45 % F1 |
-  | Earnings calls (832 stretches, 11 hours, many accents) | 55.9 % | 34 % F1 |
+  | Earnings calls (832 stretches, 11 hours, many accents) | 55.9 % | 40 % F1 |
   | 16 other languages (FLEURS dev, every recording) | 82.6 to 93.5 % | see [Other languages](#other-languages) |
 
 - **Where it is weak:** in long and spontaneous speech, about half the
@@ -797,6 +797,30 @@ above a floor) is a trade-off, not a gain (6 December, shipped weights,
 comma F1 without a floor / floor −3 / floor −2): calls 34.2 / 33.8 / 32.2,
 parliament 44.7 / 45.4 / 45.5, long read dictation 46.8 / 46.7 / 46.0;
 sentence end F1 within a point. Not adopted.
+
+### Leaning toward commas (6 December)
+
+The opposite problem is the one people notice: commas missing where a
+writer would put one. Too few rather than too many, on every set (English,
+shipped weights: written right / found, 58.9 / 41.5 on LibriSpeech, 46.2 /
+47.4 on long dictation, 45.2 / 44.3 on parliament, 51.5 / 25.6 on earnings
+calls). Lowering the comma threshold as a whole also turned sentence ends
+into commas. Adding to the comma's logit only where no sentence end was
+chosen leaves every sentence end as it was, and raises comma F1 on all
+four sets:
+
+| Comma lean | LibriSpeech | Long dictation | Parliament | Earnings calls |
+|---|---|---|---|---|
+| 0 | 48.7 | 46.8 | 44.7 | 34.2 |
+| +0.5 | 51.7 | 48.8 | 45.4 | 38.1 |
+| **+0.75** | **53.0** | **49.1** | **45.4** | **40.1** |
+| +1 | 53.0 | 49.0 | 44.8 | 41.8 |
+| +1.5 | 51.6 | 47.0 | 42.5 | 43.8 |
+
+Comma F1 in %; sentence end F1 unchanged at every value (88.2, 69.1, 88.1,
+55.9). +0.75 is the default for English (`Options::comma_lean`): about a
+quarter more commas found, a few points fewer written right. Other
+languages keep 0; they were not measured with it.
 
 ### Recordings get the pauses too
 
