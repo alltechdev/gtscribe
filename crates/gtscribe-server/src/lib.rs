@@ -53,6 +53,10 @@ pub struct Config {
     /// the session URL; see [`pass_valid`]): a session with a valid pass
     /// skips the per-visitor limits.
     pub pass_secret: Option<Vec<u8>>,
+    /// Members (by the site's user ID in their pass) refused a session.
+    pub blocked_members: Vec<u64>,
+    /// Sessions running at once for one member; 0 for no limit.
+    pub max_sessions_per_member: usize,
     /// Longest session, in seconds.
     pub max_seconds: u64,
     /// Close a session that sends nothing for this long.
@@ -88,6 +92,8 @@ impl Default for Config {
             max_sessions_per_visitor: 0,
             seconds_per_visitor_per_hour: 0,
             pass_secret: None,
+            blocked_members: Vec::new(),
+            max_sessions_per_member: 0,
             behind_proxy: false,
             max_seconds: 120,
             idle_seconds: 30,
@@ -223,56 +229,133 @@ fn session_config(config: &Config, query: &str) -> Result<Config, String> {
 /// Longest a pass may be valid for.
 const PASS_LIFETIME: u64 = 24 * 3600;
 
-/// A pass for one site's members: `<expiry>.<signature>`, the expiry in
-/// Unix seconds and the signature HMAC-SHA256 of `gtscribe-pass:<expiry>`
-/// under the shared secret, in lower-case hex. Valid until it expires, for
-/// a day at most.
-pub fn pass_valid(secret: &[u8], pass: &str, now: u64) -> bool {
-    let Some((expiry, signature)) = pass.split_once('.') else {
-        return false;
-    };
-    let Ok(until) = expiry.parse::<u64>() else {
-        return false;
-    };
-    if until <= now || until > now + PASS_LIFETIME || signature.len() != 64 {
-        return false;
+/// A pass for one site's members: `<expiry>_<member>_<address>_<signature>`,
+/// the expiry in Unix seconds (a day ahead at most), the member's user ID
+/// at the site, the address the site gave it to (an IPv4 address, or an
+/// IPv6 /64 network with `-` for `:`, as [`pass_address`] writes it), and
+/// HMAC-SHA256 of `gtscribe-pass:<expiry>:<member>:<address>` (the address
+/// with its colons) under the shared secret, in lower-case hex. The relay
+/// takes it only from that address. Returns the member.
+pub fn pass_member(secret: &[u8], pass: &str, now: u64, visitor: std::net::IpAddr) -> Option<u64> {
+    let mut parts = pass.split('_');
+    let (until, member, address, signature) =
+        (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let until: u64 = until.parse().ok()?;
+    let member: u64 = member.parse().ok()?;
+    let address = address.replace('-', ":");
+    if parts.next().is_some()
+        || until <= now
+        || until > now + PASS_LIFETIME
+        || signature.len() != 64
+    {
+        return None;
     }
-    let Some(signature): Option<Vec<u8>> = (0..32)
+    if address != pass_address(visitor) {
+        return None;
+    }
+    let signature: Vec<u8> = (0..32)
         .map(|i| u8::from_str_radix(signature.get(2 * i..2 * i + 2)?, 16).ok())
-        .collect()
-    else {
-        return false;
-    };
+        .collect::<Option<_>>()?;
     let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret);
     ring::hmac::verify(
         &key,
-        format!("gtscribe-pass:{until}").as_bytes(),
+        format!("gtscribe-pass:{until}:{member}:{address}").as_bytes(),
         &signature,
     )
-    .is_ok()
+    .ok()?;
+    Some(member)
 }
 
-/// A pass for `secret` valid until `until` (for tests and for sites that
-/// hand them out from Rust).
-pub fn make_pass(secret: &[u8], until: u64) -> String {
+/// How a pass names the address it is for: an IPv4 address as written, an
+/// IPv6 one by its /64 network (`2001:db8:1:2::`).
+pub fn pass_address(address: std::net::IpAddr) -> String {
+    use std::net::{IpAddr, Ipv6Addr};
+    match address {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => {
+                let s = v6.segments();
+                Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0).to_string()
+            }
+        },
+        v4 => v4.to_string(),
+    }
+}
+
+/// A pass for `secret`, `member` and `address` valid until `until` (for
+/// tests and for sites that hand them out from Rust).
+pub fn make_pass(secret: &[u8], until: u64, member: u64, address: std::net::IpAddr) -> String {
+    let address = pass_address(address);
     let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret);
-    let tag = ring::hmac::sign(&key, format!("gtscribe-pass:{until}").as_bytes());
+    let tag = ring::hmac::sign(
+        &key,
+        format!("gtscribe-pass:{until}:{member}:{address}").as_bytes(),
+    );
     let hex: String = tag.as_ref().iter().map(|b| format!("{b:02x}")).collect();
-    format!("{until}.{hex}")
+    format!("{until}_{member}_{}_{hex}", address.replace(':', "-"))
 }
 
-/// Whether the query carries a valid pass for this relay.
-fn has_pass(config: &Config, query: &str) -> bool {
-    let Some(secret) = &config.pass_secret else {
-        return false;
-    };
+/// The member whose valid pass the query carries, if any.
+fn pass_holder(config: &Config, query: &str, visitor: std::net::IpAddr) -> Option<u64> {
+    let secret = config.pass_secret.as_ref()?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    query
-        .split('&')
-        .find_map(|p| p.strip_prefix("pass="))
-        .is_some_and(|pass| pass_valid(secret, pass, now))
+    let pass = query.split('&').find_map(|p| p.strip_prefix("pass="))?;
+    pass_member(secret, pass, now, visitor)
+        .or_else(|| first_pass_valid(secret, pass, now).then_some(0))
+}
+
+/// The first kind of pass, `<expiry>.<signature>` of `gtscribe-pass:<expiry>`,
+/// bound to no member or address: taken (as member 0) until the sites that
+/// hand them out give the kind above.
+fn first_pass_valid(secret: &[u8], pass: &str, now: u64) -> bool {
+    let Some((until, signature)) = pass.split_once('.') else {
+        return false;
+    };
+    let Ok(until) = until.parse::<u64>() else {
+        return false;
+    };
+    let Some(signature) = (0..32)
+        .map(|i| u8::from_str_radix(signature.get(2 * i..2 * i + 2)?, 16).ok())
+        .collect::<Option<Vec<u8>>>()
+    else {
+        return false;
+    };
+    until > now
+        && until <= now + PASS_LIFETIME
+        && ring::hmac::verify(
+            &ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret),
+            format!("gtscribe-pass:{until}").as_bytes(),
+            &signature,
+        )
+        .is_ok()
+}
+
+/// What a running session holds until it ends: its visitor's or its
+/// member's place.
+enum Held<'a> {
+    Visitor(#[allow(dead_code)] VisitorSlot<'a>),
+    Member(#[allow(dead_code)] MemberSlot<'a>),
+}
+
+/// Admit a session: a member with a valid pass by the member limits, anyone
+/// else by the visitor limits. The place held, and how long the session
+/// may run (`None`: no limit but the session's own).
+fn admit_session<'a>(
+    visitors: &'a Visitors,
+    config: &Config,
+    query: &str,
+    visitor: std::net::IpAddr,
+) -> Result<(Held<'a>, Option<Duration>), String> {
+    match pass_holder(config, query, visitor) {
+        Some(member) => visitors
+            .admit_member(member, config)
+            .map(|slot| (Held::Member(slot), None)),
+        None => visitors
+            .admit(visitor, config)
+            .map(|(slot, left)| (Held::Visitor(slot), left)),
+    }
 }
 
 /// A locale as the service takes it: `en`, `en_GB`, `zh_Hant_TW` (or with `-`).
@@ -296,7 +379,11 @@ fn respond(stream: &mut TcpStream, status: &str, content_type: &str, body: &str)
 /// What each visitor is using: sessions running now, and the sessions of
 /// the last hour (when each ended, and how long it ran).
 #[derive(Default)]
-struct Visitors(Mutex<std::collections::HashMap<std::net::IpAddr, Visitor>>);
+struct Visitors(
+    Mutex<std::collections::HashMap<std::net::IpAddr, Visitor>>,
+    /// Sessions running now for each member with a pass.
+    Mutex<std::collections::HashMap<u64, usize>>,
+);
 
 #[derive(Default)]
 struct Visitor {
@@ -323,7 +410,49 @@ impl Drop for VisitorSlot<'_> {
     }
 }
 
+/// One member's session, counted while it lives.
+struct MemberSlot<'a> {
+    visitors: &'a Visitors,
+    member: u64,
+}
+
+impl Drop for MemberSlot<'_> {
+    fn drop(&mut self) {
+        let mut all = self.visitors.1.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(n) = all.get_mut(&self.member) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                all.remove(&self.member);
+            }
+        }
+    }
+}
+
 impl Visitors {
+    /// Admit a session for a member with a valid pass: no visitor limits,
+    /// only the member's own, which the log records by user ID.
+    fn admit_member(&self, member: u64, config: &Config) -> Result<MemberSlot<'_>, String> {
+        if config.blocked_members.contains(&member) {
+            eprintln!("member {member}: refused (blocked)");
+            return Err("dictation is turned off for this account".into());
+        }
+        let mut all = self.1.lock().unwrap_or_else(|p| p.into_inner());
+        let n = all.entry(member).or_default();
+        if config.max_sessions_per_member > 0 && *n >= config.max_sessions_per_member {
+            eprintln!("member {member}: refused ({n} sessions running)");
+            return Err(format!(
+                "too many sessions for this account at once (at most {})",
+                config.max_sessions_per_member
+            ));
+        }
+        *n += 1;
+        eprintln!("member {member}: session ({n} running)");
+        Ok(MemberSlot {
+            visitors: self,
+            member,
+        })
+    }
+
     /// Admit a session from `address`: the slot, and how long the session
     /// may run (`None`: no visitor limit); or why not.
     fn admit(
@@ -580,13 +709,7 @@ fn handle(mut stream: TcpStream, config: &Config, active: &AtomicUsize, visitors
     // A visitor over its limits gets a session that only says so, which a
     // page shows (a refused upgrade only tells it the relay is unreachable).
     // A member's pass skips the visitor limits.
-    let admitted = if has_pass(config, query) {
-        Ok((None, None))
-    } else {
-        visitors
-            .admit(visitor, config)
-            .map(|(slot, left)| (Some(slot), left))
-    };
+    let admitted = admit_session(visitors, config, query, visitor);
     if write!(
         stream,
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
@@ -925,13 +1048,7 @@ fn transcribe_post(
         return fail(&mut stream, "503 Service Unavailable", "too many sessions");
     }
     let _slot = Slot(active);
-    let admitted = if has_pass(config, query) {
-        Ok((None, None))
-    } else {
-        visitors
-            .admit(visitor, config)
-            .map(|(slot, left)| (Some(slot), left))
-    };
+    let admitted = admit_session(visitors, config, query, visitor);
     let (_visitor_slot, left) = match admitted {
         Ok(admitted) => admitted,
         Err(message) => return fail(&mut stream, "429 Too Many Requests", &message),

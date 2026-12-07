@@ -7,7 +7,7 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
                        [--max-seconds N] [--idle-seconds N] [--format] [--punctuate] [--punctuation-model LANG=FILE]... [--grammar] [--auto-stop S] [--steady-level] [--locale L] [--profile FILE]
                        [--max-upload-mb N] [--max-sessions-per-visitor N]
                        [--minutes-per-visitor-per-hour N] [--behind-proxy]
-                       [--pass-secret FILE]
+                       [--pass-secret FILE] [--block-member ID]... [--max-sessions-per-member N]
 
   --listen ADDR        address to bind (default 127.0.0.1:8787)
   --allow-origin O     allow pages from this origin, e.g. https://forum.example
@@ -31,6 +31,11 @@ usage: gtscribe-server [--listen ADDR] [--allow-origin ORIGIN]... [--max-session
   --pass-secret FILE   a secret shared with a site that gives its members
                        passes (docs/relay-api.md): a session whose URL has a
                        valid pass= skips the per-visitor limits
+  --block-member ID    refuse sessions on passes for this member (the site's
+                       user ID; repeatable)
+  --max-sessions-per-member N
+                       simultaneous sessions on one member's passes; default
+                       no limit
   --format             capitalize sentences in results
   --punctuate          also add punctuation: in full to the final result, and
                        to partials once settled (never taken back)
@@ -107,6 +112,9 @@ fn main() -> ExitCode {
                         Ok(())
                     })
             }
+            "--block-member" => number("--block-member").map(|n| config.blocked_members.push(n)),
+            "--max-sessions-per-member" => number("--max-sessions-per-member")
+                .map(|n| config.max_sessions_per_member = n as usize),
             "--max-upload-mb" => number("--max-upload-mb")
                 .map(|n| config.max_upload_bytes = n.saturating_mul(1 << 20)),
             "--format" => {

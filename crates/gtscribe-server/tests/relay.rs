@@ -1278,15 +1278,19 @@ fn a_members_pass_skips_the_visitor_limits() {
     let secret = b"a secret of the forum and the relay";
     let mut config = visitor_config(1, 0, false);
     config.pass_secret = Some(secret.to_vec());
+    config.blocked_members = vec![13];
+    config.max_sessions_per_member = 3;
     let port = start(config);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let pass = gtscribe_server::make_pass(secret, now + 600);
+    let here: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let pass = gtscribe_server::make_pass(secret, now + 600, 7, here);
     let mut first = upgrade_with_headers(port, "");
     assert!(admitted(&mut first));
-    // Without a pass a second session is refused; with one, any number run.
+    // Without a pass a second session is refused; a member's run up to the
+    // member's own limit.
     let mut second = upgrade_with_headers(port, "");
     let refused = first_record(&mut second, Duration::from_secs(5)).unwrap();
     assert!(
@@ -1299,10 +1303,30 @@ fn a_members_pass_skips_the_visitor_limits() {
     for m in &mut members {
         assert!(admitted(m));
     }
-    // A wrong, expired or foreign pass counts for nothing.
-    let forged = gtscribe_server::make_pass(b"another secret, not the forum's", now + 600);
-    let expired = gtscribe_server::make_pass(secret, now - 1);
-    for bad in [forged, expired, format!("{}.00", now + 600)] {
+    let mut fourth = upgrade_to(port, &format!("/ws?pass={pass}"), "");
+    let refused = first_record(&mut fourth, Duration::from_secs(5)).unwrap();
+    assert!(
+        refused.contains("too many sessions for this account"),
+        "{refused}"
+    );
+    let blocked = gtscribe_server::make_pass(secret, now + 600, 13, here);
+    let mut s = upgrade_to(port, &format!("/ws?pass={blocked}"), "");
+    let refused = first_record(&mut s, Duration::from_secs(5)).unwrap();
+    assert!(refused.contains("turned off for this account"), "{refused}");
+    // A pass made for another address, under another secret, expired or
+    // altered counts for nothing: the visitor limits apply.
+    let elsewhere =
+        gtscribe_server::make_pass(secret, now + 600, 8, "203.0.113.9".parse().unwrap());
+    let forged = gtscribe_server::make_pass(b"another secret, not the forum's", now + 600, 8, here);
+    let expired = gtscribe_server::make_pass(secret, now - 1, 8, here);
+    let altered = pass.replacen("_7_", "_8_", 1);
+    for bad in [
+        elsewhere,
+        forged,
+        expired,
+        altered,
+        format!("{}.00", now + 600),
+    ] {
         let mut s = upgrade_to(port, &format!("/ws?pass={bad}"), "");
         let refused = first_record(&mut s, Duration::from_secs(5)).unwrap();
         assert!(
@@ -1310,11 +1334,24 @@ fn a_members_pass_skips_the_visitor_limits() {
             "{bad}: {refused}"
         );
     }
-    assert!(!gtscribe_server::pass_valid(
-        secret,
-        &gtscribe_server::make_pass(secret, now + 2 * 86400),
-        now
-    ));
+    let v6: std::net::IpAddr = "2001:db8:1:2:aaaa::1".parse().unwrap();
+    assert_eq!(gtscribe_server::pass_address(v6), "2001:db8:1:2::");
+    let p6 = gtscribe_server::make_pass(secret, now + 600, 9, v6);
+    assert!(p6.contains("_2001-db8-1-2--_"), "{p6}");
+    let same_network: std::net::IpAddr = "2001:db8:1:2:bbbb::7".parse().unwrap();
+    assert_eq!(
+        gtscribe_server::pass_member(secret, &p6, now, same_network),
+        Some(9)
+    );
+    assert_eq!(
+        gtscribe_server::pass_member(
+            secret,
+            &gtscribe_server::make_pass(secret, now + 2 * 86400, 9, v6),
+            now,
+            v6
+        ),
+        None
+    );
 }
 
 #[test]

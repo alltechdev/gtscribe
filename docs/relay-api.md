@@ -211,18 +211,38 @@ while everyone else keeps them. The site and the relay share a secret
 (`--pass-secret FILE`, 16 characters or more); the site's server gives a
 signed-in member a pass and the page adds it to the session URL
 (`/ws?pass=…` or `/transcribe?pass=…`). A pass is
-`<expiry>.<signature>`: the expiry in Unix seconds, at most a day ahead,
-and the signature HMAC-SHA256 of `gtscribe-pass:<expiry>` under the
-secret, in lower-case hex. In Ruby:
+`<expiry>_<member>_<address>_<signature>`:
+
+- the expiry in Unix seconds, at most a day ahead;
+- the member's user ID at the site;
+- the address the member's request came from: an IPv4 address as written,
+  or an IPv6 address by its /64 network (`2001:db8:1:2::`), with `-` in
+  place of `:` (`2001-db8-1-2--`);
+- HMAC-SHA256 of `gtscribe-pass:<expiry>:<member>:<address>` (the address
+  with its colons) under the secret, in lower-case hex.
+
+In Ruby:
 
 ```ruby
+address = IPAddr.new(request.remote_ip)
+address = address.native if address.ipv4_mapped?
+address = address.ipv6? ? address.mask(64).to_s : address.to_s
 expiry = 1.hour.from_now.to_i
-pass = "#{expiry}.#{OpenSSL::HMAC.hexdigest("SHA256", secret, "gtscribe-pass:#{expiry}")}"
+signature = OpenSSL::HMAC.hexdigest("SHA256", secret, "gtscribe-pass:#{expiry}:#{user.id}:#{address}")
+pass = "#{expiry}_#{user.id}_#{address.tr(":", "-")}_#{signature}"
 ```
 
-A missing, expired or wrongly signed pass is not an error: the session
-simply counts against the visitor's limits. The limit on sessions at once
-for everyone (`--max-sessions`) applies to members too.
+The relay takes a pass only from the address it names, so a pass copied
+out of a member's page is no use anywhere else. It logs each member's
+sessions by user ID, `--block-member ID` refuses one member, and
+`--max-sessions-per-member N` limits how many sessions one member runs at
+once.
+
+A missing, expired, wrongly signed or misplaced pass is not an error: the
+session simply counts against the visitor's limits. The limit on sessions
+at once for everyone (`--max-sessions`) applies to members too. The first
+kind of pass, `<expiry>.<signature>` of `gtscribe-pass:<expiry>`, is still
+taken for now.
 
 ## The public preview
 
