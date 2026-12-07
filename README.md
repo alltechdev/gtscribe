@@ -239,3 +239,4 @@ model was trained on public text whose sources and licences are listed in
 [docs/text-quality.md](docs/text-quality.md). These licences cover this
 code only: the speech service is Google's and undocumented, and nothing
 here grants a right to use it (see [docs/api-drift.md](docs/api-drift.md)).
+Attribution notices are in [NOTICE](NOTICE).
