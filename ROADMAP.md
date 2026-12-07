@@ -1545,6 +1545,10 @@ quickly, capture evidence, and make most fixes shippable as data.
       December): all nine crates package and build on their own
       (`cargo publish --workspace --dry-run`); the `publish` workflow
       uploads them once the repository has a CARGO_REGISTRY_TOKEN secret.
-      Maven/AAR and a Swift package with a downloadable XCFramework: to do
+      The `release` workflow (by hand, with a version) builds the CLI and
+      relay for Linux, Windows and macOS, the C library, the Android AAR
+      and the XCFramework zip with its SwiftPM checksum, into a draft
+      GitHub release. Still to do: Maven Central, and a root Package.swift
+      pointing at the released XCFramework
 - [x] Licence texts in the repository (`LICENSE-APACHE`, `LICENSE-MIT`), as
       the manifests say (MIT OR Apache-2.0)
