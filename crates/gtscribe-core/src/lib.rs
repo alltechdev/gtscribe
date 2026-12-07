@@ -19,6 +19,8 @@ mod control;
 mod error;
 mod http;
 pub mod level;
+#[cfg(feature = "mic")]
+mod mic;
 pub mod vad;
 pub mod wire;
 
@@ -31,5 +33,7 @@ pub use control::CancelToken;
 pub use error::{Error, Result};
 pub use http::{Endpoint, Proxy, PRECONNECT_MAX_IDLE};
 pub use level::Leveler;
+#[cfg(feature = "mic")]
+pub use mic::Microphone;
 pub use vad::{Cue, Pause, PauseDetector, SilenceDetector};
 pub use wire::{Alternative, Segment};

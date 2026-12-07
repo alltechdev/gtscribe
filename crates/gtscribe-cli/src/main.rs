@@ -22,6 +22,8 @@ usage:
       Send audio to Google: a WAV file (any sample rate, channels and usual
       encoding; converted to what the service takes) or raw s16le 16 kHz
       mono PCM. '-' reads stdin, WAV or raw alike.
+      --mic          dictate from the default microphone instead (live, as
+                     with '-'; needs a build with the cargo feature mic)
       --paced        send a file at recording speed
       --timeout      overall deadline in seconds
       --no-partials  print only the final record
@@ -319,6 +321,18 @@ fn build_request(pcm: &str, output: &str) -> ExitCode {
     }
 }
 
+#[cfg(feature = "mic")]
+fn microphone() -> io::Result<Box<dyn Read + Send>> {
+    Ok(Box::new(gtscribe_core::Microphone::open()?))
+}
+
+#[cfg(not(feature = "mic"))]
+fn microphone() -> io::Result<Box<dyn Read + Send>> {
+    Err(io::Error::other(
+        "built without the microphone (cargo feature mic)",
+    ))
+}
+
 fn transcribe(args: &[String]) -> ExitCode {
     let mut path = None;
     let (mut paced, mut partials, mut times) = (false, true, false);
@@ -337,10 +351,12 @@ fn transcribe(args: &[String]) -> ExitCode {
     let mut no_continue = false;
     let mut continue_after = None;
     let mut steady_level = false;
+    let mut mic = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--paced" => paced = true,
+            "--mic" => mic = true,
             "--steady-level" => steady_level = true,
             "--no-partials" => partials = false,
             "--text" => {
@@ -410,8 +426,11 @@ fn transcribe(args: &[String]) -> ExitCode {
             _ => return usage_error("only one input is accepted"),
         }
     }
-    let Some(path) = path else {
-        return usage_error("missing PCM input");
+    let path = match (path, mic) {
+        (Some(_), true) => return usage_error("--mic takes no input file"),
+        (None, true) => "-".to_owned(),
+        (Some(p), false) => p,
+        (None, false) => return usage_error("missing PCM input"),
     };
 
     let cancel = CancelToken::new();
@@ -524,7 +543,12 @@ fn transcribe(args: &[String]) -> ExitCode {
         if path == "-" && paced {
             return usage_error("--paced is for files; stdin is sent as it arrives");
         }
-        let input: Box<dyn Read + Send> = if path == "-" {
+        let input: Box<dyn Read + Send> = if mic {
+            match microphone() {
+                Ok(m) => m,
+                Err(e) => return fail(&Error::Io(e)),
+            }
+        } else if path == "-" {
             Box::new(gtscribe_core::Audio::new(io::stdin()))
         } else {
             match File::open(&path) {

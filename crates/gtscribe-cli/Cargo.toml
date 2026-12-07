@@ -11,6 +11,10 @@ rust-version.workspace = true
 name = "gtscribe"
 path = "src/main.rs"
 
+[features]
+# `transcribe --mic`: dictate from the default microphone.
+mic = ["gtscribe-core/mic"]
+
 [dependencies]
 gtscribe-core = { path = "../gtscribe-core" }
 gtscribe-text = { path = "../gtscribe-text" }

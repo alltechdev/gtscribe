@@ -63,6 +63,14 @@ jobs:
             cargo test -p gtscribe-server --test firefox --quiet -- --nocapture
       - name: Footprint
         run: ls -la target/release/gtscribe target/release/libgtscribe.so
+      - name: Live - microphone (the test recording played into a virtual one)
+        run: |
+          sudo apt-get install -y -qq libasound2-dev libasound2-plugins > /dev/null
+          pactl set-default-source quiet.monitor
+          cargo build --release -p gtscribe-cli --features mic --quiet
+          (sleep 2; paplay --raw --rate=16000 --channels=1 --format=s16le tests/fixtures/public-jfk.pcm) &
+          target/release/gtscribe transcribe --mic --auto-stop 3 --timeout 60 --text | tee mic.txt
+          grep -qi "ask not what your country can do for you" mic.txt
 
   windows:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.windows }}

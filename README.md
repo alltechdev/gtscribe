@@ -54,6 +54,16 @@ target/release/gtscribe transcribe in.wav --text-mode auto --text      # just th
 arecord -f S16_LE -r 16000 -c 1 -t raw | target/release/gtscribe transcribe - --text-mode auto   # live from the microphone
 ```
 
+Built with the `mic` feature (`cargo build --release --features mic`; on
+Linux it needs the ALSA headers, `libasound2-dev`), the CLI records from
+the default microphone itself on Linux, macOS and Windows, and a library
+user gets `gtscribe_core::Microphone`, a reader of the PCM the service
+takes:
+
+```bash
+target/release/gtscribe transcribe --mic --text-mode auto --auto-stop 2
+```
+
 The CLI prints partial results on stderr and the final result as JSON on
 stdout (exit 0, 1 on failure, 130 when cancelled). Other formats go through
 ffmpeg first; an MP3, Ogg, FLAC or M4A file given directly is refused with

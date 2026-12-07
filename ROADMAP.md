@@ -1516,9 +1516,10 @@ quickly, capture evidence, and make most fixes shippable as data.
 
 ## 11. More platforms, packaging and housekeeping
 
-- [~] macOS: CLI, C ABI (dynamic and static), Java, .NET, relay and Chrome,
-      live, in the `macos` job of `platforms.yml` (first runs in progress)
-- [~] iOS: XCFramework (`scripts/build-apple.sh`: iPhone, iPhone simulator
+- [x] macOS: CLI, C ABI (dynamic and static), Java, .NET, relay and Chrome,
+      live, in the `macos` job of `platforms.yml`; all of it passed in run
+      47722314680 (6 December), with Linux, Windows, iOS and Android
+- [x] iOS: XCFramework (`scripts/build-apple.sh`: iPhone, iPhone simulator
       arm64 + x86_64, macOS arm64 + x86_64) and a Swift package
       (`bindings/swift`: recordings, live sessions, settling punctuation,
       formatting), tested live by the `ios` job. First run (47712889363):
@@ -1526,8 +1527,14 @@ quickly, capture evidence, and make most fixes shippable as data.
       tests passed live (a recording, a session at speaking speed with 24
       partial results and settled punctuation, cancel, formatting); in the
       iPhone 17 Pro simulator (iOS 26.4.1) the tests passed, with the
-      per-test output now printed and live tests required to have run
-- [ ] Microphone capture helper (optional `cpal` feature)
+      per-test output now printed and live tests required to have run;
+      passed again in run 47722314680. A real iPhone: still to do
+- [x] Microphone capture helper (6 December): `gtscribe_core::Microphone`
+      behind the optional `mic` feature (cpal), any device format converted
+      on the fly to 16 kHz mono; `gtscribe transcribe --mic` in the CLI.
+      Tested live on Linux CI: the test recording played into a virtual
+      microphone (PulseAudio null sink) and transcribed; opens a laptop's
+      own microphone (Intel HDA, ALSA)
 - [x] Minimum Rust version checked: the workspace builds with Rust 1.85
       (`cargo +1.85.0 check --workspace`; 1.75, declared before, fails on a
       dependency that needs the 2024 edition). The tests need 1.88 (a test
