@@ -151,9 +151,11 @@ fn live_cancel_mid_stream() {
     if !live() {
         return;
     }
+    // Some sessions hold every result back to the end (seen on a CI
+    // runner three times in a row); those prove nothing about cancelling.
     assert!(
-        (0..3).any(|_| cancel_once().is_some()),
-        "no session streamed partials in three tries"
+        (0..6).any(|_| cancel_once().is_some()),
+        "no session streamed partials in six tries"
     );
 }
 
