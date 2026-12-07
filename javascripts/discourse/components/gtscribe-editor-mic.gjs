@@ -23,7 +23,7 @@ export default class GtscribeEditorMic extends Component {
       <div class="gtscribe-editor-mic">
         {{#if state.listening}}
           <DButton
-            class="btn-small gtscribe-editor-mic__listening"
+            class="btn-flat gtscribe-editor-mic__listening"
             @action={{this.toggle}}
             @preventFocus={{true}}
             @translatedLabel={{i18n (themePrefix "gtscribe.listening")}}
@@ -31,7 +31,7 @@ export default class GtscribeEditorMic extends Component {
           />
         {{/if}}
         <DButton
-          class="btn-primary btn-icon gtscribe-editor-mic__button {{if state.listening '--listening'}}"
+          class="btn-flat btn-icon gtscribe-editor-mic__button {{if state.listening '--listening'}}"
           @action={{this.toggle}}
           @ariaPressed={{state.listening}}
           @icon={{state.icon}}
