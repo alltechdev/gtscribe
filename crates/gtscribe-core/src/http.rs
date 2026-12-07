@@ -233,7 +233,14 @@ pub(crate) struct Conn {
     pub resumed: Option<bool>,
     /// Opened ahead of time by [`preconnect`].
     pub preconnected: bool,
+    /// The session's control and the read timeout: reads wait in short
+    /// slices and stop as soon as the session is cancelled, since shutting
+    /// a socket does not wake a blocked read everywhere (Windows).
+    watch: Option<(Control, Duration)>,
 }
+
+/// The longest a single read blocks before checking for a cancel.
+const READ_SLICE: Duration = Duration::from_millis(100);
 
 /// How long a connection opened by [`preconnect`](crate::preconnect) stays usable. Servers
 /// close idle connections; one found closed is never used anyway.
@@ -322,8 +329,8 @@ impl Conn {
             }
             let tcp = conn.tcp();
             control.track(tcp)?;
-            tcp.set_read_timeout(Some(control.io_timeout(t.read)))?;
             tcp.set_write_timeout(Some(control.io_timeout(t.read)))?;
+            conn.watch(control, t)?;
             return Ok(conn);
         }
         Self::connect(endpoint, proxy, control, t)
@@ -392,14 +399,24 @@ impl Conn {
         } else {
             Stream::Plain(tcp)
         };
-        Ok(Conn {
+        let mut conn = Conn {
             stream,
             buf: Vec::new(),
             pos: 0,
             out: Vec::new(),
             resumed,
             preconnected: false,
-        })
+            watch: None,
+        };
+        conn.watch(control, t)?;
+        Ok(conn)
+    }
+
+    fn watch(&mut self, control: &Control, t: &Timeouts) -> Result<()> {
+        self.tcp()
+            .set_read_timeout(Some(control.io_timeout(t.read).min(READ_SLICE)))?;
+        self.watch = Some((control.clone(), t.read));
+        Ok(())
     }
 
     pub fn send(&mut self, bytes: &[u8]) -> Result<()> {
@@ -428,9 +445,29 @@ impl Conn {
         }
         let old = self.buf.len();
         self.buf.resize(old + 8192, 0);
+        let start = std::time::Instant::now();
         let n = loop {
             match self.stream.read(&mut self.buf[old..]) {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    let Some((control, limit)) = &self.watch else {
+                        break Err(e);
+                    };
+                    if let Err(stop) = control.check() {
+                        break Err(io::Error::new(
+                            io::ErrorKind::ConnectionAborted,
+                            stop.to_string(),
+                        ));
+                    }
+                    if start.elapsed() >= control.io_timeout(*limit) {
+                        break Err(e);
+                    }
+                }
                 r => break r,
             }
         };
