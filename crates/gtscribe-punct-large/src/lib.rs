@@ -76,7 +76,7 @@ impl LargeModel {
         let spm = Self::vocabulary(vocabulary)?;
         let failed = |e: &dyn std::fmt::Display| format!("{}: {e}", onnx.display());
         let env = ort::init()
-            .with_execution_providers([ort::ep::CUDA::default().error_on_failure().build()])
+            .with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()])
             .build()
             .map_err(|e| failed(&e))?;
         let session = ort::session::Session::builder(&env)
