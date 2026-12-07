@@ -30,6 +30,9 @@ pub struct LargeModel {
     plan: Plan,
     /// Punctuation classes after a token, in the model's order.
     post: Vec<String>,
+    /// Start and end token ids, where the vocabulary file's own are not the
+    /// model's (the 47-language model: 0 and 2).
+    ends: Option<(u32, u32)>,
 }
 
 impl LargeModel {
@@ -47,7 +50,7 @@ impl LargeModel {
             .and_then(|m| m.into_optimized())
             .and_then(|m| m.into_runnable())
             .map_err(|e| e.to_string())?;
-        Ok(LargeModel { spm, plan, post: POST.iter().map(|&p| p.to_owned()).collect() })
+        Ok(LargeModel { spm, plan, post: POST.iter().map(|&p| p.to_owned()).collect(), ends: None })
     }
 
     /// Take the classes after a token from the model's `config.yaml`
@@ -60,20 +63,26 @@ impl LargeModel {
             .and_then(|(_, rest)| rest.split_once('[').and_then(|(_, rest)| rest.split_once(']')))
             .ok_or("config has no post_labels list")?
             .0;
+        // Every other piece between quotes is a label (one of them is ",").
         self.post = list
-            .split(',')
-            .map(|l| l.trim().trim_matches('"'))
-            .filter(|l| !l.is_empty())
+            .split('"')
+            .skip(1)
+            .step_by(2)
             .map(|l| if l == "<NULL>" { String::new() } else { l.to_owned() })
             .collect();
+        // Its vocabulary was renumbered to match XLM-R's: <s> 0, </s> 2.
+        if text.contains("languages:") {
+            self.ends = Some((0, 2));
+        }
         Ok(self)
     }
 
     fn run(&self, pieces: &[(u32, String)], out: &mut String) -> Result<(), String> {
         let mut ids: Vec<i64> = Vec::with_capacity(pieces.len() + 2);
-        ids.push(i64::from(self.spm.bos));
+        let (bos, eos) = self.ends.unwrap_or((self.spm.bos, self.spm.eos));
+        ids.push(i64::from(bos));
         ids.extend(pieces.iter().map(|p| i64::from(p.0)));
-        ids.push(i64::from(self.spm.eos));
+        ids.push(i64::from(eos));
         let n = ids.len();
         let input: Tensor = tract_ndarray::Array2::from_shape_vec((1, n), ids).map_err(|e| e.to_string())?.into();
         let result = self.plan.run(tvec!(input.into())).map_err(|e| e.to_string())?;
