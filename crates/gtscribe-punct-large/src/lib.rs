@@ -40,7 +40,7 @@ enum Backend {
     /// ONNX Runtime on an NVIDIA GPU (feature `gpu`), for labelling
     /// training text in bulk.
     #[cfg(feature = "gpu")]
-    Gpu(std::sync::Mutex<ort::session::Session>),
+    Gpu(ort::environment::Environment, std::sync::Mutex<ort::session::Session>),
 }
 
 /// What the model says about each token of a batch of equally long inputs:
@@ -73,13 +73,17 @@ impl LargeModel {
     /// there is no usable GPU.
     #[cfg(feature = "gpu")]
     pub fn load_gpu(onnx: &std::path::Path, vocabulary: &std::path::Path) -> Result<LargeModel, String> {
-        use ort::execution_providers::CUDAExecutionProvider;
         let spm = Self::vocabulary(vocabulary)?;
-        let session = ort::session::Session::builder()
-            .and_then(|b| b.with_execution_providers([CUDAExecutionProvider::default().build().error_on_failure()]))
-            .and_then(|b| b.commit_from_file(onnx))
-            .map_err(|e| format!("{}: {e}", onnx.display()))?;
-        Ok(Self::with_backend(spm, Backend::Gpu(std::sync::Mutex::new(session))))
+        let failed = |e: &dyn std::fmt::Display| format!("{}: {e}", onnx.display());
+        let env = ort::init()
+            .with_execution_providers([ort::ep::CUDA::default().error_on_failure().build()])
+            .build()
+            .map_err(|e| failed(&e))?;
+        let session = ort::session::Session::builder(&env)
+            .map_err(|e| failed(&e))?
+            .commit_from_file(onnx)
+            .map_err(|e| failed(&e))?;
+        Ok(Self::with_backend(spm, Backend::Gpu(env, std::sync::Mutex::new(session))))
     }
 
     fn vocabulary(path: &std::path::Path) -> Result<spm::Spm, String> {
@@ -142,7 +146,7 @@ impl LargeModel {
                 Ok(labels)
             }
             #[cfg(feature = "gpu")]
-            Backend::Gpu(session) => {
+            Backend::Gpu(_, session) => {
                 let input = ort::value::Tensor::from_array(([inputs.len(), length], ids)).map_err(|e| e.to_string())?;
                 let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
                 let out = session.run(ort::inputs![input]).map_err(|e| e.to_string())?;
