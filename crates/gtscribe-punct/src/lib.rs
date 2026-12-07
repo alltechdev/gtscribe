@@ -243,10 +243,15 @@ pub struct Options {
     /// 1 as fitted on English speech, 0 to leave them out).
     pub cue_weight: f32,
     /// Added to the comma's logit where no sentence end was chosen: more
-    /// commas, sentence ends as they were. 0.75 for English, measured on
-    /// speech recognized live (docs/text-quality.md). `gtscribe-auto` sets
-    /// each other language's own.
+    /// commas, sentence ends as they were. 0.75 by default; the built-in
+    /// English model ([`english`]) has 1, fitted with its sentence end bias
+    /// on speech recognized live (docs/text-quality.md). `gtscribe-auto`
+    /// sets each other language's own.
     pub comma_lean: f32,
+    /// Added to the sentence end after a word whose pauses are known (text
+    /// alone keeps [`end_bias`](Self::end_bias) only): fitted with the pause
+    /// weights, which make ends at pauses likelier.
+    pub timed_end_bias: f32,
 }
 
 impl Default for Options {
@@ -259,6 +264,7 @@ impl Default for Options {
             dotted_capital: false,
             cue_weight: 1.0,
             comma_lean: 0.75,
+            timed_end_bias: 0.0,
         }
     }
 }
@@ -598,6 +604,11 @@ impl Model {
                 } else {
                     (base_b + b.sum(&feats) - b.threshold) as f32 * b.unit
                         + self.options.end_bias
+                        + if pauses.is_some() {
+                            self.options.timed_end_bias
+                        } else {
+                            0.0
+                        }
                         + pause_end
                 };
                 // log sigmoid of the logit and of its negation.
@@ -852,7 +863,18 @@ pub fn labelled_words(text: &str) -> (Vec<String>, Vec<Mark>) {
 
 /// The built-in English model.
 pub fn english() -> Model {
-    Model::from_bytes(include_bytes!("../model/en.bin")).expect("built-in model is valid")
+    let mut model =
+        Model::from_bytes(include_bytes!("../model/en.bin")).expect("built-in model is valid");
+    // Fitted on speech recognized live, the pause weights, comma lean and
+    // sentence end bias together (`pauses --fit-all`, docs/text-quality.md):
+    // sentence end F1 up 1.5 and 1.9 points on single LibriSpeech
+    // utterances and parliament speeches, the same on long dictation and
+    // earnings calls; commas the same or up to a point better.
+    model.options.comma_lean = 1.0;
+    model.options.timed_end_bias = -1.0;
+    model.options.pause.end_cap = 1.25;
+    model.options.pause.cap = 0.5;
+    model
 }
 
 #[cfg(test)]

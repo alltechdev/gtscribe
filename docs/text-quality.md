@@ -818,9 +818,21 @@ four sets:
 | +1.5 | 51.6 | 47.0 | 42.5 | 43.8 |
 
 Comma F1 in %; sentence end F1 unchanged at every value (88.2, 69.1, 88.1,
-55.9). +0.75 is the default for English (`Options::comma_lean`): about a
-quarter more commas found, a few points fewer written right. Other
-languages keep 0; they were not measured with it.
+55.9). +0.75 was the default for English (`Options::comma_lean`): about a
+quarter more commas found, a few points fewer written right.
+
+Fitted together with the pause weights and a bias on the sentence end
+(`pauses --fit-all`, on the even clips of all four sets; every clip
+scored), the built-in English model does better with a lean of 1, a
+sentence end bias of −1 and the pause's share capped lower (end 1.25 s,
+comma 0.5 s):
+
+| All clips | LibriSpeech | Long dictation | Parliament | Earnings calls |
+|---|---|---|---|---|
+| Sentence end F1, before / after | 88.2 / **89.7** | 69.1 / 69.1 | 88.1 / **90.0** | 55.9 / 55.9 |
+| Comma F1, before / after | 53.0 / 53.0 | 49.1 / 49.2 | 45.4 / **46.4** | 40.1 / **41.2** |
+
+These are its settings since 6 December (`gtscribe_punct::english`).
 
 ### Recordings get the pauses too
 

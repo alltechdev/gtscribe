@@ -141,7 +141,7 @@ fn main() {
     let mut model = other.unwrap_or_else(english);
     model.options.english_rules = !other_language;
     if let Some(i) = args.iter().position(|a| a == "--end-bias") {
-        model.options.end_bias = args[i + 1].parse().expect("--end-bias <number>");
+        model.options.timed_end_bias = args[i + 1].parse().expect("--end-bias <number>");
         args.drain(i..=i + 1);
     }
     if let Some(i) = args.iter().position(|a| a == "--comma-lean") {
@@ -232,18 +232,18 @@ fn main() {
                 }
                 for &v in grid.iter() {
                     if k >= 8 {
-                        let keep = (model.options.comma_lean, model.options.end_bias);
+                        let keep = (model.options.comma_lean, model.options.timed_end_bias);
                         if k == 8 {
                             model.options.comma_lean = v;
                         } else {
-                            model.options.end_bias = v;
+                            model.options.timed_end_bias = v;
                         }
                         model.options.pause = best;
                         let s = together(&model);
                         if s > best_score + 1e-9 {
                             best_score = s;
                         } else {
-                            (model.options.comma_lean, model.options.end_bias) = keep;
+                            (model.options.comma_lean, model.options.timed_end_bias) = keep;
                         }
                         continue;
                     }
@@ -270,7 +270,7 @@ fn main() {
     };
     println!(
         "weights: {weights:?}, comma lean {}, end bias {}",
-        model.options.comma_lean, model.options.end_bias
+        model.options.comma_lean, model.options.timed_end_bias
     );
     model.options.pause = weights;
     if show {

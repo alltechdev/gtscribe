@@ -508,7 +508,12 @@ impl Recurrent {
                 None => (0.0, 0.0),
             };
             let cue = cues.get(i).copied().unwrap_or(0.0) * options.cue_weight;
-            let end = logit(p[2] + p[3]) + options.end_bias + pause_end + cue;
+            // Only where the pauses around this word are known.
+            let timed = match pauses.and_then(|p| p.get(i)) {
+                Some(_) if near_pause[i] => options.timed_end_bias,
+                _ => 0.0,
+            };
+            let end = logit(p[2] + p[3]) + options.end_bias + timed + pause_end + cue;
             let comma = logit(p[1]) + comma_bias + pause_comma;
             marks[i] = if end > 0.0 && end >= comma {
                 end_mark
