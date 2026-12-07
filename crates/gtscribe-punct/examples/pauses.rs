@@ -1,6 +1,6 @@
 //! Measure pauses in live speech as a punctuation signal.
 //!
-//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below [end_from end_cap [cap]]] [--model FILE] [--other-language] [--comma-lean X] [--show]
+//! usage: pauses <clips.tsv> [min end_per_second end_below comma_per_second comma_below [end_from end_cap [cap]]] [--model FILE] [--other-language] [--comma-lean X] [--end-bias X] [--show]
 //!
 //! Each line: id, the recognizer's words, the silence in seconds after each
 //! word, and the reference mark after each word (`_` none, `,` `.` `?`),
@@ -137,6 +137,10 @@ fn main() {
         .collect();
     let mut model = other.unwrap_or_else(english);
     model.options.english_rules = !other_language;
+    if let Some(i) = args.iter().position(|a| a == "--end-bias") {
+        model.options.end_bias = args[i + 1].parse().expect("--end-bias <number>");
+        args.drain(i..=i + 1);
+    }
     if let Some(i) = args.iter().position(|a| a == "--comma-lean") {
         model.options.comma_lean = args[i + 1].parse().expect("--comma-lean <number>");
         args.drain(i..=i + 1);
