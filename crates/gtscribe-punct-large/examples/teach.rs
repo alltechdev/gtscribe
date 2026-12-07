@@ -32,19 +32,25 @@ fn main() {
     })
     .expect("load model");
     let (mut out, mut kept, mut lines) = (std::io::stdout().lock(), 0u64, 0u64);
-    let mut input = std::io::stdin().lock().lines();
+    // Bytes, not lines: a line that is not UTF-8 must not stop the run.
+    let mut input = std::io::stdin().lock().split(b'\n');
     loop {
         let block: Vec<(Vec<String>, Vec<Mark>)> = input
             .by_ref()
             .take(8192)
-            .map(|l| labelled_words(&l.expect("read stdin")))
+            .map(|l| labelled_words(&String::from_utf8_lossy(&l.expect("read stdin"))))
             .filter(|(w, _)| !w.is_empty())
             .collect();
         if block.is_empty() {
             break;
         }
         let texts: Vec<String> = block.iter().map(|(w, _)| w.join(" ")).collect();
-        let taught = model.punctuate_all(&texts, batch).expect("punctuate");
+        // A block the model refuses is done line by line; a line it
+        // refuses keeps its own marks.
+        let taught = model.punctuate_all(&texts, batch).unwrap_or_else(|e| {
+            eprintln!("block refused ({e}); line by line");
+            texts.iter().map(|t| model.punctuate(t).unwrap_or_default()).collect()
+        });
         for ((words, mut marks), taught) in block.into_iter().zip(taught) {
             lines += 1;
             let (again, theirs) = labelled_words(&taught);

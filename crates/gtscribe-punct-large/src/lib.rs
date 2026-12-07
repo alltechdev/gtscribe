@@ -197,7 +197,17 @@ impl LargeModel {
             }
         }
         chunks.retain(|c| !c.is_empty());
+        // A single "word" longer than the model takes (a long URL or
+        // number) is cut wherever it has to be.
         chunks
+            .into_iter()
+            .flat_map(|c| {
+                if c.len() <= MAX_TOKENS - 2 {
+                    return vec![c];
+                }
+                c.chunks(MAX_TOKENS - 2).map(<[_]>::to_vec).collect()
+            })
+            .collect()
     }
 
     /// Punctuate and capitalize unpunctuated text. Input is lower-cased
