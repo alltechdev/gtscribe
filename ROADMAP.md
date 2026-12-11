@@ -14,8 +14,8 @@ where it ran.
   (Chrome and Firefox) and the Discourse component; Linux x86-64 and ARM64,
   Windows, macOS, the iPhone simulator, Android (emulator); a public
   preview at [gtscribe.alltech.dev](https://gtscribe.alltech.dev).
-- **Open:** punctuation of spontaneous speech (section 4), a run on a real
-  phone (sections 4 and 7), packaging for crates.io, Maven and Swift
+- **Open:** punctuation of spontaneous speech (section 4), timing on a
+  phone (section 4), packaging for crates.io, Maven and Swift
   Package registries (section 11).
 
 ## How to read this file
@@ -1193,8 +1193,9 @@ Verified live on Linux with the release binary, 2026-12-04:
       three had the 4-parallel check fail while five other live jobs shared
       the connection; the test now prints the results so the next such
       failure can be explained
-- [~] Android native builds for arm64-v8a, armeabi-v7a, x86_64 (compile and
-      link with NDK r27c; about 2 MB each) — not yet run on Android
+- [x] Android native builds for arm64-v8a, armeabi-v7a, x86_64 (compile and
+      link with NDK r27c; about 2 MB each): run in the emulator (x86_64)
+      and on a real phone (the sample app, below)
 - [x] Android: live in an x86_64 emulator, API 30 (run 47399749620): CLI
       from a file and from stdin, and the core live suite 15 of 15. The job
       itself was marked failed by a stale pass-count check (fixed since);
@@ -1207,7 +1208,11 @@ Verified live on Linux with the release binary, 2026-12-04:
 - [x] The sample APK (arm64, armv7, x86_64) and the AAR are kept by every
       `platforms` run as the artifact `gtscribe-android`, ready for `adb
       install` (run 47478113706: 9.9 MB)
-- [ ] Sample app on a real phone (microphone path)
+- [x] Sample app on a real phone (microphone path), 11 December: the
+      debug APK from the platforms run, dictated into the phone's
+      microphone: live partials with punctuation as they came, then the
+      final text, "Custom testing 1 2 3. How are you doing today? What's
+      up? What's going on?", in about eight seconds
 - [x] C# / .NET wrapper over the C ABI (`bindings/dotnet/Gtscribe.cs`,
       live test program `bindings/dotnet/LiveTest`): not compiled on the dev
       machine (no .NET there). Run 47440697426 on `windows-latest`: built
