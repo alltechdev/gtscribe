@@ -1368,7 +1368,7 @@ so the web path is a relay built from the same core.
 
 ## 9. CI
 
-- [~] Since the repository is public (Actions without a minutes cap): the
+- [x] Since the repository is public (Actions without a minutes cap): the
       platform checks (Linux with Firefox, Windows, macOS, Android) run on
       every push and pull request that changes code; the Discourse
       component in a real, current Discourse on every change to it or the
@@ -1378,7 +1378,9 @@ so the web path is a relay built from the same core.
       stopped were started again. First results: Discourse on the runner
       (2026.12.0-latest, run 47712122109) both editors pass, 20 and 19
       live updates in the composer, posted text exact; ARM, canary and
-      drops pass
+      drops pass. On 11 December every platform job passed live (run
+      48843390482: Linux, Windows, macOS, the iPhone simulator, Android),
+      with each live check run once more before a failure counts
 
 - [x] `scripts/ci-local.sh`: offline part passes (tests, release build, CLI,
       header as C99 and C++, C test builds shared + static)
