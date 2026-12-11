@@ -214,7 +214,9 @@ scripts/ci-local.sh --live   # also live against Google (sends tests/fixtures/pu
 
 GitHub Actions run the same checks live on every push: Linux x86-64 (with
 Chrome and Firefox), Linux ARM64, Windows, macOS, the iPhone simulator and an
-Android emulator, with the C, Java, .NET and Swift bindings. The Discourse
+Android emulator, with the C, Java, .NET and Swift bindings. A live check
+that fails runs once more before it counts (`scripts/twice.sh`): a network
+blip on a runner is not a broken build, a failure twice in a row is. The Discourse
 component is tested in a real, current Discourse on every change and every
 week, and a daily canary sends one recording and opens an issue if the
 service answers differently. Without Actions, run `gtscribe canary` from a

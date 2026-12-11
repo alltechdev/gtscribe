@@ -61,30 +61,38 @@ if command -v dotnet >/dev/null 2>&1; then
     -o "$tmp/dotnet" bindings/dotnet/LiveTest >/dev/null
 fi
 
+# A live check runs once more if it fails: one network blip is not a broken
+# build, a failure twice in a row is.
+again() {
+  "$@" && return 0
+  echo "::warning::live check failed: $*; trying it once more"
+  "$@"
+}
+
 if [ "$live" = "--live" ]; then
   step "live: core"
-  GTSCRIBE_LIVE=1 cargo test -p gtscribe-core --test live --quiet -- --test-threads=1 --nocapture
+  GTSCRIBE_LIVE=1 again cargo test -p gtscribe-core --test live --quiet -- --test-threads=1 --nocapture
   step "live: relay"
-  GTSCRIBE_LIVE=1 cargo test -p gtscribe-server --test relay --quiet -- --test-threads=1
+  GTSCRIBE_LIVE=1 again cargo test -p gtscribe-server --test relay --quiet -- --test-threads=1
   step "live: browser (real Chrome, skipped where there is none)"
-  GTSCRIBE_LIVE=1 cargo test -p gtscribe-server --test browser --quiet -- --test-threads=1
+  GTSCRIBE_LIVE=1 again cargo test -p gtscribe-server --test browser --quiet -- --test-threads=1
   step "live: Discourse (skipped without GTSCRIBE_DISCOURSE_URL)"
-  GTSCRIBE_LIVE=1 cargo test -p gtscribe-server --test discourse --quiet -- --test-threads=1
+  GTSCRIBE_LIVE=1 again cargo test -p gtscribe-server --test discourse --quiet -- --test-threads=1
   step "live: CLI"
-  target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --no-partials | grep -q 'for your country'
-  target/release/gtscribe transcribe - --no-partials < tests/fixtures/public-jfk.pcm | grep -q 'for your country'
+  again bash -c "target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --no-partials | grep -q 'for your country'"
+  again bash -c "target/release/gtscribe transcribe - --no-partials < tests/fixtures/public-jfk.pcm | grep -q 'for your country'"
   step "live: C (shared, static)"
-  "$tmp/c_live" tests/fixtures/public-jfk.pcm models/punct-es.bin   # every check, as evidence in the log
-  "$tmp/c_live_static" tests/fixtures/public-jfk.pcm | tail -1
+  again "$tmp/c_live" tests/fixtures/public-jfk.pcm models/punct-es.bin   # every check, as evidence in the log
+  again "$tmp/c_live_static" tests/fixtures/public-jfk.pcm
   if [ -d "$tmp/java" ]; then
     step "live: Java (-Xcheck:jni)"
-    java -Xcheck:jni -Djava.library.path=target/release -cp "$tmp/java" \
+    again java -Xcheck:jni -Djava.library.path=target/release -cp "$tmp/java" \
       LiveTest tests/fixtures/public-jfk.pcm models/punct-es.bin
   fi
   if [ -d "$tmp/dotnet" ]; then
     step "live: .NET"
     LD_LIBRARY_PATH=target/release DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-      dotnet "$tmp/dotnet/LiveTest.dll" tests/fixtures/public-jfk.pcm models/punct-es.bin
+      again dotnet "$tmp/dotnet/LiveTest.dll" tests/fixtures/public-jfk.pcm models/punct-es.bin
   fi
 fi
 printf '\nALL CHECKS PASSED\n'

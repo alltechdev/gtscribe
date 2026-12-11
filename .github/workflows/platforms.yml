@@ -53,10 +53,11 @@ jobs:
       - name: Offline and live checks (same script as on the dev machine)
         run: scripts/ci-local.sh --live
       - name: Live - Firefox (needs an audio server, so only here)
+        shell: bash scripts/twice.sh {0}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio > /dev/null
           pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=quiet > /dev/null
+          pactl list short sinks | grep -q quiet || pactl load-module module-null-sink sink_name=quiet > /dev/null
           pactl set-default-sink quiet
           firefox --version
           GTSCRIBE_LIVE=1 GTSCRIBE_GECKODRIVER="${GECKOWEBDRIVER:-/usr/bin}/geckodriver" \
@@ -64,6 +65,7 @@ jobs:
       - name: Footprint
         run: ls -la target/release/gtscribe target/release/libgtscribe.so
       - name: Live - microphone (the test recording played into a virtual one)
+        shell: bash scripts/twice.sh {0}
         run: |
           sudo apt-get install -y -qq libasound2-dev libasound2-plugins > /dev/null
           pactl set-default-source quiet.monitor
@@ -84,11 +86,12 @@ jobs:
       - name: Build release
         run: cargo build --release --workspace
       - name: Live - core (direct connection, no proxy)
+        shell: bash scripts/twice.sh {0}
         run: cargo test -p gtscribe-core --test live -- --nocapture --test-threads=1
         env:
           GTSCRIBE_LIVE: "1"
       - name: Live - CLI file and stdin
-        shell: bash
+        shell: bash scripts/twice.sh {0}
         run: |
           target/release/gtscribe.exe transcribe tests/fixtures/public-jfk.pcm --times | tee out.json
           grep -q 'ask what you can do for your country' out.json
@@ -97,19 +100,19 @@ jobs:
           target/release/gtscribe.exe transcribe tests/fixtures/public-jfk.pcm --paced --text-mode auto --no-partials | tee auto.json
           grep -q 'Americans' auto.json
       - name: Live - C API
-        shell: bash
+        shell: bash scripts/twice.sh {0}
         run: |
           gcc -O2 -Wall -Icrates/gtscribe-ffi/include bindings/c/live_test.c target/release/gtscribe.dll -o c_live.exe
           cp target/release/gtscribe.dll .
           ./c_live.exe tests/fixtures/public-jfk.pcm
       - name: Live - Java binding (JNI)
-        shell: bash
+        shell: bash scripts/twice.sh {0}
         run: |
-          mkdir classes
+          mkdir -p classes
           javac -d classes bindings/java/dev/alltech/gtscribe/*.java bindings/java/LiveTest.java
           java -Xcheck:jni -Djava.library.path=target/release -cp classes LiveTest tests/fixtures/public-jfk.pcm
       - name: Live - .NET binding
-        shell: bash
+        shell: bash scripts/twice.sh {0}
         run: |
           dotnet build bindings/dotnet/LiveTest -c Release -o dotnet-out
           cp target/release/gtscribe.dll dotnet-out/
@@ -136,19 +139,23 @@ jobs:
           cc -std=c99 -Wall -Wextra -Werror -pedantic -fsyntax-only -x c crates/gtscribe-ffi/include/gtscribe.h
           c++ -std=c++11 -Wall -Wextra -Werror -fsyntax-only -x c++ crates/gtscribe-ffi/include/gtscribe.h
       - name: Live - core (direct connection)
+        shell: bash scripts/twice.sh {0}
         run: cargo test -p gtscribe-core --test live -- --nocapture --test-threads=1
         env:
           GTSCRIBE_LIVE: "1"
       - name: Live - relay
+        shell: bash scripts/twice.sh {0}
         run: cargo test -p gtscribe-server --test relay -- --test-threads=1
         env:
           GTSCRIBE_LIVE: "1"
       - name: Live - Chrome
+        shell: bash scripts/twice.sh {0}
         run: cargo test -p gtscribe-server --test browser -- --nocapture --test-threads=1
         env:
           GTSCRIBE_LIVE: "1"
           GTSCRIBE_CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
       - name: Live - CLI file and stdin
+        shell: bash scripts/twice.sh {0}
         run: |
           target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --times | tee out.json
           grep -q 'ask what you can do for your country' out.json
@@ -156,6 +163,7 @@ jobs:
           target/release/gtscribe transcribe tests/fixtures/public-jfk.pcm --paced --text-mode auto --no-partials | tee auto.json
           grep -q 'Americans' auto.json
       - name: Live - C API (dynamic and static)
+        shell: bash scripts/twice.sh {0}
         run: |
           cc -O2 -Wall -Wextra -Werror -Icrates/gtscribe-ffi/include bindings/c/live_test.c \
             -Ltarget/release -lgtscribe -Wl,-rpath,"$PWD/target/release" -o c_live
@@ -164,11 +172,13 @@ jobs:
             -framework Security -framework CoreFoundation -o c_live_static
           ./c_live_static tests/fixtures/public-jfk.pcm | tail -1
       - name: Live - Java binding (JNI)
+        shell: bash scripts/twice.sh {0}
         run: |
-          mkdir classes
+          mkdir -p classes
           javac -d classes bindings/java/dev/alltech/gtscribe/*.java bindings/java/LiveTest.java
           java -Xcheck:jni -Djava.library.path=target/release -cp classes LiveTest tests/fixtures/public-jfk.pcm models/punct-es.bin
       - name: Live - .NET binding
+        shell: bash scripts/twice.sh {0}
         run: |
           dotnet build bindings/dotnet/LiveTest -c Release -o dotnet-out
           cp target/release/libgtscribe.dylib dotnet-out/
@@ -186,9 +196,11 @@ jobs:
       - name: XCFramework (iPhone, iPhone simulator, macOS)
         run: scripts/build-apple.sh
       - name: Swift package on macOS, live
+        shell: bash ../../scripts/twice.sh {0}
         working-directory: bindings/swift
         run: GTSCRIBE_LIVE=1 swift test
       - name: Swift package in the iPhone simulator, live
+        shell: bash ../../scripts/twice.sh {0}
         working-directory: bindings/swift
         run: |
           xcodebuild -list
