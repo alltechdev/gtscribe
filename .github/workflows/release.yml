@@ -106,6 +106,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The licence texts and NOTICE beside the XCFramework and the AAR,
+          # whose archives have no place for them.
+          cp NOTICE LICENSE-MIT LICENSE-APACHE assets/
           ls -la assets
           gh release create "v${{ inputs.version }}" assets/* --draft --target "$GITHUB_SHA" \
             --title "gtscribe ${{ inputs.version }}" --generate-notes
