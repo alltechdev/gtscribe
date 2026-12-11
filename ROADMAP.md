@@ -8,13 +8,12 @@ where it ran.
 
 - **Working and verified live:** the speech protocol and its edge cases;
   live sessions of any length; automatic retry, reconnection and proxies;
-  punctuation in 17 languages and English grammar fixes; the CLI; the C,
-  Java/Android, .NET bindings; the relay with its browser client (Chrome
-  and Firefox) and the Discourse component; Linux x86-64 and ARM64,
-  Windows, Android (emulator); a public preview at
-  [gtscribe.alltech.dev](https://gtscribe.alltech.dev).
-- **Being verified:** macOS and iOS (the Swift package, run in the iPhone
-  simulator), section 11.
+  punctuation in 17 languages, English grammar fixes and cleanup of
+  stutters and fillers (off unless asked for); the CLI; the C,
+  Java/Android, .NET and Swift bindings; the relay with its browser client
+  (Chrome and Firefox) and the Discourse component; Linux x86-64 and ARM64,
+  Windows, macOS, the iPhone simulator, Android (emulator); a public
+  preview at [gtscribe.alltech.dev](https://gtscribe.alltech.dev).
 - **Open:** punctuation of spontaneous speech (section 4), a run on a real
   phone (sections 4 and 7), packaging for crates.io, Maven and Swift
   Package registries (section 11).
@@ -804,6 +803,14 @@ Must run on low-end phones and old desktops, so it is tiered:
       fixed, 122 correct and 15 ambiguous sentences unchanged); see
       `docs/grammar.md`
 - [x] `--grammar` in the CLI and `auto_format_corrected` in `gtscribe-auto`
+- [x] Cleanup, off unless asked for (`gtscribe_grammar::clean`, `--clean`,
+      `clean=1`, `gts_clean` and the other bindings): stutters, restarts and
+      "you know" or "I mean" as fillers left out of the final text. Against
+      an open-weight model asked to do the same on 5,862 Earnings-22 clips,
+      on the calls held out: 80 % of the words it leaves out are the model's,
+      and it finds 60 % of the model's; most disagreements are the model's
+      own inconsistencies ([docs/grammar.md](docs/grammar.md#cleanup)). On
+      the public preview, with the words left out shown struck through
 - [x] Grammar on unseen text: 2,620 real LibriSpeech transcripts (52,400
       words): 1 line changed, correctly; the 3 wrong changes of the first
       version were fixed and added as cases
@@ -1564,4 +1571,12 @@ quickly, capture evidence, and make most fixes shippable as data.
       GitHub release. Still to do: Maven Central, and a root Package.swift
       pointing at the released XCFramework
 - [x] Licence texts in the repository (`LICENSE-APACHE`, `LICENSE-MIT`), as
-      the manifests say (MIT OR Apache-2.0)
+      the manifests say (MIT OR Apache-2.0), and a `NOTICE` that every crate
+      and release archive carries
+- [x] The relay as one static binary (musl), in releases and from
+      `scripts/deploy-relay.sh HOST`, which also puts it on a server and
+      puts the previous one back if the new one does not start; the
+      public preview is deployed this way
+- [x] Live checks on CI run once more before a failure counts
+      (`scripts/twice.sh`), so a network blip on a runner does not fail a
+      build and a real fault, which fails twice, still does
