@@ -12,7 +12,7 @@ where it ran.
   stutters and fillers (off unless asked for); the CLI; the C,
   Java/Android, .NET and Swift bindings; the relay with its browser client
   (Chrome and Firefox) and the Discourse component; Linux x86-64 and ARM64,
-  Windows, macOS, the iPhone simulator, Android (emulator); a public
+  Windows, macOS, the iPhone simulator, Android (emulator and a phone); a public
   preview at [gtscribe.alltech.dev](https://gtscribe.alltech.dev).
 - **Open:** punctuation of spontaneous speech (section 4), timing on a
   phone (section 4), packaging for crates.io, Maven and Swift
