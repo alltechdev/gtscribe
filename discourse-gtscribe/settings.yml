@@ -9,6 +9,9 @@ allowed_groups:
 locale:
   default: ""
   description: "Language spoken, for example es_ES or fr_FR, for everyone. Empty: each member's own interface language (Hebrew he_IL, Spanish es_ES, English en_US...)."
+clean:
+  default: false
+  description: "Leave out of the final text stutters (the the), restarts and you know or I mean as fillers (English). Off by default: those words were said, and some members want every word kept."
 button_icon:
   default: "microphone-lines"
   description: "Icon of the dictation button. Not plain microphone, so that it is told apart from a voice-message button (the JTech theme has one, with that icon)."

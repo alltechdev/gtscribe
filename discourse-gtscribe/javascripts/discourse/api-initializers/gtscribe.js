@@ -148,7 +148,12 @@ export default apiInitializer((api) => {
         }
 
         try {
-          const dictation = await startDictation({ url, onPartial: replace, locale: speechLocale() });
+          const dictation = await startDictation({
+            url,
+            onPartial: replace,
+            locale: speechLocale(),
+            clean: settings.clean,
+          });
           session = { dictation, commit: replace };
           setListening(true);
         } catch (error) {
