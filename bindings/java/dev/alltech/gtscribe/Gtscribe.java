@@ -57,6 +57,15 @@ public final class Gtscribe {
     }
 
     /**
+     * Leave out words said but not meant (English): stutters ("the the"), restarts
+     * ("that you that you") and "you know" or "I mean" as fillers. Changes words, so only
+     * for those who ask for it; use on the final text, after {@link #format}.
+     */
+    public static String clean(String text) throws GtscribeException {
+        return nativeClean(text);
+    }
+
+    /**
      * Open the next session's two connections ahead of time (TCP, proxy and
      * TLS), for example when the microphone button is pressed, so that the
      * session sends audio at once. Blocks until they are open (connect
@@ -333,6 +342,7 @@ public final class Gtscribe {
     private static native void nativeLiveFree(long handle);
 
     private static native String nativeFormat(String text, int mode, boolean sentenceStart) throws GtscribeException;
+    private static native String nativeClean(String text) throws GtscribeException;
 
     private static native String nativeRecognize(byte[] pcm, boolean paced, double timeoutSeconds, String proxy,
             String locale, String profile, PartialListener onPartial, boolean details) throws GtscribeException;

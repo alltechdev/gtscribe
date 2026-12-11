@@ -169,3 +169,6 @@ you, for you see").
 - Rust: `gtscribe_grammar::clean(text)`, after punctuation.
 - CLI: `gtscribe transcribe FILE --text-mode auto --clean` (final result).
 - Relay: `gtscribe-server --clean`, or `clean=1` per session (final result).
+- C: `gts_clean(text)`; Java and Android: `Gtscribe.clean(text)`; .NET:
+  `Recognizer.Clean(text)`; Swift: `Gtscribe.clean(text)`. Each binding's
+  test program checks it.

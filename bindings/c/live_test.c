@@ -323,6 +323,10 @@ int main(int argc, char **argv) {
   fmt = gts_format("they was late and i have went home", GTS_FORMAT_AUTO_GRAMMAR, 1);
   CHECK(fmt && strcmp(fmt, "They were late and I have gone home.") == 0, "grammar correction");
   gts_string_free(fmt);
+  fmt = gts_clean("So, you know, we we sold it.");
+  CHECK(fmt && strcmp(fmt, "So, we sold it.") == 0, "cleanup");
+  gts_string_free(fmt);
+  CHECK(gts_clean(NULL) == NULL, "cleanup NULL");
   CHECK(gts_format(NULL, GTS_FORMAT_AUTO, 1) == NULL, "format NULL");
 
   /* Settling punctuation for partials: words arrive one at a time. */

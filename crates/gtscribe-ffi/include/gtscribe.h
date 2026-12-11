@@ -168,6 +168,13 @@ void gts_session_free(gts_session *session);
  * (release with gts_string_free) or NULL if `text` is NULL or not UTF-8. */
 char *gts_format(const char *text, int mode, int sentence_start);
 
+/* Leave out words said but not meant (English): stutters ("the the"),
+ * restarts ("that you that you"), and "you know" or "I mean" as fillers.
+ * Changes words, so only for those who ask for it; use on the final text,
+ * after gts_format. Returns a new string (release with gts_string_free) or
+ * NULL if `text` is NULL or not UTF-8. */
+char *gts_clean(const char *text);
+
 /* Punctuation for partial results that settles instead of flickering
  * (English; gts_live_new_with_model for another language). Give it every partial, then the final text; one utterance at a
  * time. A mark is shown once two words follow it and is not taken back

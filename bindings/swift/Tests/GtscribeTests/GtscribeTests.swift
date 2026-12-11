@@ -25,6 +25,7 @@ final class GtscribeTests: XCTestCase {
 
     func testFormatting() {
         XCTAssertEqual(Gtscribe.format("hello there. i am here"), "Hello there. I am here")
+        XCTAssertEqual(Gtscribe.clean("So, you know, we we sold it."), "So, we sold it.")
         let punctuated = Gtscribe.format(Self.words, mode: .auto)
         XCTAssertTrue(punctuated.hasPrefix("And so my fellow Americans"), punctuated)
         XCTAssertTrue(punctuated.hasSuffix("."), punctuated)

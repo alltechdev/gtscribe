@@ -34,6 +34,7 @@ static class Program
         Check(Recognizer.Format("hello there") == "Hello there", "format sentences");
         Check(Recognizer.Format("what time is it i think we should leave now", Recognizer.FormatAuto) == "What time is it? I think we should leave now.", "automatic punctuation");
         Check(Recognizer.Format("they was late and i have went home", Recognizer.FormatAutoGrammar) == "They were late and I have gone home.", "grammar correction");
+        Check(Recognizer.Clean("So, you know, we we sold it.") == "So, we sold it.", "cleanup");
         Check(Recognizer.Format("ünïcode 🙂 ok").StartsWith("Ünïcode 🙂"), "format keeps non-ASCII text");
         Check(CodeOf(() => Recognizer.Recognize(pcm, new Options { TimeoutSeconds = -1 })) == 9, "negative timeout rejected");
         Check(CodeOf(() => Recognizer.Recognize(pcm, new Options { Profile = "nonsense line" })) == 9, "invalid profile rejected");

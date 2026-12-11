@@ -461,6 +461,21 @@ pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeFormat<'l>(
     })
 }
 
+#[no_mangle]
+pub extern "system" fn Java_dev_alltech_gtscribe_Gtscribe_nativeClean<'l>(
+    mut env: JNIEnv<'l>,
+    _: JClass<'l>,
+    text: JString<'l>,
+) -> jstring {
+    run(&mut env, std::ptr::null_mut(), |env| {
+        if text.is_null() {
+            return Err(Failure::Argument("text is null".into()));
+        }
+        let raw: String = env.get_string(&text)?.into();
+        Ok(env.new_string(gtscribe_grammar::clean(&raw))?.into_raw())
+    })
+}
+
 // ---- settling punctuation for partial results (Gtscribe.LivePunctuation)
 
 #[no_mangle]

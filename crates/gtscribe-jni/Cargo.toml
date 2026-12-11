@@ -15,4 +15,5 @@ crate-type = ["cdylib"]
 gtscribe-core = { version = "0.1.0", path = "../gtscribe-core" }
 gtscribe-text = { version = "0.1.0", path = "../gtscribe-text" }
 gtscribe-auto = { version = "0.1.0", path = "../gtscribe-auto" }
+gtscribe-grammar = { version = "0.1.0", path = "../gtscribe-grammar" }
 jni = "0.21"

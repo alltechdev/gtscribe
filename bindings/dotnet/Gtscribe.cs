@@ -106,6 +106,24 @@ namespace Gtscribe
                 Marshal.FreeHGlobal(input);
             }
         }
+
+        /// <summary>Leave out words said but not meant (English): stutters, restarts, and
+        /// "you know" or "I mean" as fillers. Changes words; use on the final text.</summary>
+        public static string Clean(string text)
+        {
+            if (text == null) throw new ArgumentNullException(nameof(text));
+            IntPtr input = Native.Utf8(text);
+            try
+            {
+                IntPtr output = Native.gts_clean(input);
+                if (output == IntPtr.Zero) throw new GtscribeException(9, "text could not be cleaned");
+                return Native.TakeString(output);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(input);
+            }
+        }
     }
 
     /// <summary>
@@ -408,6 +426,7 @@ namespace Gtscribe
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern void gts_session_cancel(IntPtr session);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern void gts_session_free(IntPtr session);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_format(IntPtr text, int mode, int sentenceStart);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_clean(IntPtr text);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern void gts_string_free(IntPtr s);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_live_new();
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr gts_live_new_with_model(byte[] model, UIntPtr len, IntPtr locale);

@@ -746,9 +746,39 @@ pub unsafe extern "C" fn gts_format(
     }
 }
 
+/// Leave out words said but not meant; see `gtscribe.h`.
+///
+/// # Safety
+/// `text` must be a NUL-terminated string or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn gts_clean(text: *const c_char) -> *mut c_char {
+    if text.is_null() {
+        return std::ptr::null_mut();
+    }
+    let Ok(raw) = CStr::from_ptr(text).to_str() else {
+        return std::ptr::null_mut();
+    };
+    match catch_unwind(|| gtscribe_grammar::clean(raw)) {
+        Ok(s) => c_string(&s),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_leaves_out_unmeant_words() {
+        let text = CString::new("So, you know, we we sold it.").unwrap();
+        let out = unsafe { gts_clean(text.as_ptr()) };
+        assert_eq!(
+            unsafe { CStr::from_ptr(out) }.to_str().unwrap(),
+            "So, we sold it."
+        );
+        unsafe { gts_string_free(out) };
+        assert!(unsafe { gts_clean(std::ptr::null()) }.is_null());
+    }
 
     #[test]
     fn profile_is_parsed_and_locale_overrides_it() {

@@ -85,6 +85,12 @@ public enum Gtscribe {
         take(gts_format(text, mode.rawValue, sentenceStart ? 1 : 0)) ?? text
     }
 
+    /// Leave out words said but not meant (English): stutters, restarts, and
+    /// "you know" or "I mean" as fillers. Changes words; use on the final text.
+    public static func clean(_ text: String) -> String {
+        take(gts_clean(text)) ?? text
+    }
+
     /// A live session: write audio as it is captured, read partial results in
     /// `onPartial`, then `finish` for the final text.
     public final class Session {

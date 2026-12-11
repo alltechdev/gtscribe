@@ -313,6 +313,7 @@ version = "0.1.0"
 dependencies = [
  "gtscribe-auto",
  "gtscribe-core",
+ "gtscribe-grammar",
  "gtscribe-text",
  "jni 0.21.1",
 ]

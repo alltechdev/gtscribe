@@ -2,12 +2,15 @@
 //! lines from `clean_text --drop` (a comma after each word the teacher
 //! left out): precision, recall and F1 of the words left out.
 //!
-//!   clean_eval drop.test.txt [more.txt ...]
+//!   clean_eval [--show] drop.test.txt [more.txt ...]
+//! `--show` also prints each word left out here but not by the teacher, in
+//! its context, with the teacher's version of that stretch.
 use std::io::BufRead;
 
 fn main() {
     let (mut tp, mut fp, mut fn_) = (0usize, 0usize, 0usize);
-    for path in std::env::args().skip(1) {
+    let show = std::env::args().any(|a| a == "--show");
+    for path in std::env::args().skip(1).filter(|a| a != "--show") {
         let file = std::fs::File::open(&path).expect("open");
         for line in std::io::BufReader::new(file).lines() {
             let line = line.expect("read");
@@ -18,8 +21,16 @@ fn main() {
                 .collect();
             let teacher: Vec<bool> = tokens.iter().map(|t| t.ends_with(',')).collect();
             let ends = vec![false; words.len()];
-            for (t, r) in teacher.iter().zip(gtscribe_grammar::unmeant(&words, &ends)) {
-                match (*t, r) {
+            let ours = gtscribe_grammar::unmeant(&words, &ends);
+            for (i, (t, r)) in teacher.iter().zip(&ours).enumerate() {
+                if show && *r && !*t {
+                    let (a, b) = (i.saturating_sub(6), (i + 7).min(words.len()));
+                    let here: Vec<String> = (a..b)
+                        .map(|j| if ours[j] { format!("[{}]", words[j]) } else { words[j].to_owned() })
+                        .collect();
+                    println!("{}\n   teacher: {}", here.join(" "), tokens[a..b].join(" "));
+                }
+                match (*t, *r) {
                     (true, true) => tp += 1,
                     (false, true) => fp += 1,
                     (true, false) => fn_ += 1,

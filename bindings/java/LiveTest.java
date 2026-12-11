@@ -153,6 +153,7 @@ public class LiveTest {
                 Gtscribe.format("what time is it i think we should leave now", Gtscribe.FORMAT_AUTO, true)), "automatic punctuation");
         check("They were late and I have gone home.".equals(
                 Gtscribe.format("they was late and i have went home", Gtscribe.FORMAT_AUTO_GRAMMAR, true)), "grammar correction");
+        check("So, we sold it.".equals(Gtscribe.clean("So, you know, we we sold it.")), "cleanup");
         // Escapes, not literal characters: javac on Windows reads sources in the
         // ANSI code page unless told otherwise, which broke this check there.
         check("\u00dcn\u00efcode \ud83d\ude42 ok".equals(
