@@ -1,0 +1,27 @@
+# Known security advisories in the crates gtscribe depends on (RustSec), on
+# every change to Cargo.lock and once a day, since advisories are published
+# for versions already in use.
+name: audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - .github/workflows/audit.yml
+  pull_request:
+    paths:
+      - Cargo.lock
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
