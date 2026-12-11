@@ -205,6 +205,16 @@ A visitor is one IPv4 address, or one IPv6 /64. Behind a reverse proxy
 so that visitors are told apart by the address the proxy forwards
 (`X-Forwarded-For`) rather than all counted as the proxy.
 
+## Putting it on a server
+
+`scripts/deploy-relay.sh HOST` builds the relay as one static binary, which
+runs on any x86-64 Linux whatever its C library, copies it to `HOST` (any
+name ssh accepts) and restarts the systemd service that runs it. The binary
+it replaces stays next to it as `gtscribe-server.prev`, and goes back in if
+the new one does not start. `GTSCRIBE_DIR` (default `/opt/gtscribe`) and
+`GTSCRIBE_SERVICE` (default `gtscribe-relay`) say where it lives and what the
+service is called.
+
 ## Passes for a site's members
 
 A site can let its own members dictate without the per-visitor limits
@@ -252,7 +262,8 @@ punctuation for all 17 languages that have a model (English, Arabic, Dutch,
 French, German, Hebrew, Hindi, Indonesian, Italian, Korean, Polish,
 Portuguese, Russian, Spanish, Turkish, Ukrainian, Vietnamese), grammar fixes
 and capitals. Its page has every setting above to switch, a language
-picker, and a file picker for recordings. Its limits:
+picker, and a file picker for recordings. Cleanup is on the page too, off
+until a visitor turns it on. Its limits:
 
 - 2 sessions at once per visitor, 32 in all;
 - 15 minutes of dictation per visitor per hour;
@@ -260,8 +271,8 @@ picker, and a file picker for recordings. Its limits:
 - JTech Forums members (with the forum's pass) without the per-visitor
   limits.
 
-It accepts pages from `https://gtscribe.alltech.dev` (its own test page) and
-`https://jtechforums.org`. It is a preview: it can change or go away, and
+It accepts pages from `https://gtscribe.alltech.dev` (its own test page),
+`https://jtechforums.org` and `https://forums.jtechforums.org`. It is a preview: it can change or go away, and
 audio sent to it goes on to Google's speech service. For your own site,
 run your own relay (see the [README](../README.md) and
 [discourse-gtscribe](../discourse-gtscribe/README.md)).
