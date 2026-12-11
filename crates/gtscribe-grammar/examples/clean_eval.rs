@@ -21,12 +21,18 @@ fn main() {
                 .collect();
             let teacher: Vec<bool> = tokens.iter().map(|t| t.ends_with(',')).collect();
             let ends = vec![false; words.len()];
-            let ours = gtscribe_grammar::unmeant(&words, &ends);
+            let ours = gtscribe_grammar::unmeant(&words, &ends, &ends);
             for (i, (t, r)) in teacher.iter().zip(&ours).enumerate() {
                 if show && *r && !*t {
                     let (a, b) = (i.saturating_sub(6), (i + 7).min(words.len()));
                     let here: Vec<String> = (a..b)
-                        .map(|j| if ours[j] { format!("[{}]", words[j]) } else { words[j].to_owned() })
+                        .map(|j| {
+                            if ours[j] {
+                                format!("[{}]", words[j])
+                            } else {
+                                words[j].to_owned()
+                            }
+                        })
                         .collect();
                     println!("{}\n   teacher: {}", here.join(" "), tokens[a..b].join(" "));
                 }

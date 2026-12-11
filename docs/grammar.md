@@ -152,8 +152,10 @@ from the grammar fixes and off unless asked for, because the words left
 out were said: a dictation of exact words keeps them all. A repeat across
 a sentence end is not a stutter; words often doubled on purpose ("very
 very", "no no", "thank you, thank you") stay; "you know" and "I mean" stay
-where they mean something ("do you know", "as you know", "by which I
-mean", "I mean it"). A sentence end on a word left out moves to the word
+where they mean something ("do you know", "as you know", "you know
+little about it", "by which I mean", "I mean it"), and are fillers whatever
+follows when commas set them off ("You know, the plan works"). A repeat
+with a comma between ("for you, for you see", "Anna, Anna") is meant. A sentence end on a word left out moves to the word
 before it, and a sentence that began with one begins with a capital.
 
 Measured against an open-weight model (Qwen4-35B-A3B, Apache-2.0) asked to
@@ -163,8 +165,9 @@ clean_eval -- drop.dev.txt drop.test.txt`): the words left out here agree
 with the model's 80 % of the time, and cover 60 % of what it left out.
 Most of the rest are fillers the model itself kept in some places and
 removed in others ("you know" mid-sentence) and stutters it missed ("we we
-are"); the clear mistakes are repeats meant in written prose ("I pray for
-you, for you see").
+are"); the clear mistakes are repeats meant in written prose ("overwhelmed
+as I was, I was powerless"). Those clips have no punctuation, so the rules
+that read commas are checked by the unit tests rather than by this figure.
 
 - Rust: `gtscribe_grammar::clean(text)`, after punctuation.
 - CLI: `gtscribe transcribe FILE --text-mode auto --clean` (final result).

@@ -15,13 +15,35 @@ const MEANT_TWICE: &[&str] = &[
 const BEFORE_YOU_KNOW: &[&str] = &[
     "do", "did", "does", "don't", "didn't", "if", "what", "as", "you", "would", "will", "we",
     "they", "i", "to", "let", "may", "might", "should", "could", "can", "whether", "how", "who",
+    "course",
 ];
 
 /// After "you know" these make it a real "know" ("you know that", "you
 /// know him").
 const AFTER_YOU_KNOW: &[&str] = &[
-    "that", "what", "how", "the", "why", "where", "when", "who", "it", "this", "them", "him",
-    "her", "about",
+    "that",
+    "what",
+    "how",
+    "the",
+    "why",
+    "where",
+    "when",
+    "who",
+    "it",
+    "this",
+    "them",
+    "him",
+    "her",
+    "about",
+    "little",
+    "nothing",
+    "everything",
+    "something",
+    "much",
+    "exactly",
+    "enough",
+    "better",
+    "best",
 ];
 
 /// Before "I mean" these make it meant ("by which I mean", "what I mean").
@@ -32,8 +54,11 @@ const AFTER_I_MEAN: &[&str] = &["it", "that", "this", "to", "what", "you"];
 
 /// Which of the words, lower-case and without punctuation, were said but
 /// not meant. `ends[i]` is true where a sentence ends after word `i`: a
-/// repeat is never looked for across one.
-pub fn unmeant(words: &[&str], ends: &[bool]) -> Vec<bool> {
+/// repeat is never looked for across one. `commas[i]` is true where a comma
+/// follows word `i`: "you know," and "I mean," set off by one are fillers
+/// whatever follows, and a repeat with one between ("for you, for you
+/// see", "Anna, Anna") is meant.
+pub fn unmeant(words: &[&str], ends: &[bool], commas: &[bool]) -> Vec<bool> {
     let n = words.len();
     let mut drop = vec![false; n];
     for k in [3, 2, 1] {
@@ -47,7 +72,10 @@ pub fn unmeant(words: &[&str], ends: &[bool]) -> Vec<bool> {
             {
                 continue;
             }
-            if k == 1 && MEANT_TWICE.contains(&words[i]) || words[i..i + k] == ["thank", "you"] {
+            if k == 1 && MEANT_TWICE.contains(&words[i])
+                || words[i..i + k] == ["thank", "you"]
+                || commas[i + k - 1]
+            {
                 continue;
             }
             drop[i..i + k].iter_mut().for_each(|d| *d = true);
@@ -60,11 +88,15 @@ pub fn unmeant(words: &[&str], ends: &[bool]) -> Vec<bool> {
         } else {
             ""
         };
+        let set_off = commas[i + 1];
         let filler = match (words[i], words[i + 1]) {
             ("you", "know") => {
-                !BEFORE_YOU_KNOW.contains(&before) && !AFTER_YOU_KNOW.contains(&at(i + 2))
+                !BEFORE_YOU_KNOW.contains(&before)
+                    && (set_off || !AFTER_YOU_KNOW.contains(&at(i + 2)))
             }
-            ("i", "mean") => !BEFORE_I_MEAN.contains(&before) && !AFTER_I_MEAN.contains(&at(i + 2)),
+            ("i", "mean") => {
+                !BEFORE_I_MEAN.contains(&before) && (set_off || !AFTER_I_MEAN.contains(&at(i + 2)))
+            }
             _ => false,
         };
         if filler && !ends[i] {
@@ -106,7 +138,8 @@ pub fn clean(text: &str) -> String {
     let words: Vec<String> = tokens.iter().map(|t| word_of(t)).collect();
     let refs: Vec<&str> = words.iter().map(String::as_str).collect();
     let ends: Vec<bool> = tokens.iter().map(|t| ends_sentence(t)).collect();
-    let drop = unmeant(&refs, &ends);
+    let commas: Vec<bool> = tokens.iter().map(|t| t.ends_with([',', ';'])).collect();
+    let drop = unmeant(&refs, &ends, &commas);
     let mut out: Vec<String> = Vec::with_capacity(tokens.len());
     let mut capital_next = false;
     for (i, token) in tokens.iter().enumerate() {
@@ -170,6 +203,11 @@ mod tests {
         assert_eq!(clean("You know, I think it works."), "I think it works.");
         assert_eq!(clean("It was late, I mean."), "It was late.");
         assert_eq!(clean("We grew, I mean, a lot."), "We grew, a lot.");
+        assert_eq!(clean("You know, the the plan works."), "The plan works.");
+        assert_eq!(
+            clean("It works. I mean, it is fine."),
+            "It works. It is fine."
+        );
     }
 
     #[test]
@@ -185,6 +223,9 @@ mod tests {
             "Well, well, look at that.",
             "He had had enough.",
             "I went home. Home is far.",
+            "I pray for you, for you see the end.",
+            "Oh Anna, Anna, come here.",
+            "Of course you know little about it.",
         ] {
             assert_eq!(clean(s), s, "{s}");
         }
