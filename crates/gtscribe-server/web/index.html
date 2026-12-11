@@ -14,6 +14,7 @@
   fieldset label { display: inline-block; margin: .25rem 1.25rem .25rem 0; }
   #text { min-height: 6rem; border: 1px solid #999; border-radius: .25rem; padding: .75rem; margin-top: 1rem; white-space: pre-wrap; }
   #text .open { color: #888; }
+  #text del { color: #aaa; }
   #status { color: #555; margin-left: .75rem; }
   #details { color: #555; font-size: .9rem; margin-top: .5rem; white-space: pre-wrap; }
   .note { color: #666; font-size: .9rem; }
@@ -133,7 +134,28 @@ relay and on to Google's speech service; nothing is kept here.
     text.replaceChildren(t.slice(0, end), open);
     details.textContent = $("raw").checked && record && record.raw_text ? "recognized: " + record.raw_text : "";
   }
+  // The final text; with cleanup on, the words it left out are shown struck
+  // through where they were said.
+  let lastFinal = null;
+  function showText(final) {
+    text.textContent = final;
+    const raw = lastFinal && lastFinal.text === final && lastFinal.raw_text;
+    if (!$("clean").checked || !raw) return;
+    const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
+    const said = raw.split(/\s+/).filter(Boolean);
+    const kept = final.split(/\s+/).filter(Boolean);
+    const parts = [];
+    let j = 0;
+    for (const word of said) {
+      if (j < kept.length && norm(word) === norm(kept[j])) parts.push(kept[j++]);
+      else parts.push(Object.assign(document.createElement("del"), { textContent: word, title: "left out" }));
+    }
+    if (j !== kept.length || !parts.some((p) => typeof p !== "string")) return;
+    text.textContent = "";
+    parts.forEach((p, i) => { if (i) text.append(" "); text.append(p); });
+  }
   function showFinal(record) {
+    lastFinal = record;
     const lines = [];
     if (typeof record.confidence === "number") lines.push("confidence " + Math.round(record.confidence * 100) + " %");
     if ($("raw").checked && record.raw_text) lines.push("recognized: " + record.raw_text);
@@ -150,7 +172,7 @@ relay and on to Google's speech service; nothing is kept here.
       session = null;
       toggle.disabled = true;
       status.textContent = "finishing";
-      try { text.textContent = await current.finish(); status.textContent = "done"; }
+      try { showText(await current.finish()); status.textContent = "done"; }
       catch (error) { showError(error); }
       toggle.disabled = false;
       toggle.textContent = "Start dictation";
@@ -159,6 +181,7 @@ relay and on to Google's speech service; nothing is kept here.
     try {
       status.textContent = "starting";
       details.textContent = "";
+      lastFinal = null;
       const started = await Gtscribe.start(options({ onPartial: showPartial }));
       session = started;
       status.textContent = "listening";
@@ -167,7 +190,7 @@ relay and on to Google's speech service; nothing is kept here.
       started.result.then((final) => {
         if (session !== started) return;
         session = null;
-        text.textContent = final;
+        showText(final);
         status.textContent = "done";
         toggle.textContent = "Start dictation";
       }, (error) => {
@@ -190,9 +213,9 @@ relay and on to Google's speech service; nothing is kept here.
     status.textContent = "reading " + file.name;
     details.textContent = "";
     try {
-      text.textContent = await Gtscribe.transcribeFile(file, options({
+      showText(await Gtscribe.transcribeFile(file, options({
         onPartial: (t, record) => { status.textContent = "transcribing"; showPartial(t, record); },
-      }));
+      })));
       status.textContent = "done";
     } catch (error) {
       showError(error);
