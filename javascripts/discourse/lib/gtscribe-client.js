@@ -215,7 +215,7 @@ function relaySession(open, onPartial, onFinal, onEnd, fail) {
   };
 }
 
-export async function startDictation({ url, onPartial, locale }) {
+export async function startDictation({ url, onPartial, locale, clean }) {
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -229,6 +229,10 @@ export async function startDictation({ url, onPartial, locale }) {
   // The language spoken, when it is not the relay's default.
   if (locale) {
     url += (url.includes("?") ? "&" : "?") + "locale=" + encodeURIComponent(locale);
+  }
+  // Stutters and fillers left out of the final text, when the forum asks for it.
+  if (clean) {
+    url += (url.includes("?") ? "&" : "?") + "clean=1";
   }
   const open = () => new Promise((resolve, reject) => {
     const socket = new WebSocket(url);

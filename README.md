@@ -59,7 +59,9 @@ its address in **relay url**:
 3. In the component's settings, set **relay url** to
    `wss://forum.example/gtscribe/ws` and add the component to your theme.
    Members are understood in their own interface language; set **locale**
-   to fix one for everyone (for example `es_ES`).
+   to fix one for everyone (for example `es_ES`). **clean** (off by
+   default) leaves stutters and fillers ("the the", "you know") out of the
+   final text.
 
 The button's icon is `microphone-lines` (setting **button icon**), not the
 plain microphone, so it is told apart from a voice-message button such as
