@@ -53,6 +53,7 @@ a WebSocket relay for browsers, and a command-line tool.
 cargo build --release
 target/release/gtscribe transcribe in.wav --text-mode auto             # with punctuation
 target/release/gtscribe transcribe in.wav --text-mode auto --grammar   # and grammar fixes
+target/release/gtscribe transcribe in.wav --text-mode auto --clean     # without stutters and fillers
 target/release/gtscribe transcribe in.wav --text-mode auto --text      # just the text, one line
 arecord -f S16_LE -r 16000 -c 1 -t raw | target/release/gtscribe transcribe - --text-mode auto   # live from the microphone
 ```
@@ -163,7 +164,8 @@ serves every language. Which locales work, and how well:
 [docs/languages.md](docs/languages.md).
 
 Punctuation: `--text-mode auto` in the CLI, `--punctuate` on the relay,
-format mode 2 (3 with grammar fixes) in C and Java. For partial results use
+format mode 2 (3 with grammar fixes) in C and Java; cleanup with `gts_clean`
+and its counterpart in each binding. For partial results use
 the live punctuator (`gtscribe_auto::LivePunctuator` in Rust, `gts_live_*`
 in C, `LivePunctuation` in Java, .NET and Swift): marks settle instead of
 flickering, and given the audio, it uses pauses and how the voice falls and
